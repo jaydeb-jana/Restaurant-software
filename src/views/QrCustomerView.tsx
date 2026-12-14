@@ -1,0 +1,1828 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { io } from 'socket.io-client';
+import {
+  ShoppingBag,
+  Plus,
+  Minus,
+  Star,
+  Clock,
+  CheckCircle2,
+  MapPin,
+  Search,
+  X,
+  Tag,
+  UtensilsCrossed,
+  ChevronRight,
+  User,
+  IndianRupee,
+} from 'lucide-react';
+import { signInWithPopup, signOut } from 'firebase/auth';
+import { auth, googleAuthProvider } from '../lib/firebase';
+import {
+  formatAddonPriceLabel,
+  resolveDishCardPricing,
+  resolveVariantSellingPricing,
+} from '../lib/menu-variants';
+import { calculateOrderTotals, formatInr } from '../lib/restaurant-engine';
+import {
+  buildQrHeroMeta,
+  filterQrMenuItems,
+  sanitizeGuestStorefrontSubtitle,
+  type QrDietFilter,
+} from '../lib/qr-menu-helpers';
+import {
+  formatCompactRupeeBalance,
+  isGoogleSignedInCustomer,
+  restoreQrCartLines,
+  serializeQrCartLines,
+  type CustomerComplaintCategory,
+} from '../lib/qr-customer-auth';
+import { normalizeAreaTableNumberInput } from '../lib/qr-area-helpers';
+import { useAppStore } from '../store/useAppStore';
+import {
+  DietaryMark,
+  DishImage,
+  ModalDialog,
+  SkeletonBlock,
+} from '../components/ui/Primitives';
+import {
+  GoogleMark,
+  QrCheckoutModal,
+  QrAccountModal,
+  QrWalletModal,
+  type QrAccountModalView,
+  type QrCartLineView,
+  type QrCustomerHistoryResponse,
+} from '../components/qr/QrCustomerModals';
+import type {
+  Branch,
+  CouponRecord,
+  DiningTable,
+  MenuCategory,
+  MenuItem,
+  OrderRecord,
+} from '../types/restaurant';
+
+interface QrContextResponse {
+  qrMode?: 'table' | 'zone';
+  tenant: {
+    id: number;
+    name: string;
+    tagline: string;
+    description: string;
+    logoUrl?: string;
+    coverImageUrl: string;
+    brandColor: string;
+    phone: string;
+    address: string;
+    businessHours: string;
+    taxRatePercent: number;
+    serviceChargePercent: number;
+    deliveryChargeInr: number;
+    loyaltyPointsPer100Inr: number;
+  };
+  branch: Branch;
+  table: DiningTable | null;
+  zone?: {
+    id: number;
+    name: string;
+    description: string;
+    qrToken: string;
+  } | null;
+  zoneTables?: Array<{
+    id: number;
+    tableNumber: string;
+    capacity: number;
+    status: string;
+  }>;
+  categories: MenuCategory[];
+  menuItems: MenuItem[];
+  coupons: CouponRecord[];
+}
+
+const ORDER_STEPS = [
+  { key: 'new', label: 'Placed' },
+  { key: 'preparing', label: 'Preparing' },
+  { key: 'ready', label: 'Ready' },
+  { key: 'served', label: 'Served' },
+  { key: 'completed', label: 'Done' },
+];
+
+export function QrCustomerView() {
+  const { token = 'SE-BLR-T1-A9X2' } = useParams();
+  const queryClient = useQueryClient();
+  const { firebaseUser, setFirebaseUser, addToast } = useAppStore();
+
+  const [dietFilter, setDietFilter] = useState<QrDietFilter>('all');
+  const [catFilter, setCatFilter] = useState<number | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cart, setCart] = useState<QrCartLineView[]>([]);
+  const [cartHydratedKey, setCartHydratedKey] = useState('');
+  const [cartOpen, setCartOpen] = useState(false);
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [accountModalView, setAccountModalView] = useState<QrAccountModalView>('account');
+  const [customItem, setCustomItem] = useState<MenuItem | null>(null);
+  const [selVariant, setSelVariant] = useState('');
+  const [selAddons, setSelAddons] = useState<string[]>([]);
+  const [selInstructions, setSelInstructions] = useState('');
+
+  // Google Sign-In state
+  const [googleSigningIn, setGoogleSigningIn] = useState(false);
+  const [googleAuthError, setGoogleAuthError] = useState('');
+
+  // Checkout preference fields (no manual personal info fields!)
+  const [areaTableNumber, setAreaTableNumber] = useState<string>(() => {
+    try {
+      return window.sessionStorage.getItem(`rasoios_area_table_${token}`) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [areaTableError, setAreaTableError] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [orderNotes, setOrderNotes] = useState('');
+  const [useWalletBalance, setUseWalletBalance] = useState(false);
+  const [walletAmountRaw, setWalletAmountRaw] = useState('');
+  const [placing, setPlacing] = useState(false);
+  const [activeOrder, setActiveOrder] = useState<OrderRecord | null>(null);
+
+  // Feedback state
+  const [rating, setRating] = useState(5);
+  const [feedbackComment, setFeedbackComment] = useState('');
+  const [feedbackSent, setFeedbackSent] = useState(false);
+  const previousCartCountRef = useRef(0);
+  const menuSectionRef = useRef<HTMLElement | null>(null);
+
+  const isGoogleSignedIn = isGoogleSignedInCustomer(firebaseUser);
+
+  const { data, isLoading, error } = useQuery<QrContextResponse>({
+    queryKey: ['qr-menu', token],
+    queryFn: async () => {
+      const res = await fetch(`/api/qr/${encodeURIComponent(token)}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Invalid QR Code');
+      }
+      return res.json();
+    },
+  });
+
+  // Helper to get a fresh verified Firebase Google ID token
+  async function getFreshGoogleIdToken(): Promise<string> {
+    if (auth.currentUser) {
+      try {
+        return await auth.currentUser.getIdToken();
+      } catch {
+        // fallback to in-memory token
+      }
+    }
+    return firebaseUser?.idToken || '';
+  }
+
+  // Automatically load returning Google customer's saved profile, active order & full order history
+  const { data: historyData, isLoading: historyLoading } = useQuery<QrCustomerHistoryResponse>({
+    queryKey: ['qr-customer-history', token, firebaseUser?.uid],
+    enabled: Boolean(data?.tenant?.id && isGoogleSignedIn && firebaseUser?.uid),
+    queryFn: async () => {
+      const idToken = await getFreshGoogleIdToken();
+      const res = await fetch(`/api/qr/${encodeURIComponent(token)}/customer-history`, {
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Could not load saved order history');
+      }
+      return res.json();
+    },
+  });
+
+  // Restore any active live kitchen order when returning customer loads the page
+  useEffect(() => {
+    if (historyData?.activeOrder && !activeOrder) {
+      setActiveOrder(historyData.activeOrder);
+    }
+  }, [historyData?.activeOrder, activeOrder]);
+
+  // Persist & restore unsent cart per restaurant + Google account across revisits
+  const cartStorageKey = data?.tenant?.id
+    ? `rasoios_qr_cart_${data.tenant.id}_${isGoogleSignedIn && firebaseUser?.uid ? firebaseUser.uid : 'guest'}`
+    : '';
+
+  useEffect(() => {
+    if (!cartStorageKey || !data?.menuItems || cartHydratedKey === cartStorageKey) return;
+    // If guest already added dishes before signing into Google, keep those dishes and save them under their Google account
+    if (cart.length > 0) {
+      setCartHydratedKey(cartStorageKey);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(cartStorageKey);
+      if (raw) {
+        const restored = restoreQrCartLines(raw, data.menuItems);
+        if (restored.length > 0) {
+          setCart(restored);
+        }
+      }
+    } catch {
+      // ignore storage access issues
+    }
+    setCartHydratedKey(cartStorageKey);
+  }, [cartStorageKey, data?.menuItems, cartHydratedKey, cart.length]);
+
+  useEffect(() => {
+    if (!cartStorageKey || cartHydratedKey !== cartStorageKey) return;
+    try {
+      if (cart.length === 0 && previousCartCountRef.current > 0) {
+        window.localStorage.removeItem(cartStorageKey);
+      } else if (cart.length > 0) {
+        window.localStorage.setItem(cartStorageKey, serializeQrCartLines(cart));
+      }
+      previousCartCountRef.current = cart.length;
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [cart, cartStorageKey, cartHydratedKey]);
+
+  useEffect(() => {
+    try {
+      if (areaTableNumber.trim()) {
+        window.sessionStorage.setItem(`rasoios_area_table_${token}`, areaTableNumber);
+      } else {
+        window.sessionStorage.removeItem(`rasoios_area_table_${token}`);
+      }
+    } catch {
+      // ignore sessionStorage restrictions
+    }
+  }, [areaTableNumber, token]);
+
+  // Live Socket.IO subscription for live menu availability + order status tracking
+  useEffect(() => {
+    if (!data?.tenant?.id) return;
+    const sock = io({ path: '/socket.io' });
+    sock.emit('join:tenant', data.tenant.id);
+    if (activeOrder?.orderNumber) {
+      sock.emit('join:order', activeOrder.orderNumber);
+    }
+
+    sock.on('menu:availability_updated', () => {
+      queryClient.invalidateQueries({ queryKey: ['qr-menu', token] });
+    });
+
+    sock.on('order:updated', (evt: { data?: OrderRecord }) => {
+      if (evt?.data && activeOrder && evt.data.orderNumber === activeOrder.orderNumber) {
+        setActiveOrder(evt.data);
+        queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
+      }
+    });
+
+    sock.on('customer:wallet_updated', () => {
+      queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
+    });
+
+    return () => {
+      sock.disconnect();
+    };
+  }, [data?.tenant?.id, activeOrder?.orderNumber, token, queryClient]);
+
+  const filteredItems = useMemo(() => {
+    return filterQrMenuItems(data?.menuItems || [], {
+      categoryId: catFilter,
+      dietary: dietFilter,
+      searchQuery,
+    });
+  }, [data?.menuItems, catFilter, dietFilter, searchQuery]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const item of data?.menuItems || []) {
+      counts.set(item.categoryId, (counts.get(item.categoryId) || 0) + 1);
+    }
+    return counts;
+  }, [data?.menuItems]);
+
+  const cartQtyByItemId = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const line of cart) {
+      map.set(line.item.id, (map.get(line.item.id) || 0) + line.quantity);
+    }
+    return map;
+  }, [cart]);
+
+  const matchedCoupon = useMemo(() => {
+    const code = couponCode.trim().toUpperCase();
+    if (!code) return null;
+    return (data?.coupons || []).find((c) => c.code === code) || null;
+  }, [data?.coupons, couponCode]);
+
+  const pricing = useMemo(() => {
+    return calculateOrderTotals({
+      items: cart.map((c) => {
+        const matchedVariant = c.variantName
+          ? (c.item.variantsJson || []).find((v) => v.name === c.variantName)
+          : (c.item.variantsJson || [])[0];
+        const sellingBase = resolveVariantSellingPricing(
+          c.item.effectivePriceInr ?? c.item.priceInr,
+          matchedVariant || null,
+          c.item.offerPriceInr
+        ).sellingPriceInr;
+        return {
+          unitPriceInr: sellingBase,
+          variantDeltaInr: 0,
+          addonsTotalInr: c.addons.reduce((s, a) => s + a.price, 0),
+          quantity: c.quantity,
+        };
+      }),
+      orderType: 'qr_table',
+      taxRatePercent: data?.tenant.taxRatePercent ?? 5,
+      serviceChargePercent: data?.tenant.serviceChargePercent ?? 5,
+      deliveryChargeInr: 0,
+      coupon: matchedCoupon
+        ? {
+            discountType: matchedCoupon.discountType,
+            discountValue: matchedCoupon.discountValue,
+            minOrderInr: matchedCoupon.minOrderInr,
+            maxDiscountInr: matchedCoupon.maxDiscountInr,
+            isActive: matchedCoupon.isActive,
+            usageLimit: matchedCoupon.usageLimit,
+            usageCount: matchedCoupon.usageCount,
+            expiresAt: matchedCoupon.expiresAt,
+          }
+        : null,
+    });
+  }, [cart, data?.tenant, matchedCoupon]);
+
+  const cartCount = cart.reduce((s, l) => s + l.quantity, 0);
+
+  async function handleGoogleSignIn() {
+    setGoogleAuthError('');
+    setGoogleSigningIn(true);
+    try {
+      // prompt: 'select_account' opens the full Gmail account picker with zero manual typing
+      googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
+      const result = await signInWithPopup(auth, googleAuthProvider);
+      const idToken = await result.user.getIdToken();
+
+      // Check existing business role read-only without ever creating a restaurant tenant for guests
+      let existingRole = 'customer';
+      let existingTenantId = data?.tenant?.id || 1;
+      try {
+        const sessRes = await fetch('/api/auth/session?checkOnly=1', {
+          headers: { Authorization: `Bearer ${idToken}` },
+          credentials: 'include',
+        });
+        if (sessRes.ok) {
+          const sessData = await sessRes.json();
+          if (sessData?.authenticated && sessData?.user?.role) {
+            existingRole = sessData.user.role;
+            existingTenantId = sessData.user.tenantId || existingTenantId;
+          }
+        }
+      } catch {
+        // stay customer
+      }
+
+      setFirebaseUser({
+        uid: result.user.uid,
+        email: result.user.email || '',
+        displayName: result.user.displayName || result.user.email || 'Guest',
+        photoURL: result.user.photoURL || '',
+        idToken,
+        authProvider: 'google',
+        role: existingRole,
+        tenantId: existingTenantId,
+      });
+
+      queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
+      addToast({
+        type: 'success',
+        title: `Welcome, ${result.user.displayName || result.user.email}`,
+        description: 'Your saved orders and dining history are connected.',
+      });
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setGoogleAuthError('Google sign-in was closed. Please tap Continue with Google to select your Gmail account.');
+      } else if (code === 'auth/popup-blocked') {
+        setGoogleAuthError('Popup was blocked by your browser. Please allow popups and tap Continue with Google again.');
+      } else {
+        setGoogleAuthError('Could not complete Google sign-in. Please try again.');
+      }
+    } finally {
+      setGoogleSigningIn(false);
+    }
+  }
+
+  async function handleCustomerSignOut() {
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore signOut errors
+    }
+    setFirebaseUser(null);
+    setActiveOrder(null);
+    setAccountModalOpen(false);
+    queryClient.removeQueries({ queryKey: ['qr-customer-history'] });
+    addToast({ type: 'info', title: 'Logged out of Google account' });
+  }
+
+  async function handleSaveCustomerProfile(payload: {
+    fullName: string;
+    phone: string;
+    avatarUrl?: string;
+  }): Promise<boolean> {
+    try {
+      const idToken = await getFreshGoogleIdToken();
+      const res = await fetch(`/api/qr/${encodeURIComponent(token)}/customer-profile`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        addToast({
+          type: 'error',
+          title: 'Could not update profile',
+          description: body.error || 'Please try again.',
+        });
+        return false;
+      }
+      queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
+      addToast({
+        type: 'success',
+        title: 'Account profile updated',
+      });
+      return true;
+    } catch {
+      addToast({ type: 'error', title: 'Could not update profile' });
+      return false;
+    }
+  }
+
+  async function handleSubmitCustomerComplaint(payload: {
+    category: CustomerComplaintCategory;
+    subject: string;
+    description: string;
+    orderId: number | null;
+  }): Promise<boolean> {
+    try {
+      const idToken = await getFreshGoogleIdToken();
+      const res = await fetch(`/api/qr/${encodeURIComponent(token)}/complaints`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        addToast({
+          type: 'error',
+          title: 'Could not submit complaint',
+          description: body.error || 'Please try again.',
+        });
+        return false;
+      }
+      queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
+      addToast({
+        type: 'success',
+        title: 'Complaint submitted',
+        description: 'The restaurant manager has been notified.',
+      });
+      return true;
+    } catch {
+      addToast({ type: 'error', title: 'Could not submit complaint' });
+      return false;
+    }
+  }
+
+  async function handleDeleteCustomerAccount(payload: {
+    understandDataLoss: boolean;
+    grantPermission: boolean;
+    confirmText: string;
+  }): Promise<boolean> {
+    try {
+      const idToken = await getFreshGoogleIdToken();
+      const res = await fetch(`/api/qr/${encodeURIComponent(token)}/customer-account`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        addToast({
+          type: 'error',
+          title: 'Account deletion failed',
+          description: body.error || 'Please try again.',
+        });
+        return false;
+      }
+      try {
+        if (cartStorageKey) {
+          window.localStorage.removeItem(cartStorageKey);
+        }
+        await signOut(auth);
+      } catch {
+        // ignore cleanup errors
+      }
+      setFirebaseUser(null);
+      setActiveOrder(null);
+      setCart([]);
+      setAccountModalOpen(false);
+      setAccountModalView('account');
+      queryClient.removeQueries({ queryKey: ['qr-customer-history'] });
+      addToast({
+        type: 'info',
+        title: 'Your account has been permanently deleted',
+      });
+      return true;
+    } catch {
+      addToast({ type: 'error', title: 'Account deletion failed' });
+      return false;
+    }
+  }
+
+  function handleOpenItem(item: MenuItem) {
+    if (item.availabilityStatus !== 'available') return;
+    setCustomItem(item);
+    setSelVariant(item.variantsJson?.[0]?.name || '');
+    setSelAddons([]);
+    setSelInstructions('');
+  }
+
+  function addItemDirect(item: MenuItem) {
+    if (item.availabilityStatus !== 'available') return;
+    const hasCustomOptions =
+      (item.variantsJson && item.variantsJson.length > 0) ||
+      (item.addonsJson && item.addonsJson.length > 0);
+    if (hasCustomOptions) {
+      handleOpenItem(item);
+      return;
+    }
+    const key = `${item.id}|||`;
+    setCart((prev) => {
+      const exists = prev.find((l) => l.key === key);
+      if (exists) {
+        return prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l));
+      }
+      return [
+        ...prev,
+        {
+          key,
+          item,
+          variantName: '',
+          variantDeltaInr: 0,
+          addons: [],
+          quantity: 1,
+          specialInstructions: '',
+        },
+      ];
+    });
+    addToast({ type: 'success', title: `Added ${item.name}` });
+  }
+
+  function decrementItemFromCard(itemId: number) {
+    setCart((prev) => {
+      const idx = [...prev].reverse().findIndex((l) => l.item.id === itemId);
+      if (idx === -1) return prev;
+      const realIdx = prev.length - 1 - idx;
+      return prev
+        .map((l, i) => (i === realIdx ? { ...l, quantity: l.quantity - 1 } : l))
+        .filter((l) => l.quantity > 0);
+    });
+  }
+
+  function confirmAddToCart() {
+    if (!customItem) return;
+    const variantObj = customItem.variantsJson.find((v) => v.name === selVariant);
+    const addonObjs = customItem.addonsJson.filter((a) => selAddons.includes(a.name));
+    const key = `${customItem.id}|${selVariant}|${[...selAddons].sort().join(',')}|${selInstructions}`;
+    setCart((prev) => {
+      const exists = prev.find((l) => l.key === key);
+      if (exists) {
+        return prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l));
+      }
+      return [
+        ...prev,
+        {
+          key,
+          item: customItem,
+          variantName: variantObj?.name || '',
+          variantDeltaInr: variantObj?.priceDelta || 0,
+          addons: addonObjs,
+          quantity: 1,
+          specialInstructions: selInstructions,
+        },
+      ];
+    });
+    setCustomItem(null);
+    addToast({ type: 'success', title: `Added ${customItem.name} to order` });
+  }
+
+  function handleReorderPastOrder(order: OrderRecord) {
+    if (!data?.menuItems || !order.items || order.items.length === 0) return;
+    const menuById = new Map(data.menuItems.map((m) => [m.id, m]));
+    let addedCount = 0;
+
+    setCart((prev) => {
+      const next = [...prev];
+      for (const line of order.items) {
+        const menuItem = line.menuItemId ? menuById.get(line.menuItemId) : undefined;
+        if (!menuItem || menuItem.availabilityStatus !== 'available') continue;
+
+        const variantObj = line.variantName
+          ? (menuItem.variantsJson || []).find((v) => v.name === line.variantName)
+          : undefined;
+        const addonNames = (line.addonsJson || []).map((a) => a.name);
+        const addons = (menuItem.addonsJson || []).filter((a) => addonNames.includes(a.name));
+        const key = `${menuItem.id}|${variantObj?.name || ''}|${addons
+          .map((a) => a.name)
+          .sort()
+          .join(',')}|${line.specialInstructions || ''}`;
+
+        const existingIdx = next.findIndex((c) => c.key === key);
+        if (existingIdx >= 0) {
+          next[existingIdx] = {
+            ...next[existingIdx],
+            quantity: next[existingIdx].quantity + Math.max(1, line.quantity),
+          };
+        } else {
+          next.push({
+            key,
+            item: menuItem,
+            variantName: variantObj?.name || '',
+            variantDeltaInr: variantObj?.priceDelta || 0,
+            addons,
+            quantity: Math.max(1, line.quantity),
+            specialInstructions: line.specialInstructions || '',
+          });
+        }
+        addedCount += Math.max(1, line.quantity);
+      }
+      return next;
+    });
+
+    if (addedCount > 0) {
+      setAccountModalOpen(false);
+      setCartOpen(true);
+      addToast({
+        type: 'success',
+        title: `Added ${addedCount} ${addedCount === 1 ? 'dish' : 'dishes'} from ${order.orderNumber}`,
+      });
+    } else {
+      addToast({
+        type: 'info',
+        title: 'Items from this past order are currently unavailable',
+      });
+    }
+  }
+
+  async function handlePlaceQrOrder(e: React.FormEvent) {
+    e.preventDefault();
+    if (cart.length === 0) return;
+    if (!isGoogleSignedIn) {
+      setGoogleAuthError('Please sign in with Google to confirm your order.');
+      return;
+    }
+
+    const isAreaMode = data?.qrMode === 'zone' || (!data?.table && Boolean(data?.zone));
+    let submittedTableNumber: string | undefined;
+    if (isAreaMode) {
+      const check = normalizeAreaTableNumberInput(areaTableNumber);
+      if (!check.valid) {
+        setAreaTableError(check.error || 'Please enter your table number before confirming.');
+        return;
+      }
+      setAreaTableError('');
+      submittedTableNumber = check.tableNumber;
+    }
+
+    setPlacing(true);
+    try {
+      const idToken = await getFreshGoogleIdToken();
+      const parsedWalletAmt =
+        useWalletBalance && walletAmountRaw.trim() ? Number(walletAmountRaw.trim()) : undefined;
+      const res = await fetch(`/api/qr/${encodeURIComponent(token)}/order`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          orderType: 'qr_table',
+          tableNumber: submittedTableNumber,
+          couponCode: couponCode.trim() || undefined,
+          notes: orderNotes.trim(),
+          useWalletBalance: Boolean(useWalletBalance && walletBalanceInr > 0),
+          walletAmountInr:
+            typeof parsedWalletAmt === 'number' && Number.isFinite(parsedWalletAmt) && parsedWalletAmt > 0
+              ? parsedWalletAmt
+              : undefined,
+          items: cart.map((c) => ({
+            menuItemId: c.item.id,
+            variantName: c.variantName,
+            addonNames: c.addons.map((a) => a.name),
+            quantity: c.quantity,
+            specialInstructions: c.specialInstructions,
+          })),
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || 'Could not submit order');
+
+      setActiveOrder(body);
+      setCart([]);
+      setCouponCode('');
+      setOrderNotes('');
+      setUseWalletBalance(false);
+      setWalletAmountRaw('');
+      setCartOpen(false);
+      setFeedbackSent(false);
+      queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
+      const walletMsg =
+        typeof body.walletDeductedInr === 'number' && body.walletDeductedInr > 0
+          ? `${formatInr(body.walletDeductedInr)} deducted from your wallet.`
+          : '';
+      addToast({
+        type: 'success',
+        title: `Order ${body.orderNumber} sent to kitchen`,
+        description: [
+          submittedTableNumber
+            ? `Sent for Table ${submittedTableNumber} (${data?.zone?.name || 'Area'}).`
+            : 'Live preparation status is saved to your Google account.',
+          walletMsg,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: 'Could not place order',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    } finally {
+      setPlacing(false);
+    }
+  }
+
+  async function handleSendFeedback(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeOrder) return;
+    const res = await fetch('/api/qr/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderNumber: activeOrder.orderNumber,
+        customerName: activeOrder.customerName,
+        rating,
+        foodRating: rating,
+        serviceRating: rating,
+        comment: feedbackComment,
+      }),
+    });
+    if (res.ok) {
+      setFeedbackSent(true);
+      addToast({ type: 'success', title: 'Thank you for rating your dining experience' });
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0F1419]">
+        <div className="h-14 border-b border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#14191F]" />
+        <div className="h-56 bg-stone-200/80 dark:bg-stone-800/80 animate-pulse" />
+        <div className="max-w-6xl mx-auto p-4 sm:p-6">
+          <SkeletonBlock rows={6} />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0F1419] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white dark:bg-[#171D24] border border-stone-200 dark:border-stone-800 rounded-2xl p-8 text-center shadow-xs">
+          <div className="w-12 h-12 rounded-xl bg-amber-700/10 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto mb-4">
+            <UtensilsCrossed className="w-6 h-6" />
+          </div>
+          <h1 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
+            Table Menu Unavailable
+          </h1>
+          <p className="text-sm text-stone-500 dark:text-stone-400 mt-2 leading-relaxed">
+            {error instanceof Error
+              ? error.message
+              : 'Please scan the QR code on your table again or ask your server for assistance.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const activeStepIdx = activeOrder
+    ? Math.max(
+        0,
+        ORDER_STEPS.findIndex((s) => s.key === activeOrder.status)
+      )
+    : -1;
+
+  const isAreaQr = data.qrMode === 'zone' || (!data.table && Boolean(data.zone));
+  const effectiveTableNumber = isAreaQr
+    ? areaTableNumber.trim()
+    : data.table?.tableNumber || '';
+  const effectiveZoneName = isAreaQr
+    ? data.zone?.name || ''
+    : data.table?.zone || '';
+
+  const heroMeta = buildQrHeroMeta({
+    tableNumber: effectiveTableNumber,
+    zone: effectiveZoneName,
+    address: data.tenant.address,
+    city: data.branch.city,
+    businessHours: data.tenant.businessHours,
+  });
+
+  const guestSubtitle = sanitizeGuestStorefrontSubtitle(
+    data.tenant.tagline,
+    data.tenant.description
+  );
+
+  const hasActiveFilters =
+    catFilter !== 'all' || dietFilter !== 'all' || searchQuery.trim().length > 0;
+
+  const historyCount = historyData?.orders?.length || 0;
+  const walletBalanceInr = isGoogleSignedIn
+    ? Number(historyData?.customer?.walletBalanceInr || 0)
+    : 0;
+  const effectiveCustomerAvatar =
+    historyData?.customer?.avatarUrl || firebaseUser?.photoURL || '';
+  const effectiveCustomerName =
+    historyData?.customer?.fullName || firebaseUser?.displayName || '';
+
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0E1318] text-stone-900 dark:text-stone-100 pb-28">
+      {/* Guest Sticky Top Header — Compact 56px, Restaurant Identity Left, Wallet, Profile & Cart Right */}
+      <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-[#14191F]/95 backdrop-blur-md border-b border-stone-200/80 dark:border-stone-800">
+        <div className="max-w-6xl mx-auto h-full px-3.5 sm:px-6 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            {data.tenant.logoUrl ? (
+              <img
+                src={data.tenant.logoUrl}
+                alt={data.tenant.name}
+                data-testid="qr-header-logo"
+                className="w-9 h-9 rounded-lg object-contain bg-white border border-stone-200/90 dark:border-stone-700 p-0.5 shrink-0"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className="w-9 h-9 rounded-lg bg-stone-900 dark:bg-amber-700 text-white font-display font-bold text-sm flex items-center justify-center shrink-0"
+              >
+                {data.tenant.name.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="font-display text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100 truncate leading-tight">
+                {data.tenant.name}
+              </div>
+              <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate leading-tight mt-0.5">
+                {heroMeta.eyebrow}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Indian Rupee (₹) Account Wallet Balance Button right beside Profile icon */}
+            <button
+              type="button"
+              onClick={() => setWalletModalOpen(true)}
+              aria-label={`Account wallet balance ${formatInr(walletBalanceInr)}`}
+              data-testid="qr-wallet-balance-btn"
+              className="inline-flex items-center justify-center gap-0.5 min-h-[40px] px-2 sm:px-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-amber-50/70 dark:hover:bg-stone-800 hover:border-amber-700/50 text-xs font-bold transition-colors whitespace-nowrap"
+            >
+              <IndianRupee className="w-3.5 h-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+              <span className="font-mono-num text-stone-900 dark:text-stone-100">
+                {formatCompactRupeeBalance(walletBalanceInr)}
+              </span>
+            </button>
+
+            {isGoogleSignedIn && firebaseUser ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountModalView('account');
+                  setAccountModalOpen(true);
+                }}
+                aria-label="Open account details"
+                data-testid="qr-account-btn"
+                className="inline-flex items-center gap-2 min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors"
+              >
+                {effectiveCustomerAvatar ? (
+                  <img
+                    src={effectiveCustomerAvatar}
+                    alt={effectiveCustomerName}
+                    referrerPolicy="no-referrer"
+                    className="w-5 h-5 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <User className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                )}
+                <span className="hidden sm:inline">Account</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setGoogleAuthError('');
+                  setAccountModalView('account');
+                  setAccountModalOpen(true);
+                }}
+                aria-label="Sign in with Google for account details"
+                data-testid="qr-header-google-btn"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors"
+              >
+                <GoogleMark className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Account</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setGoogleAuthError('');
+                setCartOpen(true);
+              }}
+              aria-label={`Open order cart with ${cartCount} items`}
+              className="inline-flex items-center gap-2 min-h-[40px] px-3.5 sm:px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shadow-xs"
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span>Cart</span>
+              <span className="font-mono-num px-1.5 py-0.5 rounded-md bg-white/20 text-[11px] leading-none">
+                {cartCount}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Editorial Restaurant Cover Banner Hero */}
+      <section className="relative h-56 sm:h-72 lg:h-80 w-full overflow-hidden bg-stone-900">
+        {data.tenant.coverImageUrl ? (
+          <img
+            src={data.tenant.coverImageUrl}
+            alt={`${data.tenant.name} cover`}
+            data-testid="qr-hero-cover"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-center"
+          />
+        ) : (
+          <div
+            data-testid="qr-hero-cover-fallback"
+            className="w-full h-full bg-gradient-to-br from-stone-900 via-stone-800 to-amber-950"
+          />
+        )}
+
+        {/* Measured Editorial Gradient Scrim */}
+        <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/45 to-stone-950/15" />
+
+        <div className="absolute inset-x-0 bottom-0 max-w-6xl mx-auto px-4 sm:px-6 pb-5 sm:pb-8 text-white">
+          {heroMeta.eyebrow && (
+            <div className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.14em] text-amber-300">
+              {heroMeta.eyebrow}
+            </div>
+          )}
+
+          <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white mt-1.5 leading-[1.12]">
+            {data.tenant.name}
+          </h1>
+
+          {guestSubtitle && (
+            <p className="text-xs sm:text-sm text-stone-200/95 mt-2 max-w-2xl line-clamp-2 leading-relaxed">
+              {guestSubtitle}
+            </p>
+          )}
+
+          {(heroMeta.location || heroMeta.hours) && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-stone-200/90">
+              {heroMeta.location && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate max-w-[260px] sm:max-w-md">{heroMeta.location}</span>
+                </span>
+              )}
+              {heroMeta.location && heroMeta.hours && (
+                <span className="text-stone-400" aria-hidden="true">
+                  ·
+                </span>
+              )}
+              {heroMeta.hours && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>{heroMeta.hours}</span>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5 sm:space-y-6">
+        {/* Returning Customer Welcome Strip (when signed in with Google and has saved past orders) */}
+        {isGoogleSignedIn && firebaseUser && historyCount > 0 && (
+          <section className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {effectiveCustomerAvatar ? (
+                <img
+                  src={effectiveCustomerAvatar}
+                  alt={effectiveCustomerName}
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-full object-cover border border-stone-200 dark:border-stone-700 shrink-0"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-amber-700 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
+                  {(effectiveCustomerName || firebaseUser.email).charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                  Welcome back, {effectiveCustomerName}
+                </div>
+                <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                  {historyCount} saved {historyCount === 1 ? 'order' : 'orders'} linked to {firebaseUser.email}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAccountModalView('orders');
+                setAccountModalOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200/80 dark:hover:bg-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-100 whitespace-nowrap shrink-0 transition-colors"
+            >
+              View History
+            </button>
+          </section>
+        )}
+
+        {/* Live Kitchen Order Status Tracker */}
+        {activeOrder && (
+          <section className="bg-white dark:bg-[#171D24] border border-emerald-200 dark:border-emerald-900/70 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  Live Kitchen Status ·{' '}
+                  {activeOrder.tableNumber || effectiveTableNumber
+                    ? `Table ${activeOrder.tableNumber || effectiveTableNumber}`
+                    : effectiveZoneName || 'Dine-In'}
+                </div>
+                <h2 className="font-display text-lg font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5">
+                  {activeOrder.orderNumber}
+                </h2>
+              </div>
+              <div className="text-right">
+                <div className="font-mono-num text-base font-bold text-stone-900 dark:text-stone-100">
+                  {formatInr(activeOrder.totalInr)}
+                </div>
+                <div className="text-xs text-stone-500 dark:text-stone-400 capitalize">
+                  {activeOrder.status.replace(/_/g, ' ')}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+              {ORDER_STEPS.map((step, idx) => {
+                const reached = idx <= activeStepIdx;
+                return (
+                  <div key={step.key} className="space-y-1.5">
+                    <div
+                      className={`h-1.5 rounded-full transition-colors ${
+                        reached ? 'bg-emerald-600' : 'bg-stone-200 dark:bg-stone-800'
+                      }`}
+                    />
+                    <div
+                      className={`text-[11px] font-medium truncate ${
+                        reached
+                          ? 'text-stone-900 dark:text-stone-100'
+                          : 'text-stone-400 dark:text-stone-500'
+                      }`}
+                    >
+                      {step.label}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {!feedbackSent ? (
+              <form
+                onSubmit={handleSendFeedback}
+                className="pt-3.5 border-t border-stone-100 dark:border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+              >
+                <div className="flex items-center gap-1 shrink-0">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setRating(n)}
+                      aria-label={`Rate ${n} stars`}
+                      className="p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800"
+                    >
+                      <Star
+                        className={`w-4 h-4 ${
+                          n <= rating
+                            ? 'fill-amber-500 text-amber-500'
+                            : 'text-stone-300 dark:text-stone-700'
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={feedbackComment}
+                  onChange={(e) => setFeedbackComment(e.target.value)}
+                  placeholder="Share quick feedback for our kitchen..."
+                  className="flex-1 px-3 py-2 text-xs rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold whitespace-nowrap"
+                >
+                  Submit Rating
+                </button>
+              </form>
+            ) : (
+              <div className="text-xs text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5 pt-2">
+                <CheckCircle2 className="w-4 h-4" /> Thank you! Your feedback has been shared with our team.
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Active Dining Offers Strip */}
+        {data.coupons.length > 0 && (
+          <section aria-label="Available offers" className="flex items-center gap-2.5 overflow-x-auto pb-1">
+            {data.coupons.map((c) => {
+              const isApplied = couponCode.trim().toUpperCase() === c.code;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setCouponCode(c.code);
+                    addToast({ type: 'info', title: `Promo code ${c.code} ready at checkout` });
+                  }}
+                  className={`shrink-0 text-left px-3.5 py-2.5 rounded-xl border border-dashed transition-colors ${
+                    isApplied
+                      ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-700 dark:border-amber-500'
+                      : 'bg-white dark:bg-[#171D24] border-stone-300 dark:border-stone-700 hover:border-amber-700'
+                  }`}
+                >
+                  <div className="inline-flex items-center gap-1.5 font-mono-num text-xs font-bold text-amber-700 dark:text-amber-400">
+                    <Tag className="w-3 h-3" />
+                    <span>{c.code}</span>
+                  </div>
+                  <div className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">{c.title}</div>
+                </button>
+              );
+            })}
+          </section>
+        )}
+
+        {/* Refined Search, Dietary & Category Toolbar */}
+        <section
+          ref={menuSectionRef}
+          aria-label="Menu search and filters"
+          className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl p-3.5 sm:p-4 space-y-3.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)]"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            {/* Dish Search */}
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search menu dishes"
+                placeholder="Search dishes, ingredients..."
+                className="w-full h-10 pl-10 pr-9 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-stone-900/80 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-700/20 focus:border-amber-700 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear dish search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Dietary Segmented Control */}
+            <div
+              role="group"
+              aria-label="Dietary preference"
+              className="grid grid-cols-4 sm:inline-flex items-center p-1 bg-stone-100 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800 rounded-xl shrink-0"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All', dot: '' },
+                  { id: 'veg', label: 'Veg', dot: 'bg-emerald-600' },
+                  { id: 'non_veg', label: 'Non-Veg', dot: 'bg-red-600' },
+                  { id: 'vegan', label: 'Vegan', dot: 'bg-emerald-500' },
+                ] as const
+              ).map((d) => {
+                const active = dietFilter === d.id;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setDietFilter(d.id)}
+                    className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-all ${
+                      active
+                        ? 'bg-white dark:bg-[#1F2730] text-stone-900 dark:text-stone-100 shadow-xs'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                    }`}
+                  >
+                    {d.dot && <span className={`w-1.5 h-1.5 rounded-full ${d.dot}`} aria-hidden="true" />}
+                    <span>{d.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Horizontal Category Tabs (wrap cleanly on tablet/desktop) */}
+          {data.categories.length > 0 && (
+            <div
+              role="tablist"
+              aria-label="Menu categories"
+              className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap pb-0.5 -mx-0.5 px-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={catFilter === 'all'}
+                onClick={() => setCatFilter('all')}
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                  catFilter === 'all'
+                    ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900'
+                    : 'bg-stone-100/80 dark:bg-stone-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-stone-800'
+                }`}
+              >
+                All Dishes ({data.menuItems.length})
+              </button>
+              {data.categories.map((cat) => {
+                const count = categoryCounts.get(cat.id) || 0;
+                const active = catFilter === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCatFilter(cat.id)}
+                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                      active
+                        ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900'
+                        : 'bg-stone-100/80 dark:bg-stone-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-stone-800'
+                    }`}
+                  >
+                    {cat.name}
+                    {count > 0 ? ` (${count})` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Results Header */}
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <h2 className="font-display text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+            {catFilter === 'all'
+              ? 'Menu'
+              : data.categories.find((c) => c.id === catFilter)?.name || 'Menu'}
+          </h2>
+          <span className="text-xs font-medium text-stone-500 dark:text-stone-400 font-mono-num">
+            {filteredItems.length} {filteredItems.length === 1 ? 'dish' : 'dishes'}
+          </span>
+        </div>
+
+        {/* Menu Dish List / Editorial Grid */}
+        {filteredItems.length === 0 ? (
+          <div className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl py-12 px-6 text-center">
+            <UtensilsCrossed className="w-7 h-7 text-stone-400 mx-auto mb-3" />
+            <h3 className="font-display text-base font-bold text-stone-900 dark:text-stone-100">
+              No matching dishes found
+            </h3>
+            <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-1 max-w-sm mx-auto">
+              Try a different dish name or clear your active dietary and category filters.
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCatFilter('all');
+                  setDietFilter('all');
+                  setSearchQuery('');
+                }}
+                className="mt-4 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
+            {filteredItems.map((item) => {
+              const available = item.availabilityStatus === 'available';
+              const price = item.effectivePriceInr ?? item.priceInr;
+              const qtyInCart = cartQtyByItemId.get(item.id) || 0;
+              const hasCustomOptions =
+                (item.variantsJson && item.variantsJson.length > 0) ||
+                (item.addonsJson && item.addonsJson.length > 0);
+
+              return (
+                <article
+                  key={item.id}
+                  data-testid={`qr-dish-card-${item.id}`}
+                  className={`group bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl overflow-hidden flex flex-row-reverse sm:flex-col p-3.5 sm:p-0 gap-3.5 sm:gap-0 transition-all duration-200 ${
+                    available
+                      ? 'hover:border-stone-300 dark:hover:border-stone-700 sm:hover:-translate-y-0.5 sm:hover:shadow-md'
+                      : 'opacity-65'
+                  }`}
+                >
+                  {/* Dish Photography */}
+                  <button
+                    type="button"
+                    disabled={!available}
+                    onClick={() => handleOpenItem(item)}
+                    aria-label={`View details for ${item.name}`}
+                    className="w-28 h-28 sm:w-full sm:h-auto sm:aspect-[4/3] rounded-xl sm:rounded-none overflow-hidden shrink-0 bg-stone-100 dark:bg-stone-800 relative text-left focus:outline-none"
+                  >
+                    <DishImage
+                      src={item.imageUrl}
+                      alt={item.name}
+                      className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                    {!available && (
+                      <div className="absolute inset-0 bg-stone-950/55 flex items-center justify-center p-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-white">
+                          {item.availabilityStatus.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                    )}
+                  </button>
+
+                  {/* Dish Content & Action Bar */}
+                  <div className="flex-1 min-w-0 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                        <DietaryMark type={item.dietaryType} />
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {item.prepTimeMins}m
+                        </span>
+                        {item.isBestseller && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-amber-700 dark:text-amber-400">
+                              Bestseller
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <h3 className="font-display text-[15px] sm:text-base font-bold text-stone-900 dark:text-stone-100 leading-snug mt-1.5">
+                        <button
+                          type="button"
+                          disabled={!available}
+                          onClick={() => handleOpenItem(item)}
+                          className="text-left hover:text-amber-700 dark:hover:text-amber-400 transition-colors disabled:cursor-default"
+                        >
+                          {item.name}
+                        </button>
+                      </h3>
+
+                      {item.description && (
+                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 line-clamp-2 leading-relaxed">
+                          {item.description}
+                        </p>
+                      )}
+
+                      {item.allergensJson.length > 0 && (
+                        <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1.5 truncate">
+                          Contains: {item.allergensJson.join(', ')}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 sm:pt-3 sm:border-t sm:border-stone-100 dark:sm:border-stone-800/80">
+                      <div className="min-w-0">
+                        {(() => {
+                          const cardPricing = resolveDishCardPricing(
+                            price,
+                            item.variantsJson,
+                            item.offerPriceInr
+                          );
+                          return (
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              {cardPricing.hasOffer && cardPricing.originalDisplay && (
+                                <span className="font-mono-num text-xs text-stone-400 line-through">
+                                  {cardPricing.originalDisplay}
+                                </span>
+                              )}
+                              <span
+                                className={`font-mono-num text-[15px] sm:text-base font-bold ${
+                                  cardPricing.hasOffer
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-stone-900 dark:text-stone-100'
+                                }`}
+                              >
+                                {cardPricing.sellingDisplay}
+                              </span>
+                              {cardPricing.hasOffer && cardPricing.maxDiscountPercent > 0 && (
+                                <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                  {cardPricing.maxDiscountPercent}% OFF
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
+                        {hasCustomOptions && available && (
+                          <div className="text-[10px] font-medium text-stone-400 leading-tight">
+                            {(item.variantsJson || []).length > 0
+                              ? `${item.variantsJson.length} ${
+                                  item.variantsJson.length === 1 ? 'option' : 'options'
+                                }`
+                              : 'Customizable'}
+                          </div>
+                        )}
+                      </div>
+
+                      {!available ? (
+                        <span className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-500 text-xs font-semibold capitalize">
+                          {item.availabilityStatus.replace(/_/g, ' ')}
+                        </span>
+                      ) : qtyInCart > 0 && !hasCustomOptions ? (
+                        <div className="inline-flex items-center rounded-xl border border-amber-700/30 bg-amber-50/70 dark:bg-amber-950/30 overflow-hidden">
+                          <button
+                            type="button"
+                            aria-label={`Decrease ${item.name} quantity`}
+                            onClick={() => decrementItemFromCard(item.id)}
+                            className="w-9 h-9 flex items-center justify-center text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="font-mono-num text-xs font-bold text-amber-900 dark:text-amber-200 min-w-[22px] text-center">
+                            {qtyInCart}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Increase ${item.name} quantity`}
+                            onClick={() => addItemDirect(item)}
+                            className="w-9 h-9 flex items-center justify-center text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Add ${item.name} to order`}
+                          onClick={() => addItemDirect(item)}
+                          className="inline-flex items-center justify-center gap-1 min-h-[38px] px-3.5 sm:px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{qtyInCart > 0 ? `Add (${qtyInCart})` : 'Add'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Floating Bottom Order Bar */}
+      {cartCount > 0 && !cartOpen && !accountModalOpen && (
+        <div className="fixed bottom-4 inset-x-4 max-w-xl mx-auto z-40">
+          <button
+            type="button"
+            onClick={() => {
+              setGoogleAuthError('');
+              setCartOpen(true);
+            }}
+            className="w-full h-[54px] px-4 sm:px-5 rounded-2xl bg-stone-900 dark:bg-amber-700 hover:bg-stone-800 dark:hover:bg-amber-600 text-white shadow-xl flex items-center justify-between gap-3 text-sm font-semibold active:scale-[0.99] transition-all"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-mono-num px-2 py-0.5 rounded-lg bg-white/15 text-xs font-bold shrink-0">
+                {cartCount}
+              </span>
+              <span className="truncate text-xs sm:text-sm">
+                {cartCount === 1 ? '1 item' : `${cartCount} items`} ·{' '}
+                {effectiveTableNumber
+                  ? `Table ${effectiveTableNumber}`
+                  : effectiveZoneName || 'Enter Table No.'}
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 font-mono-num text-sm font-bold shrink-0">
+              <span>{formatInr(pricing.totalInr)}</span>
+              <ChevronRight className="w-4 h-4" />
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Customize Dish Modal */}
+      <ModalDialog
+        open={Boolean(customItem)}
+        onClose={() => setCustomItem(null)}
+        title={customItem?.name || ''}
+        subtitle={customItem?.ingredientsSummary || customItem?.description}
+      >
+        {customItem && (() => {
+          const itemBase = customItem.effectivePriceInr ?? customItem.priceInr;
+          const activeVariant = (customItem.variantsJson || []).find(
+            (v) => v.name === selVariant
+          );
+          const addonsTotal = (customItem.addonsJson || [])
+            .filter((a) => selAddons.includes(a.name))
+            .reduce((s, a) => s + a.price, 0);
+          const liveBase = resolveVariantSellingPricing(
+            itemBase,
+            activeVariant || null,
+            customItem.offerPriceInr
+          ).sellingPriceInr;
+          const liveOrderPrice = liveBase + addonsTotal;
+
+          return (
+            <div className="space-y-4">
+              {(customItem.variantsJson || []).length > 0 && (
+                <div>
+                  <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 mb-2">
+                    Choose Portion / Size
+                  </div>
+                  <div className="space-y-2">
+                    {customItem.variantsJson.map((v) => {
+                      const optionPricing = resolveVariantSellingPricing(itemBase, v);
+                      return (
+                        <label
+                          key={v.name}
+                          className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer text-sm transition-colors ${
+                            selVariant === v.name
+                              ? 'border-amber-700 bg-amber-50/50 dark:bg-amber-950/20'
+                              : 'border-stone-200 dark:border-stone-700'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <input
+                              type="radio"
+                              name="qr-variant"
+                              checked={selVariant === v.name}
+                              onChange={() => setSelVariant(v.name)}
+                              className="accent-amber-700"
+                            />
+                            <span className="font-medium">{v.name}</span>
+                          </span>
+                          <span className="inline-flex items-baseline gap-1.5 font-mono-num text-xs font-semibold">
+                            {optionPricing.hasOffer && (
+                              <span className="text-stone-400 line-through font-normal">
+                                {formatInr(optionPricing.originalPriceInr)}
+                              </span>
+                            )}
+                            <span
+                              className={
+                                optionPricing.hasOffer
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-stone-900 dark:text-stone-100'
+                              }
+                            >
+                              {formatInr(optionPricing.sellingPriceInr)}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {(customItem.addonsJson || []).length > 0 && (
+                <div>
+                  <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 mb-2">
+                    Add-ons &amp; Extras
+                  </div>
+                  <div className="space-y-2">
+                    {customItem.addonsJson.map((a) => {
+                      const isFree = !a.price || a.price <= 0;
+                      return (
+                        <label
+                          key={a.name}
+                          className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer text-sm transition-colors ${
+                            selAddons.includes(a.name)
+                              ? 'border-amber-700 bg-amber-50/50 dark:bg-amber-950/20'
+                              : 'border-stone-200 dark:border-stone-700'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={selAddons.includes(a.name)}
+                              onChange={(e) =>
+                                setSelAddons((prev) =>
+                                  e.target.checked ? [...prev, a.name] : prev.filter((x) => x !== a.name)
+                                )
+                              }
+                              className="accent-amber-700"
+                            />
+                            <span className="font-medium">{a.name}</span>
+                          </span>
+                          <span
+                            className={`font-mono-num text-xs font-semibold ${
+                              isFree
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-stone-600 dark:text-stone-400'
+                            }`}
+                          >
+                            {formatAddonPriceLabel(a.price)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="qr-instr"
+                  className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5"
+                >
+                  Cooking Preference / Allergies
+                </label>
+                <input
+                  id="qr-instr"
+                  value={selInstructions}
+                  onChange={(e) => setSelInstructions(e.target.value)}
+                  placeholder="e.g. Medium spice, no coriander"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={confirmAddToCart}
+                className="w-full py-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold transition-colors"
+              >
+                Add to Table Order · {formatInr(liveOrderPrice)}
+              </button>
+            </div>
+          );
+        })()}
+      </ModalDialog>
+
+      {/* Cart & Google-Only Verified Checkout Modal */}
+      <QrCheckoutModal
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        tableNumber={effectiveTableNumber}
+        isAreaQr={isAreaQr}
+        areaName={effectiveZoneName}
+        areaTableNumber={areaTableNumber}
+        onAreaTableNumberChange={(v) => {
+          setAreaTableNumber(v);
+          if (areaTableError) setAreaTableError('');
+        }}
+        areaTableError={areaTableError}
+        restaurantName={data.tenant.name}
+        cart={cart}
+        cartCount={cartCount}
+        pricing={pricing}
+        isGoogleSignedIn={isGoogleSignedIn}
+        googleUser={
+          isGoogleSignedIn && firebaseUser
+            ? {
+                uid: firebaseUser.uid,
+                email: firebaseUser.email,
+                displayName: effectiveCustomerName || firebaseUser.displayName,
+                photoURL: effectiveCustomerAvatar || firebaseUser.photoURL,
+              }
+            : null
+        }
+        googleSigningIn={googleSigningIn}
+        googleAuthError={googleAuthError}
+        onGoogleSignIn={handleGoogleSignIn}
+        onDecrementLine={(key) =>
+          setCart((prev) =>
+            prev
+              .map((l) => (l.key === key ? { ...l, quantity: l.quantity - 1 } : l))
+              .filter((l) => l.quantity > 0)
+          )
+        }
+        onIncrementLine={(key) =>
+          setCart((prev) =>
+            prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l))
+          )
+        }
+        couponCode={couponCode}
+        onCouponCodeChange={setCouponCode}
+        availableCoupons={data.coupons || []}
+        orderNotes={orderNotes}
+        onOrderNotesChange={setOrderNotes}
+        walletBalanceInr={walletBalanceInr}
+        useWalletBalance={useWalletBalance}
+        onUseWalletBalanceChange={setUseWalletBalance}
+        walletAmountRaw={walletAmountRaw}
+        onWalletAmountRawChange={setWalletAmountRaw}
+        placing={placing}
+        onPlaceOrder={handlePlaceQrOrder}
+        onOpenHistory={() => {
+          setAccountModalView('orders');
+          setAccountModalOpen(true);
+        }}
+        historyCount={historyCount}
+      />
+
+      {/* Account Details, Profile Editor, Order History, Complaints & Privacy Modal */}
+      <QrAccountModal
+        open={accountModalOpen}
+        view={accountModalView}
+        onChangeView={setAccountModalView}
+        onClose={() => setAccountModalOpen(false)}
+        restaurantName={data.tenant.name}
+        cartCount={cartCount}
+        isGoogleSignedIn={isGoogleSignedIn}
+        googleUser={
+          isGoogleSignedIn && firebaseUser
+            ? {
+                uid: firebaseUser.uid,
+                email: firebaseUser.email,
+                displayName: firebaseUser.displayName,
+                photoURL: firebaseUser.photoURL,
+              }
+            : null
+        }
+        googleSigningIn={googleSigningIn}
+        googleAuthError={googleAuthError}
+        onGoogleSignIn={handleGoogleSignIn}
+        onSignOut={handleCustomerSignOut}
+        historyLoading={historyLoading}
+        historyData={historyData}
+        onSaveProfile={handleSaveCustomerProfile}
+        onSubmitComplaint={handleSubmitCustomerComplaint}
+        onDeleteAccount={handleDeleteCustomerAccount}
+        onOpenCart={() => {
+          setGoogleAuthError('');
+          setCartOpen(true);
+        }}
+        onBrowseMenu={() => {
+          menuSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+        onReorder={handleReorderPastOrder}
+      />
+
+      {/* Indian Rupee (₹) Account Wallet Balance Modal */}
+      <QrWalletModal
+        open={walletModalOpen}
+        onClose={() => setWalletModalOpen(false)}
+        restaurantName={data.tenant.name}
+        isGoogleSignedIn={isGoogleSignedIn}
+        historyLoading={historyLoading}
+        historyData={historyData}
+        cartCount={cartCount}
+        cartTotalInr={pricing.totalInr}
+        googleSigningIn={googleSigningIn}
+        onGoogleSignIn={handleGoogleSignIn}
+        onOpenCart={() => {
+          setGoogleAuthError('');
+          setCartOpen(true);
+        }}
+        onOpenOrderHistory={() => {
+          setAccountModalView('orders');
+          setAccountModalOpen(true);
+        }}
+      />
+    </div>
+  );
+}

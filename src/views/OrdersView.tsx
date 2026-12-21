@@ -1202,9 +1202,9 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             )}
                           </td>
 
-                          {/* 7. ACTIONS (Minimal Borderless Icon Actions) */}
+                          {/* 7. ACTIONS (Clear Minimal Icon Actions) */}
                           <td className="py-3.5 pl-1.5 pr-4 align-top text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-0.5">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               {canPrintOrderInvoice(ord.status) && (
                                 <button
                                   type="button"
@@ -1212,9 +1212,9 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                   aria-label={`Print receipt for ${ord.orderNumber}`}
                                   data-testid={`desktop-print-btn-${ord.orderNumber}`}
                                   title="Print thermal receipt"
-                                  className="p-1.5 rounded-md text-stone-400 hover:text-stone-900 dark:text-stone-500 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                                  className="p-1.5 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-stone-50/90 dark:bg-stone-800/70 text-stone-700 hover:text-stone-950 dark:text-stone-200 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors cursor-pointer"
                                 >
-                                  <Printer className="w-3.5 h-3.5" />
+                                  <Printer className="w-4 h-4" />
                                 </button>
                               )}
                               <button
@@ -1226,9 +1226,9 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                 aria-label={`View details for ${ord.orderNumber}`}
                                 data-testid={`desktop-details-btn-${ord.orderNumber}`}
                                 title="View full details, refund & timeline"
-                                className="p-1.5 rounded-md text-stone-400 hover:text-stone-900 dark:text-stone-500 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                                className="p-1.5 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-stone-50/90 dark:bg-stone-800/70 text-stone-700 hover:text-stone-950 dark:text-stone-200 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors cursor-pointer"
                               >
-                                <Eye className="w-3.5 h-3.5" />
+                                <Eye className="w-4 h-4" />
                               </button>
                               {canDelete && (
                                 <button
@@ -1236,9 +1236,9 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                   onClick={() => setDeletingOrder(ord)}
                                   aria-label={`Delete ${ord.orderNumber}`}
                                   title="Delete order permanently"
-                                  className="p-1.5 rounded-md text-stone-400 hover:text-red-600 dark:text-stone-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                  className="p-1.5 rounded-lg border border-red-200/80 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/35 text-red-600 hover:text-red-700 dark:text-red-400 hover:bg-red-100/80 dark:hover:bg-red-950/60 transition-colors cursor-pointer"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
                               )}
                             </div>

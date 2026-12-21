@@ -438,18 +438,6 @@ export function AppShell({
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              {tenant?.logoUrl && (
-                <img
-                  src={tenant.logoUrl}
-                  alt={tenant.name}
-                  data-testid="header-shop-logo"
-                  className="hidden sm:block w-6 h-6 rounded-md object-contain bg-stone-50 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-700 p-0.5 shrink-0"
-                />
-              )}
-              <span className="hidden sm:inline text-stone-500 dark:text-stone-400 truncate max-w-[180px]">
-                {tenant?.name || 'RestoCraft'}
-              </span>
-              <span className="hidden sm:inline text-stone-300 dark:text-stone-700">/</span>
               <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap truncate">
                 {currentPageLabel}
               </span>

@@ -567,6 +567,15 @@ export function MenuCatalogView() {
     }
   }
 
+  const availableCount = useMemo(
+    () => allItems.filter((i) => i.availabilityStatus === 'available').length,
+    [allItems]
+  );
+  const offersCount = useMemo(
+    () => allItems.filter((i) => typeof i.offerPriceInr === 'number' && i.offerPriceInr > 0 && i.offerPriceInr < i.priceInr).length,
+    [allItems]
+  );
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -577,15 +586,15 @@ export function MenuCatalogView() {
             <button
               type="button"
               onClick={() => setAddCatOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shadow-[0_1px_2px_rgba(0,0,0,0.02)] transition-colors cursor-pointer"
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="w-3.5 h-3.5 text-stone-400" />
               New Category
             </button>
             <button
               type="button"
               onClick={openAddItemModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold whitespace-nowrap shadow-xs transition-all cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Menu Item
@@ -593,6 +602,62 @@ export function MenuCatalogView() {
           </>
         }
       />
+
+      {/* Minimal Catalog KPI Strip */}
+      {allItems.length > 0 && (
+        <section
+          aria-label="Menu catalog summary"
+          className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+        >
+          <div className="px-5 py-3.5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+              Total Dishes
+            </div>
+            <div className="mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums text-stone-900 dark:text-stone-100">
+              {allItems.length}
+            </div>
+            <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
+              Across all menus
+            </div>
+          </div>
+
+          <div className="px-5 py-3.5">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+              Categories
+            </div>
+            <div className="mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums text-stone-900 dark:text-stone-100">
+              {categories.length}
+            </div>
+            <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
+              {categories.filter((c) => c.isActive !== false).length} active live
+            </div>
+          </div>
+
+          <div className="px-5 py-3.5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+              Available Live
+            </div>
+            <div className="mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums text-emerald-700 dark:text-emerald-400">
+              {availableCount}
+            </div>
+            <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
+              {allItems.length - availableCount} paused or hidden
+            </div>
+          </div>
+
+          <div className="px-5 py-3.5">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+              Special Offers
+            </div>
+            <div className="mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums text-amber-700 dark:text-amber-400">
+              {offersCount}
+            </div>
+            <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
+              Discounted items
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Category Filter Bar */}
       <CategoryTabsBar
@@ -682,15 +747,15 @@ export function MenuCatalogView() {
       {/* Search & Dietary Toolbar (only shown when items exist) */}
       {allItems.length > 0 && (
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search dishes by name or description..."
               aria-label="Search dishes"
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/30 focus:border-amber-600"
+              className="w-full h-9 pl-9 pr-3 text-xs sm:text-[13px] rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
             />
           </div>
           <CustomSelect
@@ -698,8 +763,9 @@ export function MenuCatalogView() {
             testId="menu-diet-filter-select"
             value={dietFilter}
             onChange={(val) => setDietFilter(val as 'all' | DietaryType)}
-            className="sm:w-48"
-            triggerClassName="border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26]"
+            size="sm"
+            className="sm:w-48 sm:ml-auto"
+            triggerClassName="border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
             options={[
               { value: 'all', label: 'All Dietary Types' },
               { value: 'veg', label: 'Vegetarian' },
@@ -765,8 +831,8 @@ export function MenuCatalogView() {
                     <DishImage
                       src={item.imageUrl}
                       alt={item.name}
-                      fit="contain"
-                      className="w-20 h-20 rounded-xl border border-stone-200 dark:border-stone-800 shrink-0"
+                      fit="cover"
+                      className="w-20 h-20 rounded-xl border border-stone-200/80 dark:border-stone-800 shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
                     />
 
                     <div className="min-w-0 flex-1">
@@ -891,13 +957,13 @@ export function MenuCatalogView() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
-                    <th className="py-3.5 px-5 font-medium min-w-[260px]">Dish</th>
-                    <th className="py-3.5 px-4 font-medium whitespace-nowrap">Category</th>
-                    <th className="py-3.5 px-4 font-medium whitespace-nowrap">Dietary & Prep</th>
-                    <th className="py-3.5 px-4 font-medium text-right whitespace-nowrap">Price</th>
-                    <th className="py-3.5 px-4 font-medium whitespace-nowrap">Availability</th>
-                    <th className="py-3.5 px-5 font-medium text-right whitespace-nowrap">Actions</th>
+                  <tr className="border-b border-stone-100 dark:border-stone-800 bg-stone-50/40 dark:bg-stone-900/25 text-[10.5px] uppercase tracking-[0.05em] text-stone-400 dark:text-stone-500">
+                    <th className="py-2.5 px-5 font-medium min-w-[280px]">Dish</th>
+                    <th className="py-2.5 px-4 font-medium whitespace-nowrap">Category</th>
+                    <th className="py-2.5 px-4 font-medium whitespace-nowrap">Dietary & Prep</th>
+                    <th className="py-2.5 px-4 font-medium text-right whitespace-nowrap">Price</th>
+                    <th className="py-2.5 px-4 font-medium whitespace-nowrap">Availability</th>
+                    <th className="py-2.5 px-5 font-medium text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100 dark:divide-stone-800 text-sm">
@@ -908,39 +974,48 @@ export function MenuCatalogView() {
                       item.offerPriceInr
                     );
                     return (
-                    <tr key={item.id} className="hover:bg-stone-50/80 dark:hover:bg-stone-900/40 transition-colors">
-                      <td className="py-3.5 px-5 min-w-[260px]">
+                    <tr key={item.id} className="hover:bg-stone-50/60 dark:hover:bg-stone-900/35 transition-colors">
+                      <td className="py-3 px-5 min-w-[280px]">
                         <div className="flex items-center gap-3.5">
                           <DishImage
                             src={item.imageUrl}
                             alt={item.name}
-                            fit="contain"
-                            className="w-16 h-14 rounded-lg border border-stone-200 dark:border-stone-800 shrink-0"
+                            fit="cover"
+                            className="w-14 h-14 rounded-xl border border-stone-200/80 dark:border-stone-800 shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
                           />
                           <div className="min-w-0">
-                            <div className="font-semibold text-stone-900 dark:text-stone-100">
-                              {item.name}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-[13.5px] text-stone-900 dark:text-stone-100">
+                                {item.name}
+                              </span>
+                              {item.isBestseller && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 text-[9.5px] font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                                  Bestseller
+                                </span>
+                              )}
                             </div>
-                            <div className="text-xs text-stone-500 line-clamp-1 max-w-xs mt-0.5">
+                            <div className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1 max-w-sm mt-0.5">
                               {item.description || 'No description added'}
                             </div>
                             {(item.addonsJson || []).length > 0 && (
-                              <div className="text-[11px] text-stone-600 dark:text-stone-400 line-clamp-1 max-w-xs mt-0.5">
+                              <div className="text-[11px] text-stone-400 dark:text-stone-500 line-clamp-1 max-w-sm mt-0.5">
                                 Add-ons: {formatAddonSummary(item.addonsJson, 3)}
                               </div>
                             )}
                           </div>
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-xs font-medium text-stone-700 dark:text-stone-300 whitespace-nowrap">
-                        <div>{categoryMap.get(item.categoryId) || '—'}</div>
+                      <td className="py-3 px-4 text-xs whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-stone-100/90 dark:bg-stone-800/80 text-[11px] font-medium text-stone-600 dark:text-stone-300">
+                          {categoryMap.get(item.categoryId) || '—'}
+                        </span>
                         {categoryById.get(item.categoryId)?.isActive === false && (
                           <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
                             Category unavailable
                           </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-xs whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs whitespace-nowrap">
                         <DietaryMark type={item.dietaryType} />
                         {item.requiresCooking === false ? (
                           <div className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-400 font-medium mt-0.5">
@@ -948,10 +1023,10 @@ export function MenuCatalogView() {
                             No cooking
                           </div>
                         ) : (
-                          <div className="text-stone-500 mt-0.5">{item.prepTimeMins} min prep</div>
+                          <div className="text-stone-400 dark:text-stone-500 mt-0.5">{item.prepTimeMins} min prep</div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-baseline justify-end gap-1.5">
                           {cardPricing.hasOffer && cardPricing.originalDisplay && (
                             <span className="font-mono-num text-xs text-stone-400 line-through">
@@ -959,7 +1034,7 @@ export function MenuCatalogView() {
                             </span>
                           )}
                           <span
-                            className={`font-mono-num font-semibold ${
+                            className={`font-mono-num text-[13.5px] font-semibold ${
                               cardPricing.hasOffer
                                 ? 'text-emerald-700 dark:text-emerald-400'
                                 : 'text-stone-900 dark:text-stone-100'
@@ -969,23 +1044,23 @@ export function MenuCatalogView() {
                           </span>
                         </div>
                         {cardPricing.hasOffer && cardPricing.maxDiscountPercent > 0 && (
-                          <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
-                            Special Offer · {cardPricing.maxDiscountPercent}% OFF
+                          <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                            {cardPricing.maxDiscountPercent}% OFF
                           </div>
                         )}
                         {(item.variantsJson || []).length > 0 && (
-                          <div className="text-[11px] font-mono-num font-medium text-amber-800 dark:text-amber-300 mt-0.5 max-w-[210px] ml-auto truncate">
+                          <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5 max-w-[200px] ml-auto truncate">
                             {formatVariantPriceSummary(item.priceInr, item.variantsJson, 2)}
                           </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4">
                         <CustomSelect
                           ariaLabel={`Availability for ${item.name}`}
                           value={item.availabilityStatus}
                           onChange={(val) => handleAvailabilityChange(item, val)}
                           size="sm"
-                          className="w-52"
+                          className="w-48"
                           triggerClassName="font-medium"
                           options={[
                             { value: 'available', label: 'Available' },
@@ -996,13 +1071,13 @@ export function MenuCatalogView() {
                           ]}
                         />
                       </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                      <td className="py-3 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => openEditItemModal(item)}
                             aria-label={`Edit ${item.name}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-stone-50/90 dark:bg-stone-800/70 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors cursor-pointer"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             Edit
@@ -1011,10 +1086,10 @@ export function MenuCatalogView() {
                             type="button"
                             onClick={() => setDeletingItem(item)}
                             aria-label={`Delete ${item.name}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200/80 dark:border-red-900/60 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold transition-colors"
+                            title={`Delete ${item.name}`}
+                            className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-red-200/80 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/35 text-red-600 dark:text-red-400 hover:bg-red-100/80 dark:hover:bg-red-950/60 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            Delete
                           </button>
                         </div>
                       </td>

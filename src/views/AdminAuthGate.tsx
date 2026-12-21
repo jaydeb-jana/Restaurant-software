@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { useQueryClient } from '@tanstack/react-query';
-import { Shield, ArrowLeft, Eye, EyeOff, Lock, Mail, Activity, FileCheck2, KeyRound } from 'lucide-react';
+import { Shield, Eye, EyeOff, Lock, Mail, Activity, FileCheck2, KeyRound } from 'lucide-react';
 import { auth, googleAuthProvider } from '../lib/firebase';
 import { useAppStore } from '../store/useAppStore';
 
@@ -243,32 +243,21 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
 
       {/* Right Authentication Panel */}
       <main className="lg:col-span-7 flex flex-col justify-between px-5 sm:px-8 py-6">
-        <div className="flex items-center justify-between">
-          <div className="inline-flex lg:hidden items-center gap-2.5">
-            <span className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center">
-              <Shield className="w-4 h-4" />
-            </span>
-            <span className="text-sm font-semibold tracking-tight">RestoCraft Admin</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="ml-auto inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to workspace</span>
-          </button>
+        <div className="flex lg:hidden items-center gap-2.5">
+          <span className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center">
+            <Shield className="w-4 h-4" />
+          </span>
+          <span className="text-sm font-semibold tracking-tight">RestoCraft Admin</span>
         </div>
 
-        <div className="w-full max-w-[400px] mx-auto my-auto py-8">
-          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-6 shadow-[0_8px_30px_rgba(15,23,42,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)]">
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                <Shield className="w-3 h-3 text-slate-700 dark:text-slate-300" />
+        <div className="w-full max-w-[460px] mx-auto my-auto py-8">
+          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-7 sm:p-10 space-y-7 shadow-[0_8px_30px_rgba(15,23,42,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)]">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                <Shield className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
                 <span>Platform Administration</span>
               </div>
-              <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className="text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 {loadingStatus
                   ? 'Loading console...'
                   : isSetup
@@ -276,7 +265,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
                   : 'Sign in to Admin Console'}
               </h1>
               {!loadingStatus && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
                   {isSetup
                     ? 'First-time setup. Choose a strong password for your administrator account.'
                     : 'Enter your administrator credentials to access platform controls.'}
@@ -294,7 +283,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
             )}
 
             {!loadingStatus && (
-              <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              <form onSubmit={handleSubmit} noValidate className="space-y-5">
                 <div>
                   <label
                     htmlFor="admin-email"
@@ -314,7 +303,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="help.ecomart01@gmail.com"
-                      className="w-full h-11 pl-10 pr-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-900 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-slate-100/15 focus:border-slate-500 dark:focus:border-slate-400 transition-all"
+                      className="w-full h-12 pl-10 pr-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-900 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-slate-100/15 focus:border-slate-500 dark:focus:border-slate-400 transition-all"
                     />
                   </div>
                 </div>
@@ -338,7 +327,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter admin password"
-                      className="w-full h-11 pl-10 pr-10 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-900 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-slate-100/15 focus:border-slate-500 dark:focus:border-slate-400 transition-all"
+                      className="w-full h-12 pl-10 pr-10 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-900 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-slate-100/15 focus:border-slate-500 dark:focus:border-slate-400 transition-all"
                     />
                     <button
                       type="button"
@@ -371,7 +360,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Re-enter password"
-                        className="w-full h-11 pl-10 pr-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-900 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-slate-100/15 focus:border-slate-500 dark:focus:border-slate-400 transition-all"
+                        className="w-full h-12 pl-10 pr-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-900 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-slate-100/15 focus:border-slate-500 dark:focus:border-slate-400 transition-all"
                       />
                     </div>
                   </div>
@@ -380,7 +369,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] dark:bg-slate-100 dark:hover:bg-white disabled:opacity-60 text-white dark:text-slate-900 text-sm font-semibold shadow-sm transition-all cursor-pointer"
+                  className="w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] dark:bg-slate-100 dark:hover:bg-white disabled:opacity-60 text-white dark:text-slate-900 text-sm font-semibold shadow-sm transition-all cursor-pointer"
                 >
                   {submitting
                     ? isSetup
@@ -407,7 +396,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
                   type="button"
                   disabled={googleLoading}
                   onClick={handleGoogleAdminSignIn}
-                  className="w-full h-11 inline-flex items-center justify-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-800 dark:text-slate-200 transition-colors disabled:opacity-60 shadow-[0_1px_2px_rgba(0,0,0,0.03)] cursor-pointer"
+                  className="w-full h-12 inline-flex items-center justify-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-800 dark:text-slate-200 transition-colors disabled:opacity-60 shadow-[0_1px_2px_rgba(0,0,0,0.03)] cursor-pointer"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />

@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Settings } from 'lucide-react';
 import { buildRestaurantWebsitePath } from '../lib/restaurant-website';
 import { SkeletonBlock } from '../components/ui/Primitives';
-import { WebsiteStudioPanel } from '../components/settings/WebsiteStudioPanel';
+import { WebsiteStudioPanel } from '../components/website/WebsiteStudioPanel';
 import type { Tenant } from '../types/restaurant';
 
 export type WebsiteStudioTab = 'all' | 'overview' | 'media' | 'seo';
@@ -19,8 +19,8 @@ export function WebsiteView({ tenant }: { tenant?: Tenant }) {
   const activeTab = resolveWebsiteTab(routeTab);
 
   return (
-    <div className="max-w-4xl space-y-6" data-testid="website-workspace-view">
-      {/* Minimal Header matching General and Team & Roles */}
+    <div className="w-full space-y-6" data-testid="website-workspace-view">
+      {/* Standalone Website Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
           <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">

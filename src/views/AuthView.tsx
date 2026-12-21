@@ -1129,10 +1129,10 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
   }
 
   const inputClass =
-    'w-full h-11 rounded-xl border border-stone-200/90 dark:border-[#26303D] bg-stone-50/40 dark:bg-[#0E141B] px-3.5 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 hover:border-stone-300 dark:hover:border-[#374557] hover:bg-white dark:hover:bg-[#111821] focus:outline-none focus:bg-white dark:focus:bg-[#111821] focus:border-amber-700 dark:focus:border-amber-500 focus:ring-4 focus:ring-amber-700/10 dark:focus:ring-amber-500/15 transition-all';
+    'w-full h-11 xl:h-12 rounded-xl border border-stone-200/90 dark:border-[#26303D] bg-stone-50/40 dark:bg-[#0E141B] px-3.5 text-sm xl:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 hover:border-stone-300 dark:hover:border-[#374557] hover:bg-white dark:hover:bg-[#111821] focus:outline-none focus:bg-white dark:focus:bg-[#111821] focus:border-amber-700 dark:focus:border-amber-500 focus:ring-4 focus:ring-amber-700/10 dark:focus:ring-amber-500/15 transition-all';
 
   const primaryContinueBtnClass =
-    'w-full h-11 sm:h-12 flex items-center justify-center gap-2 px-5 rounded-xl bg-gradient-to-b from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 active:scale-[0.99] dark:from-amber-500 dark:to-amber-600 dark:hover:from-amber-400 dark:hover:to-amber-500 text-white text-sm font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.12),0_4px_12px_-2px_rgba(180,83,9,0.28)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-700/25 transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap';
+    'w-full h-11 sm:h-12 xl:h-[50px] flex items-center justify-center gap-2 px-5 rounded-xl bg-gradient-to-b from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 active:scale-[0.99] dark:from-amber-500 dark:to-amber-600 dark:hover:from-amber-400 dark:hover:to-amber-500 text-white text-sm xl:text-[15px] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.12),0_4px_12px_-2px_rgba(180,83,9,0.28)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-700/25 transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap';
 
   return (
     <div className="min-h-screen bg-[#F7F6F2] dark:bg-[#090D12] text-stone-900 dark:text-stone-100 grid grid-cols-1 lg:grid-cols-12 relative overflow-x-clip">
@@ -1253,12 +1253,12 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
           <div
             className={`w-full ${
               mode === 'register' && (registerStep === 'restaurant' || registerStep === 'quick_setup')
-                ? 'max-w-[580px]'
-                : 'max-w-[420px]'
+                ? 'max-w-[580px] xl:max-w-[620px]'
+                : 'max-w-[440px] xl:max-w-[500px] 2xl:max-w-[540px]'
             } ${
               mode === 'login' && !forgotStep
-                ? 'bg-white/95 dark:bg-[#11171F]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#222B37] rounded-2xl sm:rounded-3xl p-6 sm:p-9 shadow-[0_20px_50px_-20px_rgba(28,25,23,0.12)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]'
-                : 'bg-white/95 dark:bg-[#161D24]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#26303D] rounded-2xl sm:rounded-3xl p-6 sm:p-8 shadow-[0_16px_44px_-20px_rgba(28,25,23,0.1)]'
+                ? 'bg-white/95 dark:bg-[#11171F]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#222B37] rounded-2xl sm:rounded-3xl p-6 sm:p-8 xl:p-11 2xl:p-12 shadow-[0_20px_50px_-20px_rgba(28,25,23,0.12)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]'
+                : 'bg-white/95 dark:bg-[#161D24]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#26303D] rounded-2xl sm:rounded-3xl p-6 sm:p-8 xl:p-10 shadow-[0_16px_44px_-20px_rgba(28,25,23,0.1)]'
             } transition-all`}
           >
             {mode === 'register' && registerStep === 'quick_setup' && pendingOwnerSession ? (
@@ -2380,10 +2380,10 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                       </button>
                     )}
                   </div>
-                  <h1 className="font-display text-[22px] sm:text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
+                  <h1 className="font-display text-[22px] sm:text-2xl xl:text-[28px] font-semibold tracking-tight text-stone-900 dark:text-stone-100">
                     {mode === 'login' ? 'Sign in to your workspace' : 'Create your restaurant'}
                   </h1>
-                  <p className="text-[13px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                  <p className="text-[13px] xl:text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
                     {mode === 'login'
                       ? 'Welcome back. Enter your details to continue.'
                       : 'Enter the owner details below. Your mobile number will be verified via WhatsApp.'}
@@ -2678,7 +2678,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         disabled={googleLoading || loading}
                         data-testid="auth-google-btn"
                         onClick={handleGoogleAuth}
-                        className="w-full h-11 sm:h-12 flex items-center justify-center gap-2.5 px-4 rounded-xl border border-stone-200/90 dark:border-[#26303D] bg-white dark:bg-[#151D27] hover:bg-stone-50 dark:hover:bg-[#1C2633] hover:border-stone-300 dark:hover:border-[#344254] active:scale-[0.99] text-sm font-medium text-stone-800 dark:text-stone-100 transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                        className="w-full h-11 sm:h-12 xl:h-[50px] flex items-center justify-center gap-2.5 px-4 rounded-xl border border-stone-200/90 dark:border-[#26303D] bg-white dark:bg-[#151D27] hover:bg-stone-50 dark:hover:bg-[#1C2633] hover:border-stone-300 dark:hover:border-[#344254] active:scale-[0.99] text-sm xl:text-[15px] font-medium text-stone-800 dark:text-stone-100 transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
                       >
                         <GoogleBrandMark />
                         <span>

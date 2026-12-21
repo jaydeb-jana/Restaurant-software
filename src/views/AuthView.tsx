@@ -2713,7 +2713,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                       type="button"
                       data-testid="auth-switch-register-btn"
                       onClick={() => switchMode('register')}
-                      className="inline-flex items-center ml-1 px-2.5 py-1 rounded-lg bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100/90 dark:hover:bg-amber-500/20 hover:border-amber-300 dark:hover:border-amber-400/40 transition-colors cursor-pointer"
+                      className="inline-flex items-center ml-1 px-3 py-1 rounded-lg bg-amber-100/90 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/35 font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-200/80 dark:hover:bg-amber-500/25 hover:border-amber-400 dark:hover:border-amber-400/50 shadow-[0_1px_2px_rgba(180,83,9,0.08)] transition-all cursor-pointer"
                     >
                       Register Restaurant
                     </button>
@@ -2725,7 +2725,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                       type="button"
                       data-testid="auth-switch-login-btn"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                      className="inline-flex items-center ml-1 px-3 py-1 rounded-lg bg-amber-100/90 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/35 font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-200/80 dark:hover:bg-amber-500/25 hover:border-amber-400 dark:hover:border-amber-400/50 shadow-[0_1px_2px_rgba(180,83,9,0.08)] transition-all cursor-pointer"
                     >
                       Sign In
                     </button>

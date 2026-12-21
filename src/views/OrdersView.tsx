@@ -612,12 +612,12 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
     <>
       <div className="space-y-4 sm:space-y-5 no-print">
         {/* Clean Operational Header */}
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between pb-4 border-b border-stone-200 dark:border-stone-800">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between pb-4 border-b border-stone-200/80 dark:border-stone-800">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            <h1 className="text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
               Customer Orders
             </h1>
-            <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">
+            <p className="mt-1 text-xs sm:text-sm text-stone-500 dark:text-stone-400">
               Manage live orders with instant audio alerts, inline status &amp; payment collection,
               and receipt printing.
             </p>
@@ -628,20 +628,20 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
               type="button"
               onClick={() => refetch()}
               data-testid="orders-refresh-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3.5 h-3.5 text-stone-400" />
               <span>Refresh</span>
             </button>
 
-            <div className="inline-flex items-center rounded-lg border border-amber-300/90 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 overflow-hidden">
+            <div className="inline-flex items-center h-9 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
               <button
                 type="button"
                 onClick={toggleAudioAlerts}
                 aria-label={audioEnabled ? 'Mute live order alerts' : 'Unmute live order alerts'}
                 title={audioEnabled ? 'Live audio alerts ON' : 'Live audio alerts MUTED'}
                 data-testid="orders-audio-toggle-btn"
-                className="px-2.5 py-2 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 border-r border-amber-200 dark:border-amber-800/80 transition-colors"
+                className="h-full px-2.5 text-amber-700 dark:text-amber-400 hover:bg-amber-50/70 dark:hover:bg-amber-950/40 border-r border-stone-200/80 dark:border-stone-700 transition-colors"
               >
                 {audioEnabled ? (
                   <Volume2 className="w-3.5 h-3.5" />
@@ -654,7 +654,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                 onClick={handleTestAudioAlert}
                 disabled={testingAudio}
                 data-testid="orders-test-audio-btn"
-                className="px-3 py-2 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 transition-colors whitespace-nowrap disabled:opacity-70"
+                className="h-full px-3 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap disabled:opacity-70"
               >
                 {testingAudio
                   ? 'Playing Voice...'
@@ -667,48 +667,48 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
             <button
               type="button"
               onClick={() => navigate('/pos')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
               <span>New Order</span>
             </button>
           </div>
         </div>
 
-        {/* Compact Single-Surface KPI Bar */}
-        <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-stone-200/80 dark:divide-stone-800 overflow-hidden">
-          <div className="px-4 py-3 min-w-0">
-            <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
+        {/* Minimal Unified KPI Strip */}
+        <div className="bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div className="px-5 py-3.5 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
               Orders ({periodLabel})
             </div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-lg font-bold font-mono-num text-stone-900 dark:text-stone-100">
+              <span className="text-[22px] leading-tight font-semibold tracking-tight font-mono-num text-stone-900 dark:text-stone-100">
                 {summary.totalOrders}
               </span>
-              <span className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+              <span className="text-[11px] text-stone-400 dark:text-stone-500 truncate">
                 {summary.completedCount} done · {summary.cancelledCount} cancelled
               </span>
             </div>
           </div>
 
-          <div className="px-4 py-3 min-w-0">
-            <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
+          <div className="px-5 py-3.5 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
               Order Value
             </div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-lg font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+              <span className="text-[22px] leading-tight font-semibold tracking-tight font-mono-num text-stone-900 dark:text-stone-100">
                 {formatInr(summary.grossRevenueInr)}
               </span>
             </div>
           </div>
 
-          <div className="px-4 py-3 min-w-0">
-            <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
+          <div className="px-5 py-3.5 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
               Active In Progress
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span
-                className={`text-lg font-bold font-mono-num ${
+                className={`text-[22px] leading-tight font-semibold tracking-tight font-mono-num ${
                   summary.activeCount > 0
                     ? 'text-amber-700 dark:text-amber-400'
                     : 'text-stone-900 dark:text-stone-100'
@@ -716,21 +716,21 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
               >
                 {summary.activeCount}
               </span>
-              <span className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+              <span className="text-[11px] text-stone-400 dark:text-stone-500 truncate">
                 {summary.statusTabCounts.new} new · {summary.statusTabCounts.preparing} cooking
               </span>
             </div>
           </div>
 
-          <div className="px-4 py-3 min-w-0">
-            <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
+          <div className="px-5 py-3.5 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
               Pending Collection
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span
-                className={`text-lg font-bold font-mono-num ${
+                className={`text-[22px] leading-tight font-semibold tracking-tight font-mono-num ${
                   summary.unpaidBalanceInr > 0
-                    ? 'text-red-700 dark:text-red-400'
+                    ? 'text-red-600 dark:text-red-400'
                     : 'text-emerald-700 dark:text-emerald-400'
                 }`}
               >
@@ -756,12 +756,12 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
           />
         )}
 
-        {/* Search + Date Range + Payment Filter Control Card (Order Type Filter Removed) */}
-        <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-3.5 sm:p-4 space-y-3">
+        {/* Search + Date Range + Payment Filter Control Card + Underline Status Tabs */}
+        <div className="space-y-3">
           <div className="flex flex-col xl:flex-row xl:items-center gap-2.5">
             <div className="flex items-center gap-2 flex-1 min-w-0">
               <div className="relative flex-1 min-w-0">
-                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -769,7 +769,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                   placeholder="Search Order ID, Customer, Phone, or Dish..."
                   aria-label="Search orders"
                   data-testid="orders-search-input"
-                  className="w-full pl-9 pr-8 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/50 dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:bg-white dark:focus:bg-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+                  className="w-full h-9 pl-9 pr-8 rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-xs sm:text-[13px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
                 />
                 {searchQuery && (
                   <button
@@ -803,7 +803,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                     setPaymentFilter('all');
                     setSearchQuery('');
                   }}
-                  className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 whitespace-nowrap"
+                  className="h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
                 >
                   Reset
                 </button>
@@ -811,13 +811,13 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
             </div>
           </div>
 
-          {/* Granular Status Filter Tabs */}
+          {/* Minimal Underline Status Tabs */}
           <div
-            className="pt-2.5 border-t border-stone-100 dark:border-stone-800/80 overflow-x-auto no-scrollbar"
+            className="border-b border-stone-200/90 dark:border-stone-800 overflow-x-auto no-scrollbar -mx-1 px-1"
             role="tablist"
             aria-label="Filter orders by status"
           >
-            <div className="flex items-center gap-1.5 min-w-max">
+            <div className="flex items-center gap-1 min-w-max">
               {STATUS_TABS.map((tab) => {
                 const active = statusTab === tab.key;
                 const count = summary.statusTabCounts[tab.key] || 0;
@@ -829,10 +829,10 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                     aria-selected={active}
                     data-testid={`orders-tab-${tab.key}`}
                     onClick={() => setStatusTab(tab.key)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                    className={`relative h-10 px-3 text-xs whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
                       active
-                        ? 'bg-stone-900 dark:bg-amber-600 text-white shadow-xs'
-                        : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-900 dark:hover:text-stone-100'
+                        ? 'font-semibold text-stone-900 dark:text-stone-100'
+                        : 'font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
                     }`}
                   >
                     <span>{tab.label}</span>
@@ -840,12 +840,18 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                       <span
                         className={`text-[11px] font-mono-num ${
                           active
-                            ? 'text-stone-300 dark:text-amber-100'
+                            ? 'text-amber-700 dark:text-amber-400 font-semibold'
                             : 'text-stone-400 dark:text-stone-500'
                         }`}
                       >
-                        ({count})
+                        {count}
                       </span>
+                    )}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-2 right-2 bottom-0 h-[2px] rounded-full bg-amber-700 dark:bg-amber-500"
+                      />
                     )}
                   </button>
                 );
@@ -918,18 +924,18 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
         ) : (
           <>
             {/* Desktop 7-Column Live Operational Table */}
-            <section className="hidden lg:block bg-white dark:bg-[#181F26] border border-stone-200/90 dark:border-stone-800 rounded-2xl shadow-[0_1px_4px_rgba(28,25,23,0.04)] overflow-hidden">
+            <section className="hidden lg:block bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-xl shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-stone-200/90 dark:border-stone-800 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 bg-stone-50/90 dark:bg-stone-900/50">
-                      <th className="py-3.5 pl-3.5 pr-2 whitespace-nowrap">Order ID</th>
-                      <th className="py-3.5 px-2 whitespace-nowrap">Customer &amp; Type</th>
-                      <th className="py-3.5 px-2">Ordered Items</th>
-                      <th className="py-3.5 px-2 text-right">Total</th>
-                      <th className="py-3.5 px-2">Payment</th>
-                      <th className="py-3.5 px-2 w-[124px]">Status</th>
-                      <th className="py-3.5 pl-1.5 pr-3.5 text-right whitespace-nowrap">Actions</th>
+                    <tr className="border-b border-stone-100 dark:border-stone-800 text-[10.5px] font-medium uppercase tracking-[0.05em] text-stone-400 dark:text-stone-500 bg-stone-50/40 dark:bg-stone-900/25">
+                      <th className="py-2.5 pl-4 pr-2 whitespace-nowrap">Order ID</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Customer &amp; Type</th>
+                      <th className="py-2.5 px-2">Ordered Items</th>
+                      <th className="py-2.5 px-2 text-right">Total</th>
+                      <th className="py-2.5 px-2">Payment</th>
+                      <th className="py-2.5 px-2 w-[124px]">Status</th>
+                      <th className="py-2.5 pl-1.5 pr-4 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100 dark:divide-stone-800/80 text-sm">
@@ -947,8 +953,8 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                           data-testid={`order-row-${ord.orderNumber}`}
                           className={`${getRowAccentBorder(ord.status)} transition-colors ${
                             isCancelledOrder
-                              ? 'bg-stone-50/55 dark:bg-stone-900/25 hover:bg-stone-50/90 dark:hover:bg-stone-900/40'
-                              : 'hover:bg-amber-50/25 dark:hover:bg-stone-900/35'
+                              ? 'bg-stone-50/40 dark:bg-stone-900/20 hover:bg-stone-50/80 dark:hover:bg-stone-900/35'
+                              : 'hover:bg-stone-50/60 dark:hover:bg-stone-900/35'
                           }`}
                         >
                           {/* 1. ORDER ID */}

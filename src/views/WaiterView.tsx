@@ -558,13 +558,13 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
               type="button"
               onClick={refreshAll}
               data-testid="waiter-refresh-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3.5 h-3.5 text-stone-400" />
               <span>Refresh</span>
             </button>
 
-            <div className="inline-flex items-center rounded-lg border border-amber-300/90 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 overflow-hidden">
+            <div className="inline-flex items-center h-9 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
               <button
                 type="button"
                 onClick={toggleVoiceAlerts}
@@ -572,7 +572,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                 aria-label={voiceEnabled ? 'Mute waiter voice alerts' : 'Enable waiter voice alerts'}
                 title={voiceEnabled ? 'Waiter pickup voice alerts ON' : 'Waiter pickup voice alerts MUTED'}
                 data-testid="waiter-audio-toggle-btn"
-                className="px-2.5 py-2 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 border-r border-amber-200 dark:border-amber-800/80 transition-colors"
+                className="h-full px-2.5 text-amber-700 dark:text-amber-400 hover:bg-amber-50/70 dark:hover:bg-amber-950/40 border-r border-stone-200/80 dark:border-stone-700 transition-colors"
               >
                 {voiceEnabled ? (
                   <Volume2 className="w-3.5 h-3.5" />
@@ -585,7 +585,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                 onClick={handleTestVoice}
                 disabled={testingVoice}
                 data-testid="waiter-test-voice-btn"
-                className="px-3 py-2 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 transition-colors whitespace-nowrap disabled:opacity-70"
+                className="h-full px-3 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap disabled:opacity-70"
               >
                 {testingVoice
                   ? 'Playing Voice...'
@@ -599,7 +599,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
               type="button"
               onClick={() => setRequestCleaningModalOpen(true)}
               data-testid="waiter-request-cleaning-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 shadow-xs"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Request Cleaning</span>
@@ -608,124 +608,87 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
         }
       />
 
-      {/* 4-Cell Single-Surface KPI Summary */}
+      {/* Minimal 4-Cell KPI Summary Strip */}
       <section
         aria-label="Waiter floor summary"
-        className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-stone-200 dark:divide-stone-800 overflow-hidden"
+        className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
       >
-        <div className="p-3.5 sm:px-5 sm:py-3.5 border-r lg:border-r-0 border-stone-200 dark:border-stone-800">
-          <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+        <div className="px-5 py-3.5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
+          <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Pickup Requests
           </div>
           <div
             data-testid="waiter-kpi-pickup-requests"
-            className={`mt-1 text-xl font-bold font-mono-num tabular-nums ${
+            className={`mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums ${
               readyForPickup.length > 0
                 ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-stone-950 dark:text-stone-50'
+                : 'text-stone-900 dark:text-stone-100'
             }`}
           >
             {readyForPickup.length}
           </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+          <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
             Ready at kitchen pass
           </div>
         </div>
 
-        <div className="p-3.5 sm:px-5 sm:py-3.5">
-          <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+        <div className="px-5 py-3.5">
+          <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Pickups in Progress
           </div>
           <div
             data-testid="waiter-kpi-pickups-transit"
-            className={`mt-1 text-xl font-bold font-mono-num tabular-nums ${
+            className={`mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums ${
               pickedUpOrders.length > 0
                 ? 'text-sky-700 dark:text-sky-400'
-                : 'text-stone-950 dark:text-stone-50'
+                : 'text-stone-900 dark:text-stone-100'
             }`}
           >
             {pickedUpOrders.length}
           </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+          <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
             Taking to tables now
           </div>
         </div>
 
-        <div className="p-3.5 sm:px-5 sm:py-3.5 border-r lg:border-r-0 border-stone-200 dark:border-stone-800">
-          <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+        <div className="px-5 py-3.5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
+          <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Cleaning Requests
           </div>
           <div
             data-testid="waiter-kpi-cleaning-requests"
-            className={`mt-1 text-xl font-bold font-mono-num tabular-nums ${
+            className={`mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums ${
               cleaningQueue.length > 0
                 ? 'text-amber-700 dark:text-amber-400'
-                : 'text-stone-950 dark:text-stone-50'
+                : 'text-stone-900 dark:text-stone-100'
             }`}
           >
             {cleaningQueue.length}
           </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+          <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
             Tables awaiting sanitization
           </div>
         </div>
 
-        <div className="p-3.5 sm:px-5 sm:py-3.5">
-          <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+        <div className="px-5 py-3.5">
+          <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Cooking in Kitchen
           </div>
           <div
             data-testid="waiter-kpi-cooking"
-            className="mt-1 text-xl font-bold font-mono-num tabular-nums text-stone-950 dark:text-stone-50"
+            className="mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums text-stone-900 dark:text-stone-100"
           >
             {inKitchenCount}
           </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+          <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
             Queued &amp; preparing orders
           </div>
         </div>
       </section>
 
-      {/* Search & Segmented View Tabs */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-        <div
-          className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 w-full sm:w-auto"
-          role="tablist"
-          aria-label="Waiter service views"
-        >
-          {(
-            [
-              {
-                key: 'active',
-                label: `All Active (${readyForPickup.length + pickedUpOrders.length + cleaningQueue.length})`,
-              },
-              { key: 'ready', label: `Pickup Requests (${readyForPickup.length})` },
-              { key: 'transit', label: `Taking to Table (${pickedUpOrders.length})` },
-              { key: 'cleaning', label: `Cleaning (${cleaningQueue.length})` },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`waiter-tab-${tab.key}`}
-                onClick={() => setActiveTab(tab.key)}
-                className={`px-3 py-2 sm:py-1.5 rounded-md text-xs font-semibold text-center transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-white dark:bg-[#181F26] text-stone-950 dark:text-stone-50 shadow-2xs'
-                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="relative w-full md:w-72 shrink-0">
+      {/* Clean Underline Tabs & Inline Search Bar */}
+      <div className="space-y-3">
+        <div className="relative w-full md:w-80">
           <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -733,7 +696,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search table, #ORD, guest or dish..."
             aria-label="Search waiter tasks"
-            className="w-full pl-8 pr-8 py-2 text-xs rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+            className="w-full h-9 pl-9 pr-8 text-xs rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
           />
           {searchQuery && (
             <button
@@ -745,6 +708,59 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
               <X className="w-3.5 h-3.5" />
             </button>
           )}
+        </div>
+
+        <div
+          className="border-b border-stone-200/90 dark:border-stone-800 flex items-center gap-1 overflow-x-auto no-scrollbar -mx-1 px-1"
+          role="tablist"
+          aria-label="Waiter service views"
+        >
+          {(
+            [
+              {
+                key: 'active',
+                label: 'All Active',
+                count: readyForPickup.length + pickedUpOrders.length + cleaningQueue.length,
+              },
+              { key: 'ready', label: 'Pickup Requests', count: readyForPickup.length },
+              { key: 'transit', label: 'Taking to Table', count: pickedUpOrders.length },
+              { key: 'cleaning', label: 'Cleaning', count: cleaningQueue.length },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`waiter-tab-${tab.key}`}
+                onClick={() => setActiveTab(tab.key)}
+                className={`relative h-10 px-3 inline-flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 tabular-nums transition-colors ${
+                  active
+                    ? 'font-semibold text-stone-900 dark:text-stone-100'
+                    : 'font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`font-mono-num text-[11px] ${
+                    active
+                      ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                      : 'text-stone-400 dark:text-stone-500'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-2 right-2 bottom-0 h-[2px] rounded-full bg-amber-700 dark:bg-amber-500"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -791,7 +807,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
                   {filteredReadyOrders.map((order) => {
                     const activeItems = (order.items || []).filter(
                       (i) => i.kitchenStatus !== 'cancelled'
@@ -813,157 +829,149 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                       <article
                         key={order.id}
                         data-testid={`waiter-ready-card-${order.id}`}
-                        className={`relative rounded-xl border flex flex-col bg-white dark:bg-[#181F26] ${
+                        className={`relative h-full rounded-xl border border-stone-200/90 dark:border-stone-800 border-t-[3px] flex flex-col bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:shadow-[0_4px_14px_rgba(0,0,0,0.05)] transition-shadow ${
                           isInTransit
-                            ? 'border-sky-300 dark:border-sky-800'
+                            ? 'border-t-sky-500'
                             : isUrgentWait
-                            ? 'border-amber-300 dark:border-amber-800'
-                            : 'border-emerald-300/90 dark:border-emerald-800/80'
+                            ? 'border-t-amber-500'
+                            : 'border-t-emerald-500'
                         }`}
                       >
-                        <div
-                          className={`px-4 py-3 rounded-t-xl flex items-start justify-between gap-3 border-b ${
-                            isInTransit
-                              ? 'bg-sky-50/75 dark:bg-sky-950/25 border-sky-200/80 dark:border-sky-900/50'
-                              : isUrgentWait
-                              ? 'bg-amber-50/75 dark:bg-amber-950/25 border-amber-200/80 dark:border-amber-900/50'
-                              : 'bg-emerald-50/65 dark:bg-emerald-950/20 border-emerald-200/75 dark:border-emerald-900/45'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div
-                              className={`text-[10px] font-bold tracking-wider uppercase mb-0.5 flex items-center gap-1.5 ${
-                                isInTransit
-                                  ? 'text-sky-700 dark:text-sky-400'
-                                  : isUrgentWait
-                                  ? 'text-amber-800 dark:text-amber-300'
-                                  : 'text-emerald-700 dark:text-emerald-400'
-                              }`}
-                            >
-                              <span>
+                        <div className="px-4 pt-3.5 pb-3 border-b border-stone-100 dark:border-stone-800/80 flex flex-col gap-2">
+                          {/* Top Meta Row */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-[0.04em] whitespace-nowrap ${
+                                  isInTransit
+                                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                                    : isUrgentWait
+                                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                }`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    isInTransit
+                                      ? 'bg-sky-500'
+                                      : isUrgentWait
+                                      ? 'bg-amber-500'
+                                      : 'bg-emerald-500'
+                                  }`}
+                                />
                                 {isInTransit ? 'Taking to Table' : 'Ready for Pickup'}
                               </span>
                               {order.priority !== 'normal' && (
-                                <span className="text-red-700 dark:text-red-400">
-                                  · {order.priority === 'vip' ? 'VIP' : 'Rush'}
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-red-50 dark:bg-red-950/50 text-[10px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">
+                                  {order.priority === 'vip' ? 'VIP' : 'Rush'}
                                 </span>
                               )}
                             </div>
 
-                            <div className="text-[16px] font-bold text-stone-950 dark:text-stone-50 leading-tight truncate">
-                              {loc.primaryLabel}
-                            </div>
-
-                            <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-xs text-stone-600 dark:text-stone-400">
-                              <span className="font-mono-num font-semibold text-stone-700 dark:text-stone-300">
-                                #{order.orderNumber}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span className="truncate">{loc.secondaryLabel}</span>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-mono-num tabular-nums">
-                                {totalDishes} {totalDishes === 1 ? 'dish' : 'dishes'}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col items-end gap-1.5 shrink-0">
-                            <div className="text-right">
-                              <div
-                                className={`inline-flex items-center gap-1 font-mono-num text-sm font-bold tabular-nums ${
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span
+                                className={`inline-flex items-center gap-1 font-mono-num text-xs font-semibold tabular-nums ${
                                   isInTransit
                                     ? 'text-sky-700 dark:text-sky-400'
                                     : isUrgentWait
-                                    ? 'text-amber-800 dark:text-amber-300'
+                                    ? 'text-amber-700 dark:text-amber-400'
                                     : 'text-emerald-700 dark:text-emerald-400'
                                 }`}
                               >
-                                <Clock className="w-3.5 h-3.5" />
+                                <Clock className="w-3 h-3" />
                                 {formatDurationClock(waitSeconds)}
-                              </div>
-                              <div className="text-[10px] font-medium text-stone-500 dark:text-stone-400 mt-0.5">
-                                {isInTransit
-                                  ? pickupInfo?.pickedUpByName
-                                    ? `By ${pickupInfo.pickedUpByName}`
-                                    : 'Taking to table'
-                                  : isUrgentWait
-                                  ? 'Pickup overdue'
-                                  : 'At kitchen pass'}
+                              </span>
+
+                              <div data-waiter-more-menu className="relative">
+                                <button
+                                  type="button"
+                                  disabled={isBusy || cancelSubmitting}
+                                  onClick={() =>
+                                    setOpenMenuOrderId((curr) => (curr === order.id ? null : order.id))
+                                  }
+                                  data-testid={`waiter-more-btn-${order.id}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={openMenuOrderId === order.id}
+                                  aria-label={`More actions for order ${order.orderNumber}`}
+                                  title="More options"
+                                  className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-stone-200/80 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-500 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800 hover:text-stone-900 dark:hover:text-stone-100 disabled:opacity-50 transition-colors cursor-pointer"
+                                >
+                                  <MoreVertical className="w-3.5 h-3.5" />
+                                </button>
+
+                                {openMenuOrderId === order.id && (
+                                  <div
+                                    role="menu"
+                                    aria-label="Waiter order options"
+                                    data-testid={`waiter-more-menu-${order.id}`}
+                                    className="absolute right-0 top-full mt-1.5 z-30 w-48 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1E262E] shadow-lg py-1"
+                                  >
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      disabled={isBusy}
+                                      data-testid={`waiter-reject-menuitem-${order.id}`}
+                                      onClick={() => {
+                                        setOpenMenuOrderId(null);
+                                        setCancellingOrder(order);
+                                        setCancelReason(QUICK_WAITER_CANCEL_REASONS[0]);
+                                      }}
+                                      className="w-full px-3 py-2 text-left text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2 transition-colors whitespace-nowrap"
+                                    >
+                                      <X className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Cancel / Reject Order...</span>
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             </div>
+                          </div>
 
-                            <div data-waiter-more-menu className="relative">
-                              <button
-                                type="button"
-                                disabled={isBusy || cancelSubmitting}
-                                onClick={() =>
-                                  setOpenMenuOrderId((curr) => (curr === order.id ? null : order.id))
-                                }
-                                data-testid={`waiter-more-btn-${order.id}`}
-                                aria-haspopup="menu"
-                                aria-expanded={openMenuOrderId === order.id}
-                                aria-label={`More actions for order ${order.orderNumber}`}
-                                title="More options"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-800 dark:hover:text-stone-100 disabled:opacity-50 shadow-2xs transition-colors"
-                              >
-                                <MoreVertical className="w-3.5 h-3.5" />
-                              </button>
-
-                              {openMenuOrderId === order.id && (
-                                <div
-                                  role="menu"
-                                  aria-label="Waiter order options"
-                                  data-testid={`waiter-more-menu-${order.id}`}
-                                  className="absolute right-0 top-full mt-1.5 z-30 w-48 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1E262E] shadow-lg py-1"
-                                >
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    disabled={isBusy}
-                                    data-testid={`waiter-reject-menuitem-${order.id}`}
-                                    onClick={() => {
-                                      setOpenMenuOrderId(null);
-                                      setCancellingOrder(order);
-                                      setCancelReason(QUICK_WAITER_CANCEL_REASONS[0]);
-                                    }}
-                                    className="w-full px-3 py-2 text-left text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2 transition-colors whitespace-nowrap"
-                                  >
-                                    <X className="w-3.5 h-3.5 shrink-0" />
-                                    <span>Cancel / Reject Order...</span>
-                                  </button>
-                                </div>
-                              )}
+                          {/* Title Row */}
+                          <div className="min-w-0">
+                            <div className="text-[15px] font-semibold tracking-tight text-stone-900 dark:text-stone-50 leading-snug truncate">
+                              {loc.primaryLabel}
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[11.5px] text-stone-400 dark:text-stone-500 font-mono-num">
+                              <span>#{order.orderNumber}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-sans truncate">{loc.secondaryLabel}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">
+                                {totalDishes} {totalDishes === 1 ? 'item' : 'items'}
+                              </span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="p-3.5 flex-1">
-                          <ul className="space-y-2">
+                        <div className="px-4 py-2.5 flex-1">
+                          <ul className="divide-y divide-stone-100 dark:divide-stone-800/80">
                             {activeItems.map((item) => (
                               <li
                                 key={item.id}
-                                className="px-3 py-2 rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 flex items-start gap-2.5"
+                                className="py-2 first:pt-1 last:pb-1 flex items-baseline gap-2.5"
                               >
                                 <span
-                                  className={`font-mono-num text-sm font-extrabold px-2 py-0.5 rounded shrink-0 tabular-nums ${
+                                  className={`font-mono-num text-[13.5px] font-bold shrink-0 tabular-nums min-w-[22px] ${
                                     isInTransit
-                                      ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-900 dark:text-sky-300'
-                                      : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300'
+                                      ? 'text-sky-700 dark:text-sky-400'
+                                      : 'text-emerald-700 dark:text-emerald-400'
                                   }`}
                                 >
                                   {item.quantity}×
                                 </span>
                                 <div className="min-w-0 flex-1">
-                                  <div className="text-sm font-bold text-stone-900 dark:text-stone-100 leading-snug break-words">
+                                  <div className="text-[14px] font-semibold text-stone-900 dark:text-stone-100 leading-snug break-words">
                                     {item.itemName}
                                   </div>
                                   {item.variantName && (
-                                    <div className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">
+                                    <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
                                       Portion: {item.variantName}
                                     </div>
                                   )}
                                   {item.specialInstructions && (
-                                    <div className="text-xs font-medium text-amber-800 dark:text-amber-300 mt-0.5">
+                                    <div className="text-xs font-medium text-amber-700 dark:text-amber-400 mt-0.5">
                                       Note: {item.specialInstructions}
                                     </div>
                                   )}
@@ -973,16 +981,16 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                           </ul>
                         </div>
 
-                        <div className="px-3.5 pb-3.5 pt-2.5 border-t border-stone-100 dark:border-stone-800/80 bg-stone-50/60 dark:bg-stone-900/35">
+                        <div className="px-4 pb-3.5 pt-3 border-t border-stone-100 dark:border-stone-800/80">
                           {isInTransit ? (
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleMarkDelivered(order)}
                               data-testid={`waiter-mark-delivered-${order.id}`}
-                              className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                              className="w-full h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                             >
-                              <CheckCircle2 className="w-4 h-4" />
+                              <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>{isBusy ? 'Marking Delivered...' : 'Mark Delivered'}</span>
                             </button>
                           ) : (
@@ -991,9 +999,9 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                               disabled={isBusy}
                               onClick={() => handlePickUpOrder(order)}
                               data-testid={`waiter-pickup-btn-${order.id}`}
-                              className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                              className="w-full h-10 px-4 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                             >
-                              <Navigation className="w-4 h-4" />
+                              <Navigation className="w-3.5 h-3.5" />
                               <span>{isBusy ? 'Picking Up...' : 'Pick Up Order'}</span>
                             </button>
                           )}
@@ -1033,7 +1041,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
                   {filteredCleaningQueue.map((entry) => {
                     const isBusy = busyCleaningKeys.has(entry.key);
                     const elapsedSec = Math.max(
@@ -1047,17 +1055,24 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                       <article
                         key={entry.key}
                         data-testid={`waiter-cleaning-card-${entry.key}`}
-                        className="rounded-xl border border-amber-300/90 dark:border-amber-800/80 bg-white dark:bg-[#181F26] overflow-hidden flex flex-col"
+                        className="h-full rounded-xl border border-stone-200/90 dark:border-stone-800 border-t-[3px] border-t-amber-500 bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:shadow-[0_4px_14px_rgba(0,0,0,0.05)] transition-shadow overflow-hidden flex flex-col"
                       >
-                        <div className="px-4 py-3 border-b border-amber-200/75 dark:border-amber-900/45 bg-amber-50/65 dark:bg-amber-950/20 flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 mb-0.5">
-                              Cleaning Required · {entry.priority === 'urgent' ? 'Urgent' : entry.priority}
-                            </div>
-                            <div className="text-[16px] font-bold text-stone-950 dark:text-stone-50 leading-tight truncate">
+                        <div className="px-4 pt-3.5 pb-3 border-b border-stone-100 dark:border-stone-800/80 flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-[0.04em] bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                              Cleaning · {entry.priority === 'urgent' ? 'Urgent' : entry.priority}
+                            </span>
+                            <span className="inline-flex items-center gap-1 font-mono-num text-xs font-semibold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                              <Clock className="w-3 h-3" />
+                              {formatDurationClock(elapsedSec)}
+                            </span>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[15px] font-semibold tracking-tight text-stone-900 dark:text-stone-50 leading-snug truncate">
                               {entry.tableLabel}
                             </div>
-                            <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-xs text-stone-600 dark:text-stone-400">
+                            <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[11.5px] text-stone-400 dark:text-stone-500">
                               {entry.zoneLabel && (
                                 <>
                                   <span>{entry.zoneLabel}</span>
@@ -1067,21 +1082,11 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                               <span className="truncate">{entry.assignedToName}</span>
                             </div>
                           </div>
-
-                          <div className="text-right shrink-0">
-                            <div className="inline-flex items-center gap-1 font-mono-num text-sm font-bold text-amber-800 dark:text-amber-300 tabular-nums">
-                              <Clock className="w-3.5 h-3.5" />
-                              {formatDurationClock(elapsedSec)}
-                            </div>
-                            <div className="text-[10px] font-medium text-stone-500 dark:text-stone-400 mt-0.5">
-                              Waiting clean
-                            </div>
-                          </div>
                         </div>
 
                         {entry.checklist.length > 0 && (
-                          <div className="p-3.5 flex-1">
-                            <ul className="space-y-2">
+                          <div className="px-4 py-3 flex-1">
+                            <ul className="space-y-1.5">
                               {entry.checklist.map((step, idx) => {
                                 const interactive = Boolean(entry.task);
                                 return (
@@ -1091,10 +1096,10 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                                       disabled={isBusy || !interactive}
                                       onClick={() => handleToggleChecklistStep(entry, idx)}
                                       aria-pressed={step.done}
-                                      className={`w-full min-h-[42px] px-3 py-2 rounded-lg border text-left flex items-center gap-2.5 text-xs transition-colors ${
+                                      className={`w-full min-h-[38px] px-3 py-1.5 rounded-lg border text-left flex items-center gap-2.5 text-xs transition-colors ${
                                         step.done
-                                          ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200/80 dark:border-emerald-900/50 text-stone-500 dark:text-stone-400 line-through'
-                                          : 'bg-stone-50/70 dark:bg-stone-900/40 border-stone-200/80 dark:border-stone-800 text-stone-800 dark:text-stone-200 hover:border-amber-400'
+                                          ? 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/70 dark:border-emerald-900/50 text-stone-400 dark:text-stone-500 line-through'
+                                          : 'bg-white dark:bg-stone-900/40 border-stone-200/80 dark:border-stone-800 text-stone-700 dark:text-stone-200 hover:border-amber-400'
                                       }`}
                                     >
                                       <span
@@ -1115,15 +1120,15 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                           </div>
                         )}
 
-                        <div className="px-3.5 pb-3.5 pt-2.5 border-t border-stone-100 dark:border-stone-800/80 bg-stone-50/60 dark:bg-stone-900/35">
+                        <div className="px-4 pb-3.5 pt-3 border-t border-stone-100 dark:border-stone-800/80">
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleMarkTableClean(entry)}
                             data-testid={`waiter-mark-clean-${entry.key}`}
-                            className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 disabled:opacity-50 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                            className="w-full h-10 px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white disabled:opacity-50 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                           >
-                            <CheckCheck className="w-4 h-4" />
+                            <CheckCheck className="w-3.5 h-3.5" />
                             <span>{isBusy ? 'Updating...' : 'Mark Clean & Available'}</span>
                           </button>
                         </div>

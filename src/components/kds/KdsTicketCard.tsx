@@ -184,14 +184,19 @@ export function KdsTicketCard({
               </div>
             )}
 
-            {tableLabel && (
-              <div
-                data-testid={`kds-table-${ticket.id}`}
-                className="text-[14px] font-bold text-stone-950 dark:text-stone-50 leading-tight"
-              >
-                {tableLabel}
-              </div>
-            )}
+            <div
+              data-testid={tableLabel ? `kds-table-${ticket.id}` : undefined}
+              className="text-[14px] font-bold text-stone-950 dark:text-stone-50 leading-tight"
+            >
+              {tableLabel ||
+                (ticket.orderType === 'takeaway'
+                  ? 'Takeaway'
+                  : ticket.orderType === 'delivery'
+                  ? 'Delivery'
+                  : ticket.orderType === 'qr_table'
+                  ? 'QR Order'
+                  : 'Dine-In')}
+            </div>
 
             <div className="flex items-baseline gap-2 flex-wrap">
               <span className="font-mono-num text-[13px] font-bold text-stone-700 dark:text-stone-200">
@@ -352,8 +357,8 @@ export function KdsTicketCard({
 
       {/* Ticket-Level Kitchen Note */}
       {(ticket.notes || ticket.deliveryInstructions) && (
-        <div className="mx-3.5 mt-3 px-3 py-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-900/60 flex items-start gap-2 text-xs text-amber-950 dark:text-amber-200">
-          <MessageSquareText className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
+        <div className="mx-3.5 mt-3 px-2.5 py-1.5 rounded-lg bg-amber-50/50 dark:bg-amber-950/25 border border-amber-200/60 dark:border-amber-900/45 flex items-start gap-2 text-[11.5px] text-amber-900 dark:text-amber-200">
+          <MessageSquareText className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600/80 dark:text-amber-400" />
           <span className="leading-snug font-medium break-words">
             {ticket.notes || ticket.deliveryInstructions}
           </span>

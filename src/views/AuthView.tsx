@@ -1128,22 +1128,22 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
   }
 
   const inputClass =
-    'w-full min-h-[46px] rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#10161D] px-3.5 py-2.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-slate-400/70 shadow-[0_1px_2px_rgba(28,25,23,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] hover:border-stone-400 dark:hover:border-[#3D4C5E] focus:outline-none focus:bg-white dark:focus:bg-[#131A22] focus:border-amber-700 dark:focus:border-amber-500 focus:ring-4 focus:ring-amber-600/12 dark:focus:ring-amber-500/15 transition-all';
+    'w-full h-11 rounded-lg border border-stone-200 dark:border-[#26303D] bg-white dark:bg-[#0F141B] px-3.5 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 hover:border-stone-300 dark:hover:border-[#374557] focus:outline-none focus:border-amber-700 dark:focus:border-amber-500 focus:ring-2 focus:ring-amber-700/15 dark:focus:ring-amber-500/20 transition-all';
 
   const primaryContinueBtnClass =
-    'w-full min-h-[48px] flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-800 hover:bg-amber-900 active:bg-amber-950 dark:bg-amber-700 dark:hover:bg-amber-600 dark:active:bg-amber-800 text-white text-sm font-bold tracking-[0.01em] shadow-[0_8px_20px_-4px_rgba(180,83,9,0.45)] ring-1 ring-amber-900/15 dark:ring-amber-400/25 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-600/30 transition-all disabled:opacity-75 cursor-pointer whitespace-nowrap';
+    'w-full h-11 flex items-center justify-center gap-2 px-5 rounded-lg bg-amber-700 hover:bg-amber-800 active:bg-amber-900 dark:bg-amber-600 dark:hover:bg-amber-500 dark:active:bg-amber-700 text-white text-sm font-semibold shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700/35 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#161D24] transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap';
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4] dark:bg-[#0F1419] text-stone-900 dark:text-stone-100 grid grid-cols-1 lg:grid-cols-12">
-      {/* Left Editorial Brand Showcase (Desktop) */}
-      <aside className="hidden lg:flex lg:col-span-5 relative bg-stone-950 text-white flex-col justify-between p-10 xl:p-12 overflow-hidden border-r border-stone-800/80">
+    <div className="min-h-screen bg-[#FAF9F7] dark:bg-[#0B0F14] text-stone-900 dark:text-stone-100 grid grid-cols-1 lg:grid-cols-12">
+      {/* Left Minimal Brand Showcase (Desktop) */}
+      <aside className="hidden lg:flex lg:col-span-5 relative bg-stone-950 text-white flex-col justify-between p-10 xl:p-14 overflow-hidden">
         <img
           src="/src/assets/images/restocraft_customers_dining_1797524607996.jpg"
           alt="Contemporary restaurant dining hall running live RestoCraft table QR and floor service"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-50"
+          className="absolute inset-0 w-full h-full object-cover opacity-45 scale-[1.01]"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/75 to-stone-950/45" />
+        <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/60 to-stone-950/35" />
 
         <div className="relative z-10 flex items-center justify-between gap-4">
           <Link to="/" aria-label="RestoCraft Home" className="inline-flex items-center">
@@ -1151,45 +1151,27 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
           </Link>
         </div>
 
-        <div className="relative z-10 space-y-6 max-w-md">
+        <div className="relative z-10 space-y-5 max-w-sm">
           <div className="space-y-3">
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-400">
-              Multi-Branch Restaurant OS
-            </div>
-            <h2 className="font-display text-3xl xl:text-[34px] font-bold leading-tight text-white">
+            <h2 className="font-display text-3xl xl:text-[34px] font-semibold tracking-tight leading-[1.18] text-white">
               Your dining room, kitchen pass, and ledger in sync.
             </h2>
-            <p className="text-sm text-stone-300 leading-relaxed">
-              Every restaurant workspace runs inside strict PostgreSQL tenant isolation with real-time Socket.IO station updates and role-scoped access.
+            <p className="text-sm text-stone-300/90 leading-relaxed">
+              Real-time POS billing, kitchen display, and floor management built for modern restaurants.
             </p>
           </div>
 
-          <div className="border-t border-white/15 pt-5 space-y-3 text-xs text-stone-200">
-            <div className="flex items-baseline justify-between gap-4 border-b border-white/10 pb-2.5">
-              <span className="font-semibold text-white">GST POS &amp; 80mm KOT</span>
-              <span className="text-stone-300 text-right">Thermal print &amp; UPI split billing</span>
-            </div>
-            <div className="flex items-baseline justify-between gap-4 border-b border-white/10 pb-2.5">
-              <span className="font-semibold text-white">Live Kitchen &amp; Floor Sync</span>
-              <span className="text-stone-300 text-right">Under 200ms Socket.IO updates</span>
-            </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <span className="font-semibold text-white">6-Role Permissions</span>
-              <span className="text-stone-300 text-right">Owner, Manager, Cashier, Chef &amp; Waiter</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-stone-300 pt-1">
+          <div className="flex items-center gap-2 text-xs text-stone-300/80 pt-4 border-t border-white/15">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Verified Google OAuth &amp; WhatsApp security verification</span>
+            <span>Encrypted workspace · Role-scoped staff access</span>
           </div>
         </div>
       </aside>
 
       {/* Right Focused Authentication Surface */}
       <div className="lg:col-span-7 flex flex-col justify-between min-h-screen">
-        {/* Elevated Mobile Brand Bar & Clean Desktop Top Strip (Zero Back Button) */}
-        <header className="px-4 sm:px-8 h-[68px] lg:h-16 border-b border-stone-200/90 dark:border-[#232D3A] flex items-center justify-between gap-3 bg-white/95 dark:bg-[#131920]/95 backdrop-blur-md shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        {/* Ultra-Clean Top Bar */}
+        <header className="px-5 sm:px-8 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center min-w-0">
             <Link
               to="/"
@@ -1198,9 +1180,6 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
             >
               <RestoCraftLogo variant="full" size="md" />
             </Link>
-            <span className="hidden lg:inline-block text-xs font-medium text-stone-500 dark:text-stone-400">
-              RestoCraft Business Workspace
-            </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -1208,27 +1187,31 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-              className="w-10 h-10 lg:w-9 lg:h-9 rounded-xl lg:rounded-lg border border-stone-200 dark:border-[#26303D] bg-stone-50 dark:bg-[#18202A] text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-[#1F2936] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className="w-9 h-9 rounded-lg border border-stone-200/80 dark:border-[#242E3B] bg-white/80 dark:bg-[#141B23] text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-50 dark:hover:bg-[#1C2530] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
             <Link
               to="/customer"
-              className="hidden sm:inline-flex items-center min-h-[38px] lg:min-h-[36px] px-3 py-1.5 rounded-lg border border-stone-200 dark:border-[#26303D] bg-stone-50 dark:bg-[#18202A] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-[#1F2936] transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center h-9 px-3 rounded-lg text-xs font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100/80 dark:hover:bg-[#1C2530] transition-colors whitespace-nowrap shrink-0"
             >
               Customer Portal
             </Link>
           </div>
         </header>
 
-        {/* Centered Elevated Auth Card */}
-        <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-6 sm:py-10">
+        {/* Centered Minimal Auth Card */}
+        <main className="flex-1 flex items-center justify-center px-5 sm:px-8 py-6 sm:py-10">
           <div
             className={`w-full ${
               mode === 'register' && (registerStep === 'restaurant' || registerStep === 'quick_setup')
                 ? 'max-w-[580px]'
-                : 'max-w-[460px]'
-            } bg-white dark:bg-[#161D24] border border-stone-200 dark:border-[#26303D] rounded-2xl p-5 sm:p-8 shadow-sm transition-all`}
+                : 'max-w-[400px]'
+            } ${
+              mode === 'login' && !forgotStep
+                ? 'bg-white dark:bg-[#121820] border border-stone-200/80 dark:border-[#202936] rounded-2xl p-7 sm:p-9 shadow-[0_12px_40px_-16px_rgba(28,25,23,0.08)] dark:shadow-[0_16px_48px_-16px_rgba(0,0,0,0.45)]'
+                : 'bg-white dark:bg-[#161D24] border border-stone-200/90 dark:border-[#26303D] rounded-2xl p-6 sm:p-8 shadow-sm'
+            } transition-all`}
           >
             {mode === 'register' && registerStep === 'quick_setup' && pendingOwnerSession ? (
               /* STEP 4: TEAM SETUP (ONLY SKIPPABLE STEP — ADD EMPLOYEES ONLY) */
@@ -2349,12 +2332,12 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                       </button>
                     )}
                   </div>
-                  <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  <h1 className="font-display text-[22px] sm:text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
                     {mode === 'login' ? 'Sign in to your workspace' : 'Create your restaurant'}
                   </h1>
-                  <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                  <p className="text-[13px] text-stone-500 dark:text-stone-400 leading-relaxed">
                     {mode === 'login'
-                      ? 'Enter your email and password to manage tables, kitchen queues, and billing.'
+                      ? 'Welcome back. Enter your details to continue.'
                       : 'Enter the owner details below. Your mobile number will be verified via WhatsApp.'}
                   </p>
                   {mode === 'register' && selectedPlanCode && (
@@ -2623,11 +2606,11 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                   <>
                     {/* Hairline Divider */}
                     <div className="relative flex items-center my-5">
-                      <div className="flex-1 border-t border-stone-200 dark:border-[#26303D]" />
-                      <span className="px-3 text-xs text-stone-400 dark:text-stone-500 whitespace-nowrap">
+                      <div className="flex-1 border-t border-stone-200/80 dark:border-[#222B37]" />
+                      <span className="px-3 text-[11px] uppercase tracking-wider text-stone-400 dark:text-stone-500 whitespace-nowrap">
                         or
                       </span>
-                      <div className="flex-1 border-t border-stone-200 dark:border-[#26303D]" />
+                      <div className="flex-1 border-t border-stone-200/80 dark:border-[#222B37]" />
                     </div>
 
                     {/* Google Sign-In Below Form on Login Page */}
@@ -2637,7 +2620,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         disabled={googleLoading || loading}
                         data-testid="auth-google-btn"
                         onClick={handleGoogleAuth}
-                        className="w-full min-h-[46px] flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#1C242D] hover:bg-stone-50 dark:hover:bg-[#232D38] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        className="w-full h-11 flex items-center justify-center gap-2.5 px-4 rounded-lg border border-stone-200 dark:border-[#26303D] bg-white dark:bg-[#161E28] hover:bg-stone-50 dark:hover:bg-[#1D2734] text-sm font-medium text-stone-800 dark:text-stone-100 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
                       >
                         <GoogleBrandMark />
                         <span>
@@ -2649,61 +2632,61 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                 )}
 
                 {/* Bottom Account Mode Switch */}
-                <div className="mt-5 pt-4 border-t border-stone-200/80 dark:border-[#26303D] space-y-2.5">
-                  <p className="text-center text-xs text-stone-500 dark:text-stone-400">
-                    {mode === 'login'
-                      ? 'New restaurant onboarding onto RestoCraft?'
-                      : 'Already have a registered workspace?'}
-                  </p>
-                  {mode === 'login' ? (
+                {mode === 'login' ? (
+                  <p className="mt-6 text-center text-xs text-stone-500 dark:text-stone-400">
+                    New to RestoCraft?{' '}
                     <button
                       type="button"
                       data-testid="auth-switch-register-btn"
                       onClick={() => switchMode('register')}
-                      className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
+                      className="font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
                     >
-                      <Store className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
-                      <span>Register Restaurant</span>
+                      Register Restaurant
                     </button>
-                  ) : (
+                  </p>
+                ) : (
+                  <div className="mt-5 pt-4 border-t border-stone-200/80 dark:border-[#26303D] space-y-2.5">
+                    <p className="text-center text-xs text-stone-500 dark:text-stone-400">
+                      Already have a registered workspace?
+                    </p>
                     <button
                       type="button"
                       data-testid="auth-switch-login-btn"
                       onClick={() => switchMode('login')}
-                      className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
+                      className="w-full h-11 flex items-center justify-center gap-2 px-4 rounded-lg border border-stone-200 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <LogIn className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
                       <span>Sign In</span>
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </>
             )}
           </div>
         </main>
 
-        {/* Clean Bottom Portal & Legal Bar */}
-        <footer className="px-4 sm:px-8 py-4 border-t border-stone-200/70 dark:border-[#232D3A] flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-stone-500 dark:text-stone-400">
+        {/* Minimal Bottom Portal & Legal Bar */}
+        <footer className="px-5 sm:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-[11px] text-stone-400 dark:text-stone-500">
           <div className="flex items-center gap-1.5 whitespace-nowrap">
             <span>Dining customer?</span>
             <Link
               to="/customer"
-              className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400 hover:underline"
+              className="inline-flex items-center gap-1 font-medium text-stone-600 dark:text-stone-300 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
             >
-              <span>Open Customer Portal</span>
+              <span>Customer Portal</span>
               <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
           <div className="flex items-center gap-3 whitespace-nowrap">
-            <Link to="/privacy" className="hover:text-stone-900 dark:hover:text-stone-200">
+            <Link to="/privacy" className="hover:text-stone-700 dark:hover:text-stone-300 transition-colors">
               Privacy
             </Link>
             <span aria-hidden="true">·</span>
-            <Link to="/terms" className="hover:text-stone-900 dark:hover:text-stone-200">
+            <Link to="/terms" className="hover:text-stone-700 dark:hover:text-stone-300 transition-colors">
               Terms
             </Link>
             <span aria-hidden="true">·</span>
-            <Link to="/contact" className="hover:text-stone-900 dark:hover:text-stone-200">
+            <Link to="/contact" className="hover:text-stone-700 dark:hover:text-stone-300 transition-colors">
               Support
             </Link>
           </div>

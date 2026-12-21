@@ -12,6 +12,7 @@ import {
   EyeOff,
   Lock,
   LogIn,
+  Mail,
   MessageCircle,
   Moon,
   Plus,
@@ -1128,50 +1129,97 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
   }
 
   const inputClass =
-    'w-full h-11 rounded-lg border border-stone-200 dark:border-[#26303D] bg-white dark:bg-[#0F141B] px-3.5 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 hover:border-stone-300 dark:hover:border-[#374557] focus:outline-none focus:border-amber-700 dark:focus:border-amber-500 focus:ring-2 focus:ring-amber-700/15 dark:focus:ring-amber-500/20 transition-all';
+    'w-full h-11 rounded-xl border border-stone-200/90 dark:border-[#26303D] bg-stone-50/40 dark:bg-[#0E141B] px-3.5 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 hover:border-stone-300 dark:hover:border-[#374557] hover:bg-white dark:hover:bg-[#111821] focus:outline-none focus:bg-white dark:focus:bg-[#111821] focus:border-amber-700 dark:focus:border-amber-500 focus:ring-4 focus:ring-amber-700/10 dark:focus:ring-amber-500/15 transition-all';
 
   const primaryContinueBtnClass =
-    'w-full h-11 flex items-center justify-center gap-2 px-5 rounded-lg bg-amber-700 hover:bg-amber-800 active:bg-amber-900 dark:bg-amber-600 dark:hover:bg-amber-500 dark:active:bg-amber-700 text-white text-sm font-semibold shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700/35 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#161D24] transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap';
+    'w-full h-11 sm:h-12 flex items-center justify-center gap-2 px-5 rounded-xl bg-gradient-to-b from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 active:scale-[0.99] dark:from-amber-500 dark:to-amber-600 dark:hover:from-amber-400 dark:hover:to-amber-500 text-white text-sm font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.12),0_4px_12px_-2px_rgba(180,83,9,0.28)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-700/25 transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap';
 
   return (
-    <div className="min-h-screen bg-[#FAF9F7] dark:bg-[#0B0F14] text-stone-900 dark:text-stone-100 grid grid-cols-1 lg:grid-cols-12">
-      {/* Left Minimal Brand Showcase (Desktop) */}
-      <aside className="hidden lg:flex lg:col-span-5 relative bg-stone-950 text-white flex-col justify-between p-10 xl:p-14 overflow-hidden">
-        <img
-          src="/src/assets/images/restocraft_customers_dining_1797524607996.jpg"
-          alt="Contemporary restaurant dining hall running live RestoCraft table QR and floor service"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-45 scale-[1.01]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/60 to-stone-950/35" />
+    <div className="min-h-screen bg-[#F7F6F2] dark:bg-[#090D12] text-stone-900 dark:text-stone-100 grid grid-cols-1 lg:grid-cols-12 relative overflow-x-clip">
+      {/* Subtle Ambient Background Accent (Mobile / Tablet / Right Surface) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+      >
+        <div className="absolute -top-32 right-0 w-[520px] h-[520px] rounded-full bg-amber-400/[0.08] dark:bg-amber-500/[0.06] blur-3xl" />
+        <div className="absolute bottom-0 left-1/3 w-[420px] h-[420px] rounded-full bg-stone-400/[0.08] dark:bg-sky-500/[0.04] blur-3xl" />
+      </div>
 
-        <div className="relative z-10 flex items-center justify-between gap-4">
-          <Link to="/" aria-label="RestoCraft Home" className="inline-flex items-center">
-            <RestoCraftLogo variant="full" size="md" onDarkSurface />
-          </Link>
-        </div>
+      {/* Left Framed Editorial Brand Showcase (Laptop & Wide Screens) */}
+      <aside className="hidden lg:flex lg:col-span-5 xl:col-span-6 p-3.5 xl:p-5 relative z-10 min-h-screen">
+        <div className="relative w-full h-full rounded-[24px] xl:rounded-[28px] overflow-hidden bg-stone-950 text-white flex flex-col justify-between p-8 xl:p-12 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.45)] ring-1 ring-white/10">
+          <img
+            src="/src/assets/images/restocraft_customers_dining_1797524607996.jpg"
+            alt="Contemporary restaurant dining hall running live RestoCraft table QR and floor service"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover opacity-50 scale-[1.02]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/55 to-stone-950/35" />
+          <div className="absolute inset-0 bg-gradient-to-tr from-amber-950/30 via-transparent to-transparent" />
 
-        <div className="relative z-10 space-y-5 max-w-sm">
-          <div className="space-y-3">
-            <h2 className="font-display text-3xl xl:text-[34px] font-semibold tracking-tight leading-[1.18] text-white">
-              Your dining room, kitchen pass, and ledger in sync.
-            </h2>
-            <p className="text-sm text-stone-300/90 leading-relaxed">
-              Real-time POS billing, kitchen display, and floor management built for modern restaurants.
-            </p>
+          {/* Top Brand Row */}
+          <div className="relative z-10 flex items-center justify-between gap-4">
+            <Link to="/" aria-label="RestoCraft Home" className="inline-flex items-center">
+              <RestoCraftLogo variant="full" size="md" onDarkSurface />
+            </Link>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/15 text-[11px] font-medium text-stone-100">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Live Workspace
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-stone-300/80 pt-4 border-t border-white/15">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Encrypted workspace · Role-scoped staff access</span>
+          {/* Bottom Glass Editorial Caption */}
+          <div className="relative z-10 space-y-5 max-w-lg">
+            <div className="rounded-2xl bg-stone-950/45 backdrop-blur-xl border border-white/12 p-6 xl:p-7 space-y-4 shadow-[0_12px_32px_rgba(0,0,0,0.28)]">
+              <div className="space-y-2.5">
+                <h2 className="font-display text-2xl xl:text-[32px] font-semibold tracking-tight leading-[1.18] text-white">
+                  Run your entire restaurant from one calm workspace.
+                </h2>
+                <p className="text-xs xl:text-sm text-stone-300/90 leading-relaxed">
+                  Real-time POS billing, kitchen display, QR ordering, and team roles built for fast service.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 pt-4 border-t border-white/12">
+                <div>
+                  <div className="font-mono-num text-base xl:text-lg font-semibold text-white">
+                    &lt;200ms
+                  </div>
+                  <div className="text-[11px] text-stone-300/75 mt-0.5">
+                    Kitchen sync
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono-num text-base xl:text-lg font-semibold text-white">
+                    6 Roles
+                  </div>
+                  <div className="text-[11px] text-stone-300/75 mt-0.5">
+                    Staff access
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono-num text-base xl:text-lg font-semibold text-white">
+                    99.9%
+                  </div>
+                  <div className="text-[11px] text-stone-300/75 mt-0.5">
+                    POS uptime
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-stone-300/80 px-1">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>256-bit encrypted · Isolated per-restaurant database</span>
+            </div>
           </div>
         </div>
       </aside>
 
       {/* Right Focused Authentication Surface */}
-      <div className="lg:col-span-7 flex flex-col justify-between min-h-screen">
+      <div className="lg:col-span-7 xl:col-span-6 flex flex-col justify-between min-h-screen relative z-10">
         {/* Ultra-Clean Top Bar */}
-        <header className="px-5 sm:px-8 h-16 flex items-center justify-between gap-3">
+        <header className="px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center min-w-0">
             <Link
               to="/"
@@ -1187,30 +1235,30 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-              className="w-9 h-9 rounded-lg border border-stone-200/80 dark:border-[#242E3B] bg-white/80 dark:bg-[#141B23] text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-50 dark:hover:bg-[#1C2530] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className="w-9 h-9 rounded-xl border border-stone-200/90 dark:border-[#242E3B] bg-white/85 dark:bg-[#141B23]/85 backdrop-blur-sm text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-white dark:hover:bg-[#1C2530] flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
             <Link
               to="/customer"
-              className="hidden sm:inline-flex items-center h-9 px-3 rounded-lg text-xs font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100/80 dark:hover:bg-[#1C2530] transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center h-9 px-3.5 rounded-xl border border-stone-200/80 dark:border-[#242E3B] bg-white/75 dark:bg-[#141B23]/75 backdrop-blur-sm text-xs font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-white dark:hover:bg-[#1C2530] transition-all whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
             >
               Customer Portal
             </Link>
           </div>
         </header>
 
-        {/* Centered Minimal Auth Card */}
-        <main className="flex-1 flex items-center justify-center px-5 sm:px-8 py-6 sm:py-10">
+        {/* Centered Responsive Auth Card */}
+        <main className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 lg:px-10 py-6 sm:py-8">
           <div
             className={`w-full ${
               mode === 'register' && (registerStep === 'restaurant' || registerStep === 'quick_setup')
                 ? 'max-w-[580px]'
-                : 'max-w-[400px]'
+                : 'max-w-[420px]'
             } ${
               mode === 'login' && !forgotStep
-                ? 'bg-white dark:bg-[#121820] border border-stone-200/80 dark:border-[#202936] rounded-2xl p-7 sm:p-9 shadow-[0_12px_40px_-16px_rgba(28,25,23,0.08)] dark:shadow-[0_16px_48px_-16px_rgba(0,0,0,0.45)]'
-                : 'bg-white dark:bg-[#161D24] border border-stone-200/90 dark:border-[#26303D] rounded-2xl p-6 sm:p-8 shadow-sm'
+                ? 'bg-white/95 dark:bg-[#11171F]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#222B37] rounded-2xl sm:rounded-3xl p-6 sm:p-9 shadow-[0_20px_50px_-20px_rgba(28,25,23,0.12)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]'
+                : 'bg-white/95 dark:bg-[#161D24]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#26303D] rounded-2xl sm:rounded-3xl p-6 sm:p-8 shadow-[0_16px_44px_-20px_rgba(28,25,23,0.1)]'
             } transition-all`}
           >
             {mode === 'register' && registerStep === 'quick_setup' && pendingOwnerSession ? (
@@ -2447,27 +2495,33 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         </span>
                       )}
                     </div>
-                    <input
-                      id="auth-email"
-                      type="email"
-                      required
-                      readOnly={isGoogleFlow}
-                      disabled={isGoogleFlow}
-                      aria-readonly={isGoogleFlow || undefined}
-                      autoComplete="email"
-                      value={isGoogleFlow && googleDraft ? googleDraft.email : email}
-                      onChange={(e) => {
-                        if (isGoogleFlow) return;
-                        setEmail(e.target.value);
-                        if (mode === 'register') setOtpVerified(false);
-                      }}
-                      placeholder={mode === 'register' ? 'owner@restaurant.com' : 'you@restaurant.com'}
-                      className={`${inputClass} ${
-                        isGoogleFlow
-                          ? 'opacity-80 cursor-not-allowed select-none bg-stone-50 dark:bg-[#141B23]'
-                          : ''
-                      }`}
-                    />
+                    <div className="relative">
+                      <Mail
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-stone-500"
+                      />
+                      <input
+                        id="auth-email"
+                        type="email"
+                        required
+                        readOnly={isGoogleFlow}
+                        disabled={isGoogleFlow}
+                        aria-readonly={isGoogleFlow || undefined}
+                        autoComplete="email"
+                        value={isGoogleFlow && googleDraft ? googleDraft.email : email}
+                        onChange={(e) => {
+                          if (isGoogleFlow) return;
+                          setEmail(e.target.value);
+                          if (mode === 'register') setOtpVerified(false);
+                        }}
+                        placeholder={mode === 'register' ? 'owner@restaurant.com' : 'you@restaurant.com'}
+                        className={`${inputClass} pl-10 ${
+                          isGoogleFlow
+                            ? 'opacity-80 cursor-not-allowed select-none bg-stone-50 dark:bg-[#141B23]'
+                            : ''
+                        }`}
+                      />
+                    </div>
                   </div>
 
                   <div>
@@ -2494,6 +2548,10 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                       )}
                     </div>
                     <div className="relative">
+                      <Lock
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-stone-500"
+                      />
                       <input
                         id="auth-password"
                         type={showPassword ? 'text' : 'password'}
@@ -2505,7 +2563,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         placeholder={
                           mode === 'register' ? 'Create a strong password' : 'Enter your password'
                         }
-                        className={`${inputClass} pr-11`}
+                        className={`${inputClass} pl-10 pr-11`}
                       />
                       <button
                         type="button"
@@ -2620,7 +2678,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         disabled={googleLoading || loading}
                         data-testid="auth-google-btn"
                         onClick={handleGoogleAuth}
-                        className="w-full h-11 flex items-center justify-center gap-2.5 px-4 rounded-lg border border-stone-200 dark:border-[#26303D] bg-white dark:bg-[#161E28] hover:bg-stone-50 dark:hover:bg-[#1D2734] text-sm font-medium text-stone-800 dark:text-stone-100 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        className="w-full h-11 sm:h-12 flex items-center justify-center gap-2.5 px-4 rounded-xl border border-stone-200/90 dark:border-[#26303D] bg-white dark:bg-[#151D27] hover:bg-stone-50 dark:hover:bg-[#1C2633] hover:border-stone-300 dark:hover:border-[#344254] active:scale-[0.99] text-sm font-medium text-stone-800 dark:text-stone-100 transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
                       >
                         <GoogleBrandMark />
                         <span>
@@ -2663,6 +2721,12 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
               </>
             )}
           </div>
+          {mode === 'login' && !forgotStep && (
+            <p className="mt-5 inline-flex items-center gap-1.5 text-[11px] text-stone-400 dark:text-stone-500">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600/80 dark:text-emerald-400/80 shrink-0" />
+              <span>Secured with 256-bit encryption · Role-based access</span>
+            </p>
+          )}
         </main>
 
         {/* Minimal Bottom Portal & Legal Bar */}

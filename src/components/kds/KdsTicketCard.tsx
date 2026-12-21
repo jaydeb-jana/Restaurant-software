@@ -111,24 +111,24 @@ export function KdsTicketCard({
   const isDueSoon = prepTimer?.urgency === 'due_soon';
 
   const cardSurfaceClasses = selected
-    ? 'border-amber-600 ring-2 ring-amber-600/20 bg-white dark:bg-[#181F26] dark:border-amber-500'
+    ? 'border-amber-500 ring-2 ring-amber-500/15 bg-white dark:bg-[#181F26] border-l-[3px] border-l-amber-600'
     : isOverdue
-    ? 'border-red-300 dark:border-red-800 bg-white dark:bg-[#181F26]'
+    ? 'border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] border-l-[3px] border-l-red-500'
     : isDueSoon
-    ? 'border-amber-300 dark:border-amber-800/80 bg-white dark:bg-[#181F26]'
+    ? 'border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] border-l-[3px] border-l-amber-500'
     : stage === 'ready'
-    ? 'border-emerald-300/90 dark:border-emerald-800/80 bg-white dark:bg-[#181F26]'
-    : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26]';
+    ? 'border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] border-l-[3px] border-l-emerald-500'
+    : stage === 'incoming'
+    ? 'border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] border-l-[3px] border-l-amber-400'
+    : 'border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] border-l-[3px] border-l-stone-300 dark:border-l-stone-700';
 
   const headerTintClasses = isOverdue
-    ? 'bg-red-50/75 dark:bg-red-950/25 border-b border-red-200/80 dark:border-red-900/50'
+    ? 'bg-red-50/40 dark:bg-red-950/15 border-b border-stone-100 dark:border-stone-800'
     : isDueSoon
-    ? 'bg-amber-50/65 dark:bg-amber-950/20 border-b border-amber-200/80 dark:border-amber-900/40'
+    ? 'bg-amber-50/35 dark:bg-amber-950/15 border-b border-stone-100 dark:border-stone-800'
     : stage === 'ready'
-    ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-b border-emerald-200/70 dark:border-emerald-900/40'
-    : stage === 'incoming'
-    ? 'bg-stone-50/85 dark:bg-stone-900/45 border-b border-stone-200/80 dark:border-stone-800'
-    : 'bg-stone-50/60 dark:bg-stone-900/35 border-b border-stone-200/80 dark:border-stone-800';
+    ? 'bg-emerald-50/35 dark:bg-emerald-950/15 border-b border-stone-100 dark:border-stone-800'
+    : 'bg-stone-50/45 dark:bg-stone-900/25 border-b border-stone-100 dark:border-stone-800';
 
   const stageLabel =
     stage === 'incoming'
@@ -360,64 +360,60 @@ export function KdsTicketCard({
         </div>
       )}
 
-      {/* Strongly Highlighted Dish Blocks (Main Visual Focal Point for Chefs) */}
-      <div className="p-3.5 flex-1">
+      {/* Clean High-Contrast Dish List (Fast Chef Scanning, Zero Visual Noise) */}
+      <div className="px-4 py-2.5 flex-1">
         {activeItems.length === 0 ? (
-          <div className="py-4 text-center text-xs text-stone-400 dark:text-stone-500 flex items-center justify-center gap-1.5">
+          <div className="py-5 text-center text-xs text-stone-400 dark:text-stone-500 flex items-center justify-center gap-1.5">
             <UtensilsCrossed className="w-3.5 h-3.5" />
             <span>No active dishes on ticket</span>
           </div>
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-stone-100 dark:divide-stone-800/80">
             {activeItems.map((item) => {
               const isNonCooked = Boolean(item.menuItemId && nonCookedItemIds?.has(item.menuItemId));
               return (
               <li
                 key={item.id}
                 data-non-cooked={isNonCooked ? 'true' : undefined}
-                className={`px-3 py-2.5 rounded-lg border flex items-start justify-between gap-2.5 ${
-                  isNonCooked
-                    ? 'bg-sky-50/70 dark:bg-sky-950/25 border-sky-200/80 dark:border-sky-900/50'
-                    : 'bg-amber-50/60 dark:bg-amber-950/25 border-amber-200/85 dark:border-amber-900/50'
-                }`}
+                className="py-2.5 first:pt-1 last:pb-1 flex items-start justify-between gap-2.5"
               >
                 <div className="min-w-0 flex-1 text-left">
-                  <div className="flex items-start gap-2.5 text-stone-950 dark:text-white">
+                  <div className="flex items-baseline gap-2.5 text-stone-900 dark:text-stone-100">
                     <span
-                      className={`font-mono-num text-[15px] font-extrabold px-2 py-0.5 rounded shrink-0 tabular-nums leading-tight ${
+                      className={`font-mono-num text-[14px] font-bold shrink-0 tabular-nums min-w-[24px] ${
                         isNonCooked
-                          ? 'bg-sky-200/80 dark:bg-sky-900/70 text-sky-950 dark:text-sky-200'
-                          : 'bg-amber-200/80 dark:bg-amber-900/70 text-amber-950 dark:text-amber-200'
+                          ? 'text-sky-700 dark:text-sky-400'
+                          : 'text-amber-700 dark:text-amber-400'
                       }`}
                     >
                       {item.quantity}×
                     </span>
-                    <span className="text-[16px] font-bold leading-snug break-words">
+                    <span className="text-[15px] font-semibold leading-snug break-words">
                       {item.itemName}
                     </span>
                   </div>
 
                   {isNonCooked && (
-                    <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 mt-1 pl-9">
+                    <div className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-400 mt-0.5 pl-8">
                       <Snowflake className="w-3 h-3 shrink-0" />
                       <span>No cooking · Direct serve</span>
                     </div>
                   )}
 
                   {item.variantName && (
-                    <div className="text-xs font-semibold text-stone-700 dark:text-stone-300 mt-1 pl-9">
+                    <div className="text-xs font-medium text-stone-500 dark:text-stone-400 mt-0.5 pl-8">
                       Portion: {item.variantName}
                     </div>
                   )}
 
                   {Array.isArray(item.addonsJson) && item.addonsJson.length > 0 && (
-                    <div className="text-xs font-semibold text-amber-800 dark:text-amber-300 mt-1 pl-9">
+                    <div className="text-xs font-medium text-stone-500 dark:text-stone-400 mt-0.5 pl-8">
                       + {item.addonsJson.map((a) => a.name).join(', ')}
                     </div>
                   )}
 
                   {item.specialInstructions && (
-                    <div className="mt-1.5 ml-9 px-2 py-1 rounded bg-red-50/95 dark:bg-red-950/45 border border-red-200/90 dark:border-red-900/60 text-xs font-bold text-red-800 dark:text-red-300">
+                    <div className="mt-1.5 ml-8 px-2 py-1 rounded-md bg-red-50/80 dark:bg-red-950/40 border border-red-200/70 dark:border-red-900/50 text-xs font-semibold text-red-700 dark:text-red-300">
                       Mod: {item.specialInstructions}
                     </div>
                   )}
@@ -430,7 +426,7 @@ export function KdsTicketCard({
       </div>
 
       {/* Primary Tactile Action Footer */}
-      <div className="px-3.5 pb-3.5 pt-2.5 rounded-b-xl border-t border-stone-100 dark:border-stone-800/80 bg-stone-50/70 dark:bg-stone-900/40">
+      <div className="px-3.5 pb-3.5 pt-2.5 rounded-b-xl border-t border-stone-100 dark:border-stone-800/80 bg-stone-50/40 dark:bg-stone-900/25">
         {stage === 'incoming' && (
           <button
             type="button"

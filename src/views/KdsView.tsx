@@ -452,14 +452,14 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
               }}
               data-testid="kds-refresh-btn"
               title="Refresh kitchen tickets"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3.5 h-3.5 text-stone-400" />
               <span>Refresh</span>
             </button>
 
             {/* Kitchen Dish Voice Alert Soundbox */}
-            <div className="inline-flex items-center rounded-lg border border-amber-300/90 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 overflow-hidden">
+            <div className="inline-flex items-center h-9 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
               <button
                 type="button"
                 onClick={toggleChime}
@@ -467,7 +467,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
                 aria-label={chimeEnabled ? 'Mute kitchen voice alerts' : 'Enable kitchen voice alerts'}
                 title={chimeEnabled ? 'Kitchen dish voice alerts ON' : 'Kitchen dish voice alerts MUTED'}
                 data-testid="kds-audio-toggle-btn"
-                className="px-2.5 py-2 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 border-r border-amber-200 dark:border-amber-800/80 transition-colors"
+                className="h-full px-2.5 text-amber-700 dark:text-amber-400 hover:bg-amber-50/70 dark:hover:bg-amber-950/40 border-r border-stone-200/80 dark:border-stone-700 transition-colors"
               >
                 {chimeEnabled ? (
                   <Volume2 className="w-3.5 h-3.5" />
@@ -480,7 +480,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
                 onClick={handleTestKdsVoice}
                 disabled={testingVoice}
                 data-testid="kds-test-voice-btn"
-                className="px-3 py-2 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 transition-colors whitespace-nowrap disabled:opacity-70"
+                className="h-full px-3 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap disabled:opacity-70"
               >
                 {testingVoice
                   ? 'Playing Voice...'
@@ -495,16 +495,16 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
               type="button"
               onClick={toggleFullscreen}
               title={isFullscreenOverlay ? 'Exit kitchen monitor fullscreen' : 'Open kitchen monitor fullscreen'}
-              className="px-2.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="h-9 px-3 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
             >
               {isFullscreenOverlay ? (
                 <>
-                  <Minimize2 className="w-3.5 h-3.5" />
+                  <Minimize2 className="w-3.5 h-3.5 text-stone-500" />
                   <span className="hidden sm:inline">Exit Full</span>
                 </>
               ) : (
                 <>
-                  <Maximize2 className="w-3.5 h-3.5" />
+                  <Maximize2 className="w-3.5 h-3.5 text-stone-500" />
                   <span className="hidden sm:inline">Fullscreen</span>
                 </>
               )}
@@ -513,43 +513,43 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
         }
       />
 
-      {/* Live Kitchen Telemetry Bar (Single crisp 3-cell grid) */}
+      {/* Minimal Live Kitchen Telemetry Strip */}
       <section
         aria-label="Kitchen performance summary"
-        className="grid grid-cols-2 sm:grid-cols-3 bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden"
+        className="grid grid-cols-2 sm:grid-cols-3 bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
       >
-        <div className="p-3.5 sm:px-5 sm:py-3.5 border-r border-stone-200 dark:border-stone-800">
-          <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+        <div className="px-5 py-3.5 border-r border-stone-100 dark:border-stone-800">
+          <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Active Tickets
           </div>
-          <div className="mt-1 text-xl font-bold font-mono-num tabular-nums text-stone-950 dark:text-stone-50">
+          <div className="mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums text-stone-900 dark:text-stone-100">
             {telemetry.activeTickets}
           </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400 font-mono-num">
+          <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500 font-mono-num">
             {incoming.length} queue · {preparing.length} prep · {ready.length} pass
           </div>
         </div>
 
-        <div className="p-3.5 sm:px-5 sm:py-3.5 sm:border-r border-stone-200 dark:border-stone-800">
-          <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+        <div className="px-5 py-3.5 sm:border-r border-stone-100 dark:border-stone-800">
+          <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Pending Dishes
           </div>
-          <div className="mt-1 text-xl font-bold font-mono-num tabular-nums text-amber-700 dark:text-amber-400">
+          <div className="mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums text-amber-700 dark:text-amber-400">
             {telemetry.pendingDishesCount}
           </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+          <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
             Unplated portions on line
           </div>
         </div>
 
-        <div className="col-span-2 sm:col-span-1 p-3.5 sm:px-5 sm:py-3.5 border-t sm:border-t-0 border-stone-200 dark:border-stone-800">
-          <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+        <div className="col-span-2 sm:col-span-1 px-5 py-3.5 border-t sm:border-t-0 border-stone-100 dark:border-stone-800">
+          <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Urgent / Overdue
           </div>
           <div
-            className={`mt-1 text-xl font-bold font-mono-num tabular-nums ${
+            className={`mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums ${
               telemetry.overdueCount > 0
-                ? 'text-red-700 dark:text-red-400'
+                ? 'text-red-600 dark:text-red-400'
                 : telemetry.dueSoonCount > 0
                 ? 'text-amber-700 dark:text-amber-400'
                 : 'text-emerald-700 dark:text-emerald-400'
@@ -557,7 +557,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
           >
             {telemetry.overdueCount}
           </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+          <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
             {telemetry.overdueCount > 0
               ? `${telemetry.dueSoonCount} due soon · Click filter below`
               : telemetry.dueSoonCount > 0
@@ -579,7 +579,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search table, #ORD or dish... (/)"
             aria-label="Search active kitchen tickets"
-            className="w-full pl-8 pr-8 py-2 text-xs rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+            className="w-full h-9 pl-9 pr-8 text-xs rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
           />
           {searchQuery && (
             <button

@@ -958,11 +958,11 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                           }`}
                         >
                           {/* 1. ORDER ID */}
-                          <td className="py-3.5 pl-3.5 pr-2 align-top whitespace-nowrap">
+                          <td className="py-3.5 pl-4 pr-2 align-top whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => setDetailsOrder(ord)}
-                              className={`text-[12.5px] font-bold font-mono-num transition-colors text-left hover:text-amber-700 dark:hover:text-amber-400 ${
+                              className={`text-[12.5px] font-semibold font-mono-num transition-colors text-left hover:text-amber-700 dark:hover:text-amber-400 ${
                                 isCancelledOrder
                                   ? 'text-stone-500 dark:text-stone-400'
                                   : 'text-stone-900 dark:text-stone-100'
@@ -970,25 +970,26 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             >
                               #{ord.orderNumber}
                             </button>
-                            <div className="text-[10.5px] font-mono-num text-stone-500 dark:text-stone-400 mt-1">
+                            <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5">
                               {formatFullTimestamp(ord.createdAt)}
                             </div>
                             {ord.priority !== 'normal' && (
-                              <div className="mt-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100/80 dark:bg-amber-950/60 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                              <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
                                 {ord.priority} Priority
                               </div>
                             )}
                           </td>
 
                           {/* 2. CUSTOMER & TYPE */}
-                          <td className="py-3.5 px-2 align-top max-w-[175px]">
-                            <div className="flex items-start gap-2 min-w-0">
+                          <td className="py-3.5 px-2 align-top max-w-[180px]">
+                            <div className="flex items-start gap-2.5 min-w-0">
                               <span
                                 aria-hidden="true"
-                                className={`hidden xl:flex w-7 h-7 rounded-full items-center justify-center text-[11px] font-bold shrink-0 mt-0.5 ${
+                                className={`hidden xl:flex w-7 h-7 rounded-full items-center justify-center text-[10.5px] font-semibold shrink-0 mt-0.5 ${
                                   isCancelledOrder
-                                    ? 'bg-stone-200/80 dark:bg-stone-800 text-stone-500 dark:text-stone-400'
-                                    : 'bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                    ? 'bg-stone-100 dark:bg-stone-800 text-stone-400 dark:text-stone-500'
+                                    : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
                                 }`}
                               >
                                 {getGuestInitials(ord.customerName)}
@@ -998,16 +999,16 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                   {ord.customerName || 'Walk-in Guest'}
                                 </div>
                                 {ord.customerPhone && (
-                                  <div className="text-[11px] font-mono-num text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                                  <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5 truncate">
                                     {ord.customerPhone}
                                   </div>
                                 )}
-                                <div className="mt-1.5 flex items-center gap-1 whitespace-nowrap">
-                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900/60 text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                                <div className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-[11px]">
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-stone-100/90 dark:bg-stone-800/80 text-[10.5px] font-medium text-stone-600 dark:text-stone-300">
                                     {formatOrderTypeDisplay(ord.orderType)}
                                   </span>
                                   {ord.tableNumber && (
-                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/60 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                                    <span className="text-[10.5px] font-medium text-stone-500 dark:text-stone-400">
                                       {formatTableLabel(ord.tableNumber)}
                                     </span>
                                   )}
@@ -1016,37 +1017,37 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             </div>
                           </td>
 
-                          {/* 3. ORDERED ITEMS (Refined Quantity Pills + Clear Dish Hierarchy) */}
-                          <td className="py-3.5 px-2 align-top min-w-[160px] max-w-[235px]">
-                            <div className="space-y-1.5">
+                          {/* 3. ORDERED ITEMS (Calm Minimal Dish List) */}
+                          <td className="py-3.5 px-2 align-top min-w-[170px] max-w-[240px]">
+                            <div className="space-y-1">
                               {(ord.items || []).map((item) => {
                                 const isCancelledItem =
                                   isCancelledOrder || item.kitchenStatus === 'cancelled';
                                 return (
                                   <div
                                     key={item.id}
-                                    className={`leading-snug ${isCancelledItem ? 'opacity-60' : ''}`}
+                                    className={`leading-snug ${isCancelledItem ? 'opacity-50' : ''}`}
                                   >
-                                    <div className="flex items-start gap-2 text-[13px]">
+                                    <div className="flex items-baseline gap-1.5 text-[12.5px]">
                                       <span
-                                        className={`inline-flex items-center justify-center min-w-[24px] px-1.5 py-0.5 rounded-md text-[11px] font-bold font-mono-num shrink-0 border ${
+                                        className={`font-semibold font-mono-num shrink-0 min-w-[20px] ${
                                           isCancelledItem
-                                            ? 'bg-stone-100 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-500 dark:text-stone-400'
-                                            : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60 text-amber-800 dark:text-amber-300'
+                                            ? 'text-stone-400 dark:text-stone-500'
+                                            : 'text-stone-400 dark:text-stone-500'
                                         }`}
                                       >
                                         {item.quantity}×
                                       </span>
                                       <span
-                                        className={`font-semibold pt-0.5 ${
+                                        className={`font-medium ${
                                           isCancelledItem
                                             ? 'text-stone-500 dark:text-stone-400'
-                                            : 'text-stone-900 dark:text-stone-100'
+                                            : 'text-stone-800 dark:text-stone-100'
                                         }`}
                                       >
                                         {item.itemName}
                                         {item.variantName && (
-                                          <span className="font-normal text-xs text-stone-500 dark:text-stone-400">
+                                          <span className="font-normal text-xs text-stone-400 dark:text-stone-500">
                                             {' '}
                                             ({item.variantName})
                                           </span>
@@ -1054,14 +1055,14 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                       </span>
                                     </div>
                                     {Array.isArray(item.addonsJson) && item.addonsJson.length > 0 && (
-                                      <div className="pl-8 mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                                      <div className="pl-6 mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
                                         {item.addonsJson
                                           .map((a) => `+ ${a.name} (${formatInr(a.price)})`)
                                           .join(', ')}
                                       </div>
                                     )}
                                     {item.specialInstructions && (
-                                      <div className="pl-8 mt-0.5 text-xs text-amber-700 dark:text-amber-400">
+                                      <div className="pl-6 mt-0.5 text-[11px] text-amber-700 dark:text-amber-400">
                                         Note: {item.specialInstructions}
                                       </div>
                                     )}
@@ -1077,7 +1078,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                           {/* 4. TOTAL */}
                           <td className="py-3.5 px-2 align-top text-right whitespace-nowrap">
                             <div
-                              className={`text-[13.5px] font-bold font-mono-num ${
+                              className={`text-[13px] font-semibold font-mono-num tabular-nums ${
                                 isCancelledOrder
                                   ? 'text-stone-400 dark:text-stone-500'
                                   : 'text-stone-900 dark:text-stone-100'
@@ -1086,24 +1087,24 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                               {formatInr(ord.totalInr)}
                             </div>
                             {ord.discountInr > 0 && (
-                              <div className="text-[11px] font-mono-num text-emerald-700 dark:text-emerald-400 mt-0.5">
+                              <div className="text-[10.5px] font-mono-num text-emerald-700 dark:text-emerald-400 mt-0.5">
                                 -{formatInr(ord.discountInr)} disc
                               </div>
                             )}
                           </td>
 
-                          {/* 5. PAYMENT */}
+                          {/* 5. PAYMENT (Clean Dot Status + Subtle Metadata) */}
                           <td className="py-3.5 px-2 align-top whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold capitalize border ${
+                                className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium capitalize ${
                                   ord.paymentStatus === 'paid'
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-900/60'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
                                     : ord.paymentStatus === 'refunded'
-                                    ? 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 border-stone-200 dark:border-stone-700'
+                                    ? 'text-stone-500 dark:text-stone-400'
                                     : ord.paymentStatus === 'partial'
-                                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-900/60'
-                                    : 'bg-red-50/80 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200/80 dark:border-red-900/60'
+                                    ? 'text-amber-700 dark:text-amber-400'
+                                    : 'text-red-600 dark:text-red-400'
                                 }`}
                               >
                                 <span
@@ -1119,13 +1120,13 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                 />
                                 {formatPaymentStatusLabel(ord.paymentStatus)}
                               </span>
-                              <span className="text-[10.5px] font-bold uppercase tracking-wide text-stone-600 dark:text-stone-300">
+                              <span className="text-[10.5px] font-medium uppercase tracking-wide text-stone-400 dark:text-stone-500">
                                 {latestPay ? latestPay.method : 'Pay Later'}
                               </span>
                             </div>
 
                             {latestPay?.referenceNo && latestPay.method !== 'cash' && (
-                              <div className="mt-1.5 inline-block px-1.5 py-0.5 rounded-md bg-amber-50/90 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-900/60 text-[10px] font-mono-num font-semibold text-amber-900 dark:text-amber-200 max-w-[140px] truncate">
+                              <div className="mt-0.5 text-[10.5px] font-mono-num text-stone-400 dark:text-stone-500 max-w-[145px] truncate">
                                 UTR: {latestPay.referenceNo}
                               </div>
                             )}
@@ -1135,7 +1136,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                 <button
                                   type="button"
                                   onClick={() => setPayingOrder(ord)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[10.5px] font-semibold shadow-2xs transition-colors"
+                                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-medium transition-colors"
                                 >
                                   <Wallet className="w-3 h-3" />
                                   <span>Collect {formatInr(ord.balanceDueInr)}</span>
@@ -1149,7 +1150,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                   type="button"
                                   onClick={() => openRefundModal(ord)}
                                   data-testid={`desktop-cancelled-refund-btn-${ord.orderNumber}`}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/80 text-amber-900 dark:text-amber-200 text-[11px] font-semibold shadow-2xs transition-colors"
+                                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[11px] font-medium transition-colors"
                                 >
                                   <RotateCcw className="w-3 h-3 shrink-0" />
                                   <span>Refund ({formatInr(ord.paidInr)})</span>
@@ -1201,9 +1202,9 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             )}
                           </td>
 
-                          {/* 7. ACTIONS (Cohesive Bordered Action Group — Edit Removed) */}
-                          <td className="py-3.5 pl-1.5 pr-3.5 align-top text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1">
+                          {/* 7. ACTIONS (Minimal Borderless Icon Actions) */}
+                          <td className="py-3.5 pl-1.5 pr-4 align-top text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-0.5">
                               {canPrintOrderInvoice(ord.status) && (
                                 <button
                                   type="button"
@@ -1211,7 +1212,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                   aria-label={`Print receipt for ${ord.orderNumber}`}
                                   data-testid={`desktop-print-btn-${ord.orderNumber}`}
                                   title="Print thermal receipt"
-                                  className="p-1.5 rounded-lg border border-stone-200/80 dark:border-stone-700/80 bg-white dark:bg-stone-900 text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 shadow-2xs transition-colors"
+                                  className="p-1.5 rounded-md text-stone-400 hover:text-stone-900 dark:text-stone-500 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                 </button>
@@ -1225,7 +1226,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                 aria-label={`View details for ${ord.orderNumber}`}
                                 data-testid={`desktop-details-btn-${ord.orderNumber}`}
                                 title="View full details, refund & timeline"
-                                className="p-1.5 rounded-lg border border-stone-200/80 dark:border-stone-700/80 bg-white dark:bg-stone-900 text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 shadow-2xs transition-colors"
+                                className="p-1.5 rounded-md text-stone-400 hover:text-stone-900 dark:text-stone-500 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                               </button>
@@ -1235,7 +1236,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                   onClick={() => setDeletingOrder(ord)}
                                   aria-label={`Delete ${ord.orderNumber}`}
                                   title="Delete order permanently"
-                                  className="p-1.5 rounded-lg border border-red-200/80 dark:border-red-900/60 bg-white dark:bg-stone-900 text-red-600 hover:text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 shadow-2xs transition-colors"
+                                  className="p-1.5 rounded-md text-stone-400 hover:text-red-600 dark:text-stone-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>

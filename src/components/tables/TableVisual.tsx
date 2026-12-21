@@ -98,17 +98,23 @@ export function TableVisual({
           <>
             <circle
               cx={layout.surface.cx}
+              cy={layout.surface.cy + 1.5}
+              r={layout.surface.r}
+              className="fill-stone-900/[0.04] dark:fill-black/25"
+            />
+            <circle
+              cx={layout.surface.cx}
               cy={layout.surface.cy}
               r={layout.surface.r}
-              className="fill-amber-50 dark:fill-amber-950/50 stroke-amber-400/90 dark:stroke-amber-600/80 transition-all duration-200"
-              strokeWidth={2.6}
+              className="fill-white dark:fill-[#1e262f] stroke-amber-500/85 dark:stroke-amber-500/75 transition-all duration-200"
+              strokeWidth={2}
             />
             <circle
               cx={layout.surface.cx}
               cy={layout.surface.cy}
               r={Math.max(10, layout.surface.r - 6)}
-              className="fill-none stroke-amber-200/85 dark:stroke-amber-800/55"
-              strokeWidth={1.25}
+              className="fill-amber-50/45 dark:fill-amber-950/20 stroke-amber-200/75 dark:stroke-amber-800/45"
+              strokeWidth={1}
             />
           </>
         )}
@@ -117,19 +123,26 @@ export function TableVisual({
           <>
             <ellipse
               cx={layout.surface.cx}
+              cy={layout.surface.cy + 1.5}
+              rx={layout.surface.rx}
+              ry={layout.surface.ry}
+              className="fill-stone-900/[0.04] dark:fill-black/25"
+            />
+            <ellipse
+              cx={layout.surface.cx}
               cy={layout.surface.cy}
               rx={layout.surface.rx}
               ry={layout.surface.ry}
-              className="fill-amber-50 dark:fill-amber-950/50 stroke-amber-400/90 dark:stroke-amber-600/80 transition-all duration-200"
-              strokeWidth={2.6}
+              className="fill-white dark:fill-[#1e262f] stroke-amber-500/85 dark:stroke-amber-500/75 transition-all duration-200"
+              strokeWidth={2}
             />
             <ellipse
               cx={layout.surface.cx}
               cy={layout.surface.cy}
               rx={Math.max(10, layout.surface.rx - 6)}
               ry={Math.max(10, layout.surface.ry - 6)}
-              className="fill-none stroke-amber-200/85 dark:stroke-amber-800/55"
-              strokeWidth={1.25}
+              className="fill-amber-50/45 dark:fill-amber-950/20 stroke-amber-200/75 dark:stroke-amber-800/45"
+              strokeWidth={1}
             />
           </>
         )}
@@ -138,12 +151,20 @@ export function TableVisual({
           <>
             <rect
               x={layout.surface.x}
+              y={layout.surface.y + 1.5}
+              width={layout.surface.width}
+              height={layout.surface.height}
+              rx={layout.surface.rx}
+              className="fill-stone-900/[0.04] dark:fill-black/25"
+            />
+            <rect
+              x={layout.surface.x}
               y={layout.surface.y}
               width={layout.surface.width}
               height={layout.surface.height}
               rx={layout.surface.rx}
-              className="fill-amber-50 dark:fill-amber-950/50 stroke-amber-400/90 dark:stroke-amber-600/80 transition-all duration-200"
-              strokeWidth={2.6}
+              className="fill-white dark:fill-[#1e262f] stroke-amber-500/85 dark:stroke-amber-500/75 transition-all duration-200"
+              strokeWidth={2}
             />
             {layout.shape === 'bar' ? (
               <line
@@ -152,7 +173,7 @@ export function TableVisual({
                 x2={layout.surface.x + layout.surface.width - 14}
                 y2={layout.surface.y + 8}
                 className="stroke-amber-300/90 dark:stroke-amber-700/70"
-                strokeWidth={2}
+                strokeWidth={1.75}
                 strokeLinecap="round"
               />
             ) : (
@@ -162,8 +183,8 @@ export function TableVisual({
                 width={Math.max(12, layout.surface.width - 12)}
                 height={Math.max(12, layout.surface.height - 12)}
                 rx={Math.max(4, layout.surface.rx - 4)}
-                className="fill-none stroke-amber-200/85 dark:stroke-amber-800/55"
-                strokeWidth={1.25}
+                className="fill-amber-50/45 dark:fill-amber-950/20 stroke-amber-200/75 dark:stroke-amber-800/45"
+                strokeWidth={1}
               />
             )}
           </>
@@ -175,7 +196,7 @@ export function TableVisual({
           y={layout.centerY + (layout.shape === 'bar' ? 3 : 1)}
           textAnchor="middle"
           dominantBaseline="central"
-          className="fill-amber-950 dark:fill-amber-100 font-mono-num font-bold"
+          className="fill-stone-900 dark:fill-amber-100 font-mono-num font-bold"
           fontSize={labelFontSize}
           letterSpacing="-0.02em"
         >

@@ -534,7 +534,7 @@ export function TablesReservationsView({
   const hasActiveSearch = searchQuery.trim().length > 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-8">
       <PageHeader
         title="Tables & Areas"
         description="Organize your rooms, halls, and floors, print Area QR codes (where guests enter their table number), or table-locked QR codes."
@@ -548,15 +548,15 @@ export function TablesReservationsView({
                 setZoneFormError('');
                 setNewZoneModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 hover:border-stone-300 dark:hover:border-stone-600 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all whitespace-nowrap"
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" />
               New Area / Room
             </button>
             <button
               type="button"
               onClick={() => openAddTableModal()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Table
@@ -565,66 +565,99 @@ export function TablesReservationsView({
         }
       />
 
-      {/* Floor Configuration Summary Strip (Single Elevation, Crisp Hairline Grid, Tabular Figures) */}
+      {/* Minimal Floor Configuration Summary Strip */}
       {!isLoading && allGroupedZones.length > 0 && (
-        <div className="grid grid-cols-3 bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden divide-x divide-stone-200/80 dark:divide-stone-800">
-          <div className="p-3.5 sm:p-4">
-            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
-              Rooms & Areas
+        <div className="grid grid-cols-3 bg-white dark:bg-[#181F26] border border-stone-200/75 dark:border-stone-800/90 rounded-2xl overflow-hidden divide-x divide-stone-100 dark:divide-stone-800/80 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+          <div className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center gap-3.5 min-w-0">
+            <div
+              aria-hidden="true"
+              className="hidden sm:flex w-9 h-9 rounded-xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200/70 dark:border-stone-700/70 items-center justify-center text-stone-500 dark:text-stone-400 shrink-0"
+            >
+              <Layers className="w-4 h-4" />
             </div>
-            <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
-              <span className="font-display text-xl sm:text-2xl font-bold font-mono-num text-stone-900 dark:text-stone-100">
-                {floorMetrics.totalAreas}
-              </span>
-              <span className="text-xs text-stone-500 dark:text-stone-400 hidden sm:inline">
-                configured
-              </span>
-            </div>
-          </div>
-
-          <div className="p-3.5 sm:p-4">
-            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
-              Total Tables
-            </div>
-            <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
-              <span className="font-display text-xl sm:text-2xl font-bold font-mono-num text-stone-900 dark:text-stone-100">
-                {floorMetrics.totalTables}
-              </span>
-              <span className="text-xs text-stone-500 dark:text-stone-400 hidden sm:inline">
-                QR ready
-              </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500 truncate">
+                Rooms & Areas
+              </div>
+              <div className="mt-0.5 flex items-baseline gap-1.5 flex-wrap">
+                <span className="font-display text-xl sm:text-2xl font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100">
+                  {floorMetrics.totalAreas}
+                </span>
+                <span className="text-xs text-stone-400 dark:text-stone-500 hidden sm:inline">
+                  configured
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="p-3.5 sm:p-4">
-            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
-              Total Capacity
+          <div className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center gap-3.5 min-w-0">
+            <div
+              aria-hidden="true"
+              className="hidden sm:flex w-9 h-9 rounded-xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200/70 dark:border-stone-700/70 items-center justify-center text-stone-500 dark:text-stone-400 shrink-0"
+            >
+              <QrCode className="w-4 h-4" />
             </div>
-            <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
-              <span className="font-display text-xl sm:text-2xl font-bold font-mono-num text-stone-900 dark:text-stone-100">
-                {floorMetrics.totalSeats}
-              </span>
-              <span className="text-xs text-stone-500 dark:text-stone-400">seats</span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500 truncate">
+                Total Tables
+              </div>
+              <div className="mt-0.5 flex items-baseline gap-1.5 flex-wrap">
+                <span className="font-display text-xl sm:text-2xl font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100">
+                  {floorMetrics.totalTables}
+                </span>
+                <span className="text-xs text-stone-400 dark:text-stone-500 hidden sm:inline">
+                  QR ready
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center gap-3.5 min-w-0">
+            <div
+              aria-hidden="true"
+              className="hidden sm:flex w-9 h-9 rounded-xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200/70 dark:border-stone-700/70 items-center justify-center text-stone-500 dark:text-stone-400 shrink-0"
+            >
+              <Users className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500 truncate">
+                Total Capacity
+              </div>
+              <div className="mt-0.5 flex items-baseline gap-1.5 flex-wrap">
+                <span className="font-display text-xl sm:text-2xl font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100">
+                  {floorMetrics.totalSeats}
+                </span>
+                <span className="text-xs text-stone-400 dark:text-stone-500">seats</span>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Room / Area Tabs + Search & Status Filter Toolbar */}
+      {/* Unified Minimal Toolbar: Area Tabs + Search */}
       {!isLoading && allGroupedZones.length > 0 && (
-        <div className="space-y-3">
-          {/* Interactive Room / Area Filter Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          {/* Interactive Room / Area Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 -mx-1 px-1 no-scrollbar">
             <button
               type="button"
               onClick={() => setSelectedZoneFilter('all')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                 selectedZoneFilter === 'all'
-                  ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900'
-                  : 'bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+                  ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 shadow-xs'
+                  : 'bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 hover:text-stone-900 dark:hover:text-stone-100'
               }`}
             >
-              All Areas ({tables.length})
+              <span>All Areas</span>
+              <span
+                className={`font-mono-num text-[11px] ${
+                  selectedZoneFilter === 'all'
+                    ? 'text-stone-300 dark:text-stone-600'
+                    : 'text-stone-400 dark:text-stone-500'
+                }`}
+              >
+                {tables.length}
+              </span>
             </button>
 
             {allGroupedZones.map((group) => {
@@ -634,16 +667,18 @@ export function TablesReservationsView({
               return (
                 <div
                   key={group.zone?.id ?? group.name}
-                  className={`inline-flex items-center rounded-lg border transition-colors shrink-0 ${
+                  className={`inline-flex items-center rounded-xl transition-all shrink-0 ${
                     isSelected
-                      ? 'bg-stone-900 dark:bg-stone-100 border-stone-900 dark:border-stone-100 text-white dark:text-stone-900'
-                      : 'bg-white dark:bg-[#181F26] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                      ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 shadow-xs'
+                      : 'bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 text-stone-600 dark:text-stone-300 hover:border-stone-300 dark:hover:border-stone-700'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedZoneFilter(group.name)}
-                    className="inline-flex items-center gap-1.5 pl-3.5 pr-2.5 py-2 text-xs font-semibold whitespace-nowrap"
+                    className={`inline-flex items-center gap-1.5 pl-3.5 py-2 text-xs font-semibold whitespace-nowrap ${
+                      group.zone ? 'pr-1.5' : 'pr-3.5'
+                    }`}
                   >
                     <span>{group.name}</span>
                     <span
@@ -653,7 +688,7 @@ export function TablesReservationsView({
                           : 'text-stone-400 dark:text-stone-500'
                       }`}
                     >
-                      ({group.tables.length})
+                      {group.tables.length}
                     </span>
                   </button>
                   {group.zone && (
@@ -661,10 +696,10 @@ export function TablesReservationsView({
                       type="button"
                       onClick={() => openManageZoneModal(group.zone!)}
                       aria-label={`Manage area ${group.name}`}
-                      className={`px-2 py-2 border-l transition-colors rounded-r-lg ${
+                      className={`px-1.5 py-2 mr-0.5 rounded-lg transition-colors ${
                         isSelected
-                          ? 'border-stone-700 dark:border-stone-300 hover:bg-stone-800 dark:hover:bg-stone-200'
-                          : 'border-stone-200 dark:border-stone-800 text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800'
+                          ? 'text-stone-300 hover:text-white hover:bg-stone-800 dark:text-stone-600 dark:hover:text-stone-900 dark:hover:bg-stone-200'
+                          : 'text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800'
                       }`}
                     >
                       <MoreVertical className="w-3.5 h-3.5" />
@@ -675,23 +710,23 @@ export function TablesReservationsView({
             })}
           </div>
 
-          {/* Table & Area Search */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          {/* Compact Table & Area Search */}
+          <div className="relative w-full lg:w-72 shrink-0">
+            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search table number or area..."
+              placeholder="Search table or area..."
               aria-label="Search tables"
-              className="w-full pl-9 pr-9 py-2.5 text-sm rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
+              className="w-full pl-9 pr-8 py-2 text-xs font-medium rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-amber-600/80 dark:focus:border-amber-500 focus:ring-2 focus:ring-amber-600/10 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear table search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -700,11 +735,11 @@ export function TablesReservationsView({
         </div>
       )}
 
-      {/* Main Content: Unboxed Editorial Room / Area Sections with Single-Elevation Table Cards */}
+      {/* Main Content: Refined Editorial Room / Area Sections with Minimal Architectural Table Cards */}
       {isLoading ? (
         <SkeletonBlock rows={5} />
       ) : allGroupedZones.length === 0 ? (
-        <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-6">
+        <div className="bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
           <EmptyState
             title="No rooms or tables created yet"
             description="Start by creating a room or dining area (like Ground Floor, AC Hall, VIP Room, or Rooftop) and add tables inside it."
@@ -718,7 +753,7 @@ export function TablesReservationsView({
                     setZoneFormError('');
                     setNewZoneModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-xs transition-colors"
                 >
                   <Layers className="w-3.5 h-3.5" />
                   Create First Area / Room
@@ -726,7 +761,7 @@ export function TablesReservationsView({
                 <button
                   type="button"
                   onClick={() => openAddTableModal()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add Table
@@ -736,7 +771,7 @@ export function TablesReservationsView({
           />
         </div>
       ) : filteredGroupedZones.length === 0 ? (
-        <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-6">
+        <div className="bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
           <EmptyState
             title="No matching tables found"
             description="Try clearing your search or switching back to All Areas."
@@ -747,7 +782,7 @@ export function TablesReservationsView({
                   setSearchQuery('');
                   setSelectedZoneFilter('all');
                 }}
-                className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800"
+                className="px-4 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
               >
                 Reset Filters
               </button>
@@ -755,36 +790,38 @@ export function TablesReservationsView({
           />
         </div>
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-9">
           {filteredGroupedZones.map((group) => (
-            <section key={group.zone?.id ?? group.name} className="space-y-3.5">
-              {/* Area / Zone Section Header (Distinct Amber Area Identity + 3-Dots Menu) */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-stone-200/90 dark:border-stone-800">
+            <section key={group.zone?.id ?? group.name} className="space-y-4">
+              {/* Area / Zone Section Header */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-200/70 dark:border-stone-800/80">
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     aria-hidden="true"
-                    className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0"
+                    className="w-9 h-9 rounded-xl bg-amber-50/90 dark:bg-amber-950/45 border border-amber-200/70 dark:border-amber-800/50 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0"
                   >
                     <Layers className="w-4 h-4" />
                   </div>
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-baseline gap-2 flex-wrap">
-                      <h2 className="font-display text-lg font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  <div className="min-w-0">
+                    <div className="flex items-baseline gap-2.5 flex-wrap">
+                      <h2 className="font-display text-[17px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
                         {group.name}
                       </h2>
-                      {group.description && (
-                        <span className="text-xs text-stone-500 dark:text-stone-400">
-                          {group.description}
+                      <div className="flex items-center gap-1.5 text-xs text-stone-400 dark:text-stone-500 tabular-nums">
+                        <span>
+                          {group.tables.length} table{group.tables.length === 1 ? '' : 's'}
                         </span>
-                      )}
+                        <span aria-hidden="true" className="text-stone-300 dark:text-stone-600">
+                          ·
+                        </span>
+                        <span>{group.totalSeats} seats</span>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                      <span>
-                        {group.tables.length} table{group.tables.length === 1 ? '' : 's'}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{group.totalSeats} seats</span>
-                    </div>
+                    {group.description && (
+                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                        {group.description}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -795,18 +832,18 @@ export function TablesReservationsView({
                       onClick={() => handleOpenZoneQr(group.zone!)}
                       data-testid={`area-qr-btn-${group.zone.id}`}
                       aria-label={`Area QR for ${group.name}`}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shadow-xs"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
                     >
-                      <Layers className="w-3.5 h-3.5 shrink-0" />
+                      <QrCode className="w-3.5 h-3.5 shrink-0" />
                       <span>Area QR</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => openAddTableModal(group.name)}
-                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-lg bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-white dark:bg-[#181F26] border border-stone-200/90 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 hover:border-stone-300 dark:hover:border-stone-600 transition-all whitespace-nowrap"
                   >
-                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <Plus className="w-3.5 h-3.5 shrink-0 text-stone-500 dark:text-stone-400" />
                     <span>Add Table</span>
                   </button>
                   {group.zone && (
@@ -821,7 +858,7 @@ export function TablesReservationsView({
                         aria-haspopup="menu"
                         aria-expanded={openMenuKey === `zone-${group.zone.id}`}
                         data-testid={`area-menu-btn-${group.zone.id}`}
-                        className="inline-flex items-center justify-center w-[38px] h-[38px] rounded-lg bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-transparent hover:bg-stone-200/60 dark:hover:bg-stone-800 text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 transition-colors"
                       >
                         <MoreVertical className="w-4 h-4" />
                       </button>
@@ -863,9 +900,9 @@ export function TablesReservationsView({
                 </div>
               </div>
 
-              {/* Table Cards Grid (Single-Elevation Setup Cards directly on canvas) */}
+              {/* Minimal Architectural Table Cards Grid */}
               {group.tables.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-white/70 dark:bg-[#181F26]/50 p-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="rounded-2xl border border-dashed border-stone-300/90 dark:border-stone-700 bg-white/60 dark:bg-[#181F26]/40 p-6 flex flex-col sm:flex-row items-center justify-between gap-3">
                   <div className="text-center sm:text-left">
                     <p className="text-sm font-semibold text-stone-800 dark:text-stone-200">
                       {hasActiveSearch
@@ -879,40 +916,44 @@ export function TablesReservationsView({
                   <button
                     type="button"
                     onClick={() => openAddTableModal(group.name)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add Table to {group.name}
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
                   {group.tables.map((table) => {
                     const displayName = formatTableDisplayName(table.tableNumber);
 
                     return (
                       <article
                         key={table.id}
-                        className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] p-4 flex flex-col justify-between gap-4 hover:border-stone-300 dark:hover:border-stone-700 transition-colors"
+                        className="group rounded-2xl border border-stone-200/75 dark:border-stone-800/90 bg-white dark:bg-[#181F26] p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:shadow-[0_8px_24px_-8px_rgba(28,25,23,0.08)] dark:hover:shadow-[0_8px_24px_-8px_rgba(0,0,0,0.35)] hover:border-stone-300/80 dark:hover:border-stone-700 transition-all duration-200"
                       >
-                        {/* Top Identity Header */}
-                        <div className="flex items-start justify-between gap-3">
+                        {/* Clean Top Identity Row */}
+                        <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <h3 className="font-display text-base font-bold text-stone-900 dark:text-stone-100 truncate">
+                            <h3 className="font-display text-[15px] font-bold tracking-tight text-stone-900 dark:text-stone-100 truncate">
                               {displayName}
                             </h3>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-medium text-stone-500 dark:text-stone-400 tabular-nums">
                               <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                                <Users className="w-3.5 h-3.5 shrink-0" />
+                                <Users className="w-3 h-3 text-stone-400 dark:text-stone-500 shrink-0" />
                                 {table.capacity} {table.capacity === 1 ? 'seat' : 'seats'}
                               </span>
-                              <span aria-hidden="true">·</span>
+                              <span aria-hidden="true" className="text-stone-300 dark:text-stone-600">
+                                ·
+                              </span>
                               <span className="whitespace-nowrap">
                                 {getTableShapeLabel(table.shape)}
                               </span>
                               {formatSeatingSidesSummary(table.shape) && (
                                 <>
-                                  <span aria-hidden="true">·</span>
+                                  <span aria-hidden="true" className="text-stone-300 dark:text-stone-600">
+                                    ·
+                                  </span>
                                   <span className="whitespace-nowrap">
                                     {formatSeatingSidesSummary(table.shape)}
                                   </span>
@@ -921,48 +962,7 @@ export function TablesReservationsView({
                             </div>
                           </div>
 
-                          <div className="text-right shrink-0">
-                            <div className="text-xs font-medium text-stone-500 dark:text-stone-400 whitespace-nowrap">
-                              {table.zone}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Spacious Architectural Table & All-Seats Stage */}
-                        <div className="rounded-xl border border-stone-100 dark:border-stone-800/80 bg-stone-50/75 dark:bg-stone-950/45 px-3 py-4 flex items-center justify-center min-h-[126px] overflow-hidden">
-                          <TableVisual
-                            shape={table.shape}
-                            tableNumber={table.tableNumber}
-                            capacity={table.capacity}
-                            size="card"
-                          />
-                        </div>
-
-                        {/* Bottom Setup Action Bar (Balanced Table QR + Edit, Delete inside 3-dots menu) */}
-                        <div className="flex items-center gap-2 pt-3 border-t border-stone-100 dark:border-stone-800/90">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenQr(table)}
-                            aria-label={`Table QR for ${displayName}`}
-                            data-testid={`table-qr-btn-${table.id}`}
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 text-xs font-semibold transition-colors whitespace-nowrap"
-                          >
-                            <QrCode className="w-3.5 h-3.5 shrink-0" />
-                            <span>Table QR</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => openEditTableModal(table)}
-                            aria-label={`Edit ${displayName}`}
-                            title="Edit Table"
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold transition-colors whitespace-nowrap"
-                          >
-                            <Pencil className="w-3.5 h-3.5 shrink-0" />
-                            <span>Edit</span>
-                          </button>
-
-                          <div className="relative shrink-0" data-action-menu-root>
+                          <div className="relative shrink-0 -mr-1 -mt-1" data-action-menu-root>
                             <button
                               type="button"
                               onClick={() => {
@@ -973,7 +973,7 @@ export function TablesReservationsView({
                               aria-haspopup="menu"
                               aria-expanded={openMenuKey === `table-${table.id}`}
                               data-testid={`table-menu-btn-${table.id}`}
-                              className="inline-flex items-center justify-center w-[38px] h-[38px] rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 dark:text-stone-500 hover:text-stone-800 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
                             >
                               <MoreVertical className="w-4 h-4" />
                             </button>
@@ -981,7 +981,7 @@ export function TablesReservationsView({
                             {openMenuKey === `table-${table.id}` && (
                               <div
                                 role="menu"
-                                className="absolute right-0 bottom-full mb-1.5 w-44 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] shadow-lg py-1 z-30"
+                                className="absolute right-0 mt-1 w-44 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] shadow-lg py-1 z-30"
                               >
                                 <button
                                   type="button"
@@ -999,6 +999,43 @@ export function TablesReservationsView({
                               </div>
                             )}
                           </div>
+                        </div>
+
+                        {/* Subtle Dotted Architectural Table Blueprint Stage */}
+                        <div className="rounded-xl bg-stone-50/70 dark:bg-stone-950/45 bg-[radial-gradient(#e7e5e4_1px,transparent_1px)] dark:bg-[radial-gradient(#2c2825_1px,transparent_1px)] [background-size:14px_14px] px-3 py-5 flex items-center justify-center min-h-[136px] overflow-hidden">
+                          <div className="transition-transform duration-200 ease-out group-hover:scale-[1.03]">
+                            <TableVisual
+                              shape={table.shape}
+                              tableNumber={table.tableNumber}
+                              capacity={table.capacity}
+                              size="card"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Minimal Balanced Action Footer */}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenQr(table)}
+                            aria-label={`Table QR for ${displayName}`}
+                            data-testid={`table-qr-btn-${table.id}`}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 text-xs font-semibold transition-all whitespace-nowrap"
+                          >
+                            <QrCode className="w-3.5 h-3.5 shrink-0" />
+                            <span>Table QR</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openEditTableModal(table)}
+                            aria-label={`Edit ${displayName}`}
+                            title="Edit Table"
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-stone-100/80 hover:bg-stone-200/70 dark:bg-stone-800/70 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 text-xs font-semibold transition-all whitespace-nowrap"
+                          >
+                            <Pencil className="w-3.5 h-3.5 shrink-0 text-stone-500 dark:text-stone-400" />
+                            <span>Edit</span>
+                          </button>
                         </div>
                       </article>
                     );

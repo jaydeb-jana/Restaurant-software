@@ -416,40 +416,45 @@ export function CrmLoyaltyView() {
       <section
         data-testid="crm-users-kpi-strip"
         aria-label="Users and wallet metrics"
-        className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] grid grid-cols-2 lg:grid-cols-4 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+        className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] grid grid-cols-2 lg:grid-cols-4 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
       >
-        <div className="px-5 py-4 border-b lg:border-b-0 border-r border-stone-100 dark:border-stone-800">
+        <div className="px-5 py-5 border-b lg:border-b-0 border-r border-stone-100 dark:border-stone-800">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-stone-500 dark:text-stone-400">
               Users Added
             </span>
-            <Users className="w-3.5 h-3.5 text-stone-300 dark:text-stone-600" />
+            <span className="w-7 h-7 rounded-lg bg-stone-100 dark:bg-stone-800/80 text-stone-500 dark:text-stone-400 flex items-center justify-center shrink-0">
+              <Users className="w-3.5 h-3.5" />
+            </span>
           </div>
           <div
             data-testid="kpi-total-users"
-            className="font-mono-num tabular-nums text-[26px] leading-tight font-semibold tracking-tight text-stone-900 dark:text-stone-100 mt-1.5"
+            className="font-mono-num tabular-nums text-[28px] leading-tight font-bold tracking-tight text-stone-900 dark:text-stone-100 mt-2"
           >
             {summary.totalUsers}
           </div>
-          <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1">
-            {summary.verifiedGoogleUsers} verified Google
+          <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-1.5 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+            <span>{summary.verifiedGoogleUsers} verified Google</span>
           </div>
         </div>
 
-        <div className="px-5 py-4 border-b lg:border-b-0 lg:border-r border-stone-100 dark:border-stone-800">
+        <div className="px-5 py-5 border-b lg:border-b-0 lg:border-r border-stone-100 dark:border-stone-800">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-stone-500 dark:text-stone-400">
               Total Wallet Balance
             </span>
-            <Wallet className="w-3.5 h-3.5 text-amber-600/60 dark:text-amber-500/60" />
+            <span className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/50 flex items-center justify-center shrink-0">
+              <Wallet className="w-3.5 h-3.5" />
+            </span>
           </div>
           <div
             data-testid="kpi-total-wallet"
-            className="font-mono-num tabular-nums text-[26px] leading-tight font-semibold tracking-tight text-stone-900 dark:text-stone-100 mt-1.5"
+            className="font-mono-num tabular-nums text-[28px] leading-tight font-bold tracking-tight text-amber-800 dark:text-amber-400 mt-2"
           >
             {formatInr(summary.totalWalletBalanceInr)}
           </div>
-          <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1">
+          <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-1.5">
             {summary.usersWithWalletBalance} active{' '}
             {summary.usersWithWalletBalance === 1 ? 'wallet' : 'wallets'}
           </div>
@@ -458,24 +463,32 @@ export function CrmLoyaltyView() {
         <button
           type="button"
           onClick={() => setTab('complaints')}
-          className="px-5 py-4 text-left border-r border-stone-100 dark:border-stone-800 hover:bg-stone-50/70 dark:hover:bg-stone-900/40 transition-colors group"
+          className="px-5 py-5 text-left border-r border-stone-100 dark:border-stone-800 hover:bg-stone-50/80 dark:hover:bg-stone-900/40 transition-colors group cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-300 transition-colors">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-stone-500 dark:text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-300 transition-colors">
               Open Complaints
             </span>
             <span
-              aria-hidden="true"
-              className={`w-2 h-2 rounded-full ${
+              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                 openComplaintsCount > 0
-                  ? 'bg-red-500'
-                  : 'bg-emerald-500'
+                  ? 'bg-red-50 dark:bg-red-950/50 border border-red-200/70 dark:border-red-900/50'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900/40'
               }`}
-            />
+            >
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full ${
+                  openComplaintsCount > 0
+                    ? 'bg-red-500 animate-pulse'
+                    : 'bg-emerald-500'
+                }`}
+              />
+            </span>
           </div>
           <div
             data-testid="kpi-open-complaints"
-            className={`font-mono-num tabular-nums text-[26px] leading-tight font-semibold tracking-tight mt-1.5 ${
+            className={`font-mono-num tabular-nums text-[28px] leading-tight font-bold tracking-tight mt-2 ${
               openComplaintsCount > 0
                 ? 'text-red-700 dark:text-red-400'
                 : 'text-stone-900 dark:text-stone-100'
@@ -483,22 +496,24 @@ export function CrmLoyaltyView() {
           >
             {openComplaintsCount}
           </div>
-          <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1">
+          <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-1.5">
             {complaints.length} total filed
           </div>
         </button>
 
-        <div className="px-5 py-4 text-left">
+        <div className="px-5 py-5 text-left">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-stone-500 dark:text-stone-400">
               Lifetime Spend
             </span>
-            <IndianRupee className="w-3.5 h-3.5 text-stone-300 dark:text-stone-600" />
+            <span className="w-7 h-7 rounded-lg bg-stone-100 dark:bg-stone-800/80 text-stone-500 dark:text-stone-400 flex items-center justify-center shrink-0">
+              <IndianRupee className="w-3.5 h-3.5" />
+            </span>
           </div>
-          <div className="font-mono-num tabular-nums text-[26px] leading-tight font-semibold tracking-tight text-stone-900 dark:text-stone-100 mt-1.5">
+          <div className="font-mono-num tabular-nums text-[28px] leading-tight font-bold tracking-tight text-stone-900 dark:text-stone-100 mt-2">
             {formatInr(summary.totalLifetimeSpendInr)}
           </div>
-          <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1">
+          <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-1.5">
             {summary.totalOrders} total orders
           </div>
         </div>
@@ -508,7 +523,7 @@ export function CrmLoyaltyView() {
       <nav
         aria-label="Users and operations sections"
         data-testid="crm-section-nav"
-        className="border-b border-stone-200/90 dark:border-stone-800 flex items-center gap-1 overflow-x-auto no-scrollbar -mx-1 px-1"
+        className="border-b border-stone-200/90 dark:border-stone-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1"
       >
         {tabItems.map((t) => {
           const active = tab === t.id;
@@ -518,7 +533,7 @@ export function CrmLoyaltyView() {
               type="button"
               data-testid={`crm-tab-${t.id}`}
               onClick={() => setTab(t.id)}
-              className={`relative h-10 px-3 inline-flex items-center gap-2 text-xs whitespace-nowrap shrink-0 transition-colors ${
+              className={`relative h-11 px-3.5 inline-flex items-center gap-2 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 active
                   ? 'font-semibold text-stone-900 dark:text-stone-100'
                   : 'font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
@@ -539,10 +554,10 @@ export function CrmLoyaltyView() {
                 />
               ) : null}
               <span
-                className={`font-mono-num tabular-nums text-[11px] ${
+                className={`font-mono-num tabular-nums text-[10px] px-1.5 py-0.5 rounded-full leading-none ${
                   active
-                    ? 'text-amber-700 dark:text-amber-400 font-semibold'
-                    : 'text-stone-400 dark:text-stone-500'
+                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-900/60 font-semibold'
+                    : 'bg-stone-100 dark:bg-stone-800/80 text-stone-500 dark:text-stone-400 font-medium'
                 }`}
               >
                 {t.count}
@@ -617,8 +632,8 @@ export function CrmLoyaltyView() {
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <div className="px-5 py-2.5 border-b border-stone-100 dark:border-stone-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
+            <div className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+              <div className="px-5 py-3 border-b border-stone-100 dark:border-stone-800/80 bg-stone-50/40 dark:bg-stone-900/20 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
                 <span>
                   Showing <strong className="font-semibold text-stone-800 dark:text-stone-200">{filteredCustomers.length}</strong> of{' '}
                   {customers.length} registered {customers.length === 1 ? 'user' : 'users'}
@@ -633,16 +648,16 @@ export function CrmLoyaltyView() {
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-stone-100 dark:border-stone-800 bg-stone-50/40 dark:bg-stone-900/20 text-[11px] uppercase tracking-[0.04em] text-stone-400 dark:text-stone-500">
-                      <th className="py-2.5 px-5 font-medium">User</th>
-                      <th className="py-2.5 px-4 font-medium">Joined & Tier</th>
-                      <th className="py-2.5 px-4 font-medium text-right">Orders</th>
-                      <th className="py-2.5 px-4 font-medium text-right">Spend</th>
-                      <th className="py-2.5 px-4 font-medium text-right">Balance</th>
-                      <th className="py-2.5 px-5 font-medium text-right">Actions</th>
+                    <tr className="border-b border-stone-100 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/30 text-[11px] uppercase tracking-[0.05em] text-stone-500 dark:text-stone-400">
+                      <th className="py-3 px-5 font-semibold">User</th>
+                      <th className="py-3 px-4 font-semibold">Joined & Tier</th>
+                      <th className="py-3 px-4 font-semibold text-right">Orders</th>
+                      <th className="py-3 px-4 font-semibold text-right">Spend</th>
+                      <th className="py-3 px-4 font-semibold text-right">Balance</th>
+                      <th className="py-3 px-5 font-semibold text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800 text-sm">
+                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800/80 text-sm">
                     {filteredCustomers.map((c) => {
                       const safeAvatar = isSafeCustomerAvatarUrl(c.avatarUrl) ? c.avatarUrl : '';
                       return (
@@ -658,10 +673,10 @@ export function CrmLoyaltyView() {
                                   src={safeAvatar}
                                   alt={c.fullName}
                                   referrerPolicy="no-referrer"
-                                  className="w-9 h-9 rounded-full object-cover border border-stone-200 dark:border-stone-700 shrink-0"
+                                  className="w-9 h-9 rounded-full object-cover ring-2 ring-stone-200/80 dark:ring-stone-700 shrink-0"
                                 />
                               ) : (
-                                <div className="w-9 h-9 rounded-full bg-stone-900 dark:bg-amber-700 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
+                                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-stone-800 to-stone-950 dark:from-amber-600 dark:to-amber-800 text-white font-display font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
                                   {(c.fullName || 'U').charAt(0).toUpperCase()}
                                 </div>
                               )}
@@ -686,20 +701,31 @@ export function CrmLoyaltyView() {
                             <div className="font-semibold text-stone-800 dark:text-stone-200">
                               Joined {formatShortDate(c.createdAt)}
                             </div>
-                            <div className="text-stone-500 dark:text-stone-400">
+                            <span
+                              className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                                c.isGoogleVerified
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-900/50'
+                                  : 'bg-stone-100 dark:bg-stone-800/70 text-stone-500 dark:text-stone-400 border-stone-200/70 dark:border-stone-700/60'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  c.isGoogleVerified ? 'bg-emerald-500' : 'bg-stone-400'
+                                }`}
+                              />
                               {c.isGoogleVerified ? 'Verified account' : 'Guest profile'}
-                            </div>
+                            </span>
                           </td>
-                          <td className="py-3.5 px-4 text-right font-mono-num tabular-nums">
+                          <td className="py-3.5 px-4 text-right font-mono-num tabular-nums text-stone-700 dark:text-stone-300">
                             {c.orderCount}
                           </td>
-                          <td className="py-3.5 px-4 text-right font-mono-num tabular-nums font-medium">
+                          <td className="py-3.5 px-4 text-right font-mono-num tabular-nums font-medium text-stone-900 dark:text-stone-100">
                             {formatInr(c.totalSpentInr)}
                           </td>
                           <td className="py-3.5 px-4 text-right">
                             <span
                               data-testid={`crm-user-wallet-${c.id}`}
-                              className="font-mono-num tabular-nums font-bold text-amber-800 dark:text-amber-400"
+                              className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50/90 dark:bg-amber-950/45 border border-amber-200/70 dark:border-amber-900/50 font-mono-num tabular-nums text-xs font-bold text-amber-800 dark:text-amber-300"
                             >
                               {formatInr(c.walletBalanceInr || 0)}
                             </span>
@@ -710,7 +736,7 @@ export function CrmLoyaltyView() {
                                 type="button"
                                 data-testid={`view-customer-details-${c.id}`}
                                 onClick={() => setDetailsCustomer(c)}
-                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-stone-200/80 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap"
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-stone-200/80 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap cursor-pointer"
                               >
                                 <Eye className="w-3.5 h-3.5 text-stone-400" />
                                 <span>Details</span>
@@ -719,7 +745,7 @@ export function CrmLoyaltyView() {
                                 type="button"
                                 data-testid={`view-customer-activity-${c.id}`}
                                 onClick={() => setActivityCustomer(c)}
-                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-transparent hover:border-stone-200/80 dark:hover:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap"
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-transparent hover:border-stone-200/80 dark:hover:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap cursor-pointer"
                               >
                                 <Activity className="w-3.5 h-3.5 text-amber-700/80 dark:text-amber-400" />
                                 <span>Activity</span>
@@ -728,7 +754,7 @@ export function CrmLoyaltyView() {
                                 type="button"
                                 data-testid={`update-customer-balance-${c.id}`}
                                 onClick={() => setBalanceCustomer(c)}
-                                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shadow-xs"
+                                className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                               >
                                 <IndianRupee className="w-3 h-3" />
                                 <span>Update Balance</span>
@@ -886,7 +912,7 @@ export function CrmLoyaltyView() {
                 value={complaintSearch}
                 onChange={(e) => setComplaintSearch(e.target.value)}
                 placeholder="Search customer, subject, category..."
-                className="w-full h-9 pl-8 pr-3 text-xs rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26]"
+                className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
               />
             </div>
           </div>
@@ -960,7 +986,7 @@ export function CrmLoyaltyView() {
                       </div>
 
                       {cmp.resolutionNote && (
-                        <div className="mt-2 pt-2 border-t border-stone-100 dark:border-stone-800 text-xs text-emerald-800 dark:text-emerald-400">
+                        <div className="mt-2.5 px-3 py-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 text-xs text-emerald-800 dark:text-emerald-300">
                           <span className="font-semibold">Owner Reply:</span> {cmp.resolutionNote}
                         </div>
                       )}
@@ -1019,7 +1045,7 @@ export function CrmLoyaltyView() {
                 value={walletSearch}
                 onChange={(e) => setWalletSearch(e.target.value)}
                 placeholder="Search user, note, staff..."
-                className="w-full h-9 pl-8 pr-3 text-xs rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26]"
+                className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
               />
             </div>
           </div>
@@ -1122,23 +1148,30 @@ export function CrmLoyaltyView() {
               return (
                 <div
                   key={c.id}
-                  className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-5 flex flex-col justify-between gap-4"
+                  className="bg-white dark:bg-[#181F26] border border-stone-200/90 dark:border-stone-800 hover:border-amber-300/80 dark:hover:border-amber-800/70 hover:shadow-[0_4px_12px_rgba(0,0,0,0.04)] rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-num text-base font-bold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1.5">
-                        <Tag className="w-4 h-4" />
+                      <span className="font-mono-num text-sm font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-900/60 px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5">
+                        <Tag className="w-3.5 h-3.5" />
                         {c.code}
                       </span>
                       <span
-                        className={`text-xs font-semibold ${
-                          c.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-400'
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          c.isActive
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-900/50'
+                            : 'bg-stone-100 dark:bg-stone-800/70 text-stone-500 dark:text-stone-400 border-stone-200/70 dark:border-stone-700/60'
                         }`}
                       >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            c.isActive ? 'bg-emerald-500' : 'bg-stone-400'
+                          }`}
+                        />
                         {c.isActive ? 'Active' : 'Paused'}
                       </span>
                     </div>
-                    <div className="text-sm font-medium mt-1.5 text-stone-900 dark:text-stone-100">
+                    <div className="text-sm font-semibold mt-3 text-stone-900 dark:text-stone-100">
                       {c.title}
                     </div>
                     <div className="text-xs text-stone-500 dark:text-stone-400 mt-1.5 space-y-1">
@@ -1170,14 +1203,14 @@ export function CrmLoyaltyView() {
                       </div>
                     </div>
                   </div>
-                  <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-xs">
+                  <div className="pt-3 border-t border-dashed border-stone-200 dark:border-stone-800 flex items-center justify-between text-xs">
                     <span className="font-mono-num text-stone-500">
                       Used {c.usageCount}/{c.usageLimit} · Exp {c.expiresAt}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleToggleCoupon(c.id)}
-                      className="font-semibold text-amber-700 dark:text-amber-400 hover:underline"
+                      className="font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
                     >
                       {c.isActive ? 'Pause' : 'Activate'}
                     </button>
@@ -1202,7 +1235,7 @@ export function CrmLoyaltyView() {
                 value={feedbackSearch}
                 onChange={(e) => setFeedbackSearch(e.target.value)}
                 placeholder="Search user, order #, comment..."
-                className="w-full h-9 pl-8 pr-3 text-xs rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26]"
+                className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
               />
             </div>
           </div>
@@ -1225,14 +1258,14 @@ export function CrmLoyaltyView() {
                 <div
                   key={fb.id}
                   data-testid={`owner-feedback-card-${fb.id}`}
-                  className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-2.5"
+                  className="bg-white dark:bg-[#181F26] border border-stone-200/90 dark:border-stone-800 hover:shadow-[0_4px_12px_rgba(0,0,0,0.04)] rounded-2xl p-5 space-y-3 transition-all"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <button
                         type="button"
                         onClick={() => openCustomerActivityByRecord(fb)}
-                        className="font-semibold text-sm text-amber-800 dark:text-amber-400 hover:underline inline-flex items-center gap-1.5"
+                        className="font-semibold text-sm text-amber-800 dark:text-amber-400 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <UserIcon className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">{fb.customerName}</span>
@@ -1243,8 +1276,8 @@ export function CrmLoyaltyView() {
                         </div>
                       )}
                     </div>
-                    <span className="inline-flex items-center gap-1 font-mono-num text-xs font-bold text-amber-600 shrink-0">
-                      <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-900/60 font-mono-num text-xs font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                      <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
                       {fb.rating}.0 / 5
                     </span>
                   </div>
@@ -1253,9 +1286,11 @@ export function CrmLoyaltyView() {
                       {fb.comment}
                     </p>
                   )}
-                  <div className="text-xs text-stone-400 pt-1 border-t border-stone-100 dark:border-stone-800">
-                    Food {fb.foodRating}/5 · Service {fb.serviceRating}/5 ·{' '}
-                    {new Date(fb.createdAt).toLocaleDateString('en-IN')}
+                  <div className="text-xs text-stone-500 dark:text-stone-400 pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between gap-2">
+                    <span>Food {fb.foodRating}/5 · Service {fb.serviceRating}/5</span>
+                    <span className="font-mono-num text-stone-400 dark:text-stone-500">
+                      {new Date(fb.createdAt).toLocaleDateString('en-IN')}
+                    </span>
                   </div>
                 </div>
               ))}

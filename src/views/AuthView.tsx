@@ -15,6 +15,7 @@ import {
   Mail,
   MessageCircle,
   Moon,
+  Phone,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -22,6 +23,7 @@ import {
   Sun,
   Trash2,
   Upload,
+  User,
   UserPlus,
 } from 'lucide-react';
 import { auth, googleAuthProvider } from '../lib/firebase';
@@ -1146,7 +1148,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
       </div>
 
       {/* Left Framed Editorial Brand Showcase (Laptop & Wide Screens) */}
-      <aside className="hidden lg:flex lg:col-span-5 xl:col-span-6 p-3.5 xl:p-5 relative z-10 min-h-screen">
+      <aside className="hidden lg:flex lg:col-span-5 xl:col-span-6 p-3.5 xl:p-5 relative z-10 lg:h-screen lg:sticky lg:top-0">
         <div className="relative w-full h-full rounded-[24px] xl:rounded-[28px] overflow-hidden bg-stone-950 text-white flex flex-col justify-between p-8 xl:p-12 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.45)] ring-1 ring-white/10">
           <img
             src="/src/assets/images/restocraft_customers_dining_1797524607996.jpg"
@@ -1219,7 +1221,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
       {/* Right Focused Authentication Surface */}
       <div className="lg:col-span-7 xl:col-span-6 flex flex-col justify-between min-h-screen relative z-10">
         {/* Ultra-Clean Top Bar */}
-        <header className="px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
+        <header className="px-4 sm:px-8 h-14 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center min-w-0">
             <Link
               to="/"
@@ -1243,16 +1245,18 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
         </header>
 
         {/* Centered Responsive Auth Card */}
-        <main className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 lg:px-10 py-6 sm:py-8">
+        <main className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 lg:px-10 py-3 sm:py-4">
           <div
             className={`w-full ${
               mode === 'register' && (registerStep === 'restaurant' || registerStep === 'quick_setup')
                 ? 'max-w-[580px] xl:max-w-[620px]'
+                : mode === 'register'
+                ? 'max-w-[460px] sm:max-w-[540px] xl:max-w-[580px]'
                 : 'max-w-[440px] xl:max-w-[500px] 2xl:max-w-[540px]'
             } ${
               mode === 'login' && !forgotStep
                 ? 'bg-white/95 dark:bg-[#11171F]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#222B37] rounded-2xl sm:rounded-3xl p-6 sm:p-8 xl:p-11 2xl:p-12 shadow-[0_20px_50px_-20px_rgba(28,25,23,0.12)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]'
-                : 'bg-white/95 dark:bg-[#161D24]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#26303D] rounded-2xl sm:rounded-3xl p-6 sm:p-8 xl:p-10 shadow-[0_16px_44px_-20px_rgba(28,25,23,0.1)]'
+                : 'bg-white/95 dark:bg-[#11171F]/95 backdrop-blur-xl border border-stone-200/90 dark:border-[#222B37] rounded-2xl sm:rounded-3xl p-5 sm:p-7 xl:p-8 shadow-[0_20px_50px_-20px_rgba(28,25,23,0.12)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]'
             } transition-all`}
           >
             {mode === 'register' && registerStep === 'quick_setup' && pendingOwnerSession ? (
@@ -2400,25 +2404,25 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
 
                 {mode === 'register' && !isGoogleFlow && (
                   <>
-                    <div className="mt-5">
+                    <div className="mt-4">
                       <button
                         type="button"
                         disabled={googleLoading || loading}
                         data-testid="auth-google-btn"
                         onClick={handleGoogleAuth}
-                        className="w-full min-h-[46px] flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#1C242D] hover:bg-stone-50 dark:hover:bg-[#232D38] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        className="w-full h-11 flex items-center justify-center gap-2.5 px-4 rounded-xl border border-stone-200/90 dark:border-[#26303D] bg-white dark:bg-[#151D27] hover:bg-stone-50 dark:hover:bg-[#1C2633] hover:border-stone-300 dark:hover:border-[#344254] active:scale-[0.99] text-sm font-medium text-stone-800 dark:text-stone-100 transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
                       >
                         <GoogleBrandMark />
                         <span>{googleLoading ? 'Opening Google Sign-In...' : 'Sign up with Google'}</span>
                       </button>
                     </div>
 
-                    <div className="relative flex items-center my-5">
-                      <div className="flex-1 border-t border-stone-200 dark:border-[#26303D]" />
-                      <span className="px-3 text-xs text-stone-400 dark:text-stone-500 whitespace-nowrap">
-                        or register with owner details
+                    <div className="relative flex items-center my-4">
+                      <div className="flex-1 border-t border-stone-200/80 dark:border-[#222B37]" />
+                      <span className="px-3 text-[11px] uppercase tracking-wider text-stone-400 dark:text-stone-500 whitespace-nowrap">
+                        or register with details
                       </span>
-                      <div className="flex-1 border-t border-stone-200 dark:border-[#26303D]" />
+                      <div className="flex-1 border-t border-stone-200/80 dark:border-[#222B37]" />
                     </div>
                   </>
                 )}
@@ -2426,10 +2430,10 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                 {/* Form */}
                 <form
                   onSubmit={handleStep1OrLoginSubmit}
-                  className={`${mode === 'login' || isGoogleFlow ? 'mt-6' : ''} space-y-4`}
+                  className={`${mode === 'login' || isGoogleFlow ? 'mt-5' : ''} ${mode === 'register' ? 'space-y-3.5' : 'space-y-4'}`}
                 >
                   {mode === 'register' && (
-                    <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label
                           htmlFor="auth-fullname"
@@ -2437,17 +2441,23 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         >
                           Owner Full Name
                         </label>
-                        <input
-                          id="auth-fullname"
-                          type="text"
-                          required
-                          minLength={2}
-                          autoComplete="name"
-                          value={fullName}
-                          onChange={(e) => setFullName(e.target.value)}
-                          placeholder="e.g., Ananya Sharma"
-                          className={inputClass}
-                        />
+                        <div className="relative">
+                          <User
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-stone-500"
+                          />
+                          <input
+                            id="auth-fullname"
+                            type="text"
+                            required
+                            minLength={2}
+                            autoComplete="name"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder="e.g., Ananya Sharma"
+                            className={`${inputClass} pl-10`}
+                          />
+                        </div>
                       </div>
 
                       <div>
@@ -2457,21 +2467,27 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         >
                           Mobile Number
                         </label>
-                        <input
-                          id="auth-phone"
-                          type="tel"
-                          required
-                          autoComplete="tel"
-                          value={phone}
-                          onChange={(e) => {
-                            setPhone(e.target.value);
-                            setOtpVerified(false);
-                          }}
-                          placeholder="+91 98765 43210"
-                          className={inputClass}
-                        />
+                        <div className="relative">
+                          <Phone
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-stone-500"
+                          />
+                          <input
+                            id="auth-phone"
+                            type="tel"
+                            required
+                            autoComplete="tel"
+                            value={phone}
+                            onChange={(e) => {
+                              setPhone(e.target.value);
+                              setOtpVerified(false);
+                            }}
+                            placeholder="+91 98765 43210"
+                            className={`${inputClass} pl-10`}
+                          />
+                        </div>
                       </div>
-                    </>
+                    </div>
                   )}
 
                   <div>
@@ -2518,116 +2534,122 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                     </div>
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <label
-                        htmlFor="auth-password"
-                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200"
-                      >
-                        Password
-                      </label>
-                      {mode === 'register' ? (
-                        <span className="text-[11px] text-stone-400 dark:text-stone-500">
-                          Min. 8 characters
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          data-testid="forgot-password-link"
-                          onClick={openForgotPassword}
-                          className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
-                        >
-                          Forgot password?
-                        </button>
-                      )}
-                    </div>
-                    <div className="relative">
-                      <Lock
-                        aria-hidden="true"
-                        className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-stone-500"
-                      />
-                      <input
-                        id="auth-password"
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={mode === 'register' ? 8 : 1}
-                        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder={
-                          mode === 'register' ? 'Create a strong password' : 'Enter your password'
-                        }
-                        className={`${inputClass} pl-10 pr-11`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {mode === 'register' && (
+                  <div className={mode === 'register' ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start' : ''}>
                     <div>
-                      <label
-                        htmlFor="auth-confirm-password"
-                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
-                      >
-                        Re-enter Password
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label
+                          htmlFor="auth-password"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200"
+                        >
+                          Password
+                        </label>
+                        {mode === 'register' ? (
+                          <span className="text-[11px] text-stone-400 dark:text-stone-500">
+                            Min. 8 chars
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid="forgot-password-link"
+                            onClick={openForgotPassword}
+                            className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                          >
+                            Forgot password?
+                          </button>
+                        )}
+                      </div>
                       <div className="relative">
+                        <Lock
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-stone-500"
+                        />
                         <input
-                          id="auth-confirm-password"
-                          type={showConfirmPassword ? 'text' : 'password'}
+                          id="auth-password"
+                          type={showPassword ? 'text' : 'password'}
                           required
-                          minLength={8}
-                          autoComplete="new-password"
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="Re-enter your password"
-                          className={`${inputClass} pr-11 ${
-                            passwordsMismatch
-                              ? '!border-red-500 dark:!border-red-500 focus:!ring-red-500/15'
-                              : passwordsMatch
-                              ? '!border-emerald-600 dark:!border-emerald-500'
-                              : ''
-                          }`}
+                          minLength={mode === 'register' ? 8 : 1}
+                          autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder={
+                            mode === 'register' ? 'Min. 8 characters' : 'Enter your password'
+                          }
+                          className={`${inputClass} pl-10 pr-11`}
                         />
                         <button
                           type="button"
-                          onClick={() => setShowConfirmPassword((prev) => !prev)}
-                          aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
                           className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 flex items-center justify-center transition-colors cursor-pointer"
                         >
-                          {showConfirmPassword ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </div>
-                      {passwordsMismatch && (
-                        <p
-                          data-testid="password-mismatch-msg"
-                          className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400"
-                        >
-                          Passwords do not match.
-                        </p>
-                      )}
-                      {passwordsMatch && (
-                        <p
-                          data-testid="password-match-msg"
-                          className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Passwords match</span>
-                        </p>
-                      )}
                     </div>
-                  )}
+
+                    {mode === 'register' && (
+                      <div>
+                        <label
+                          htmlFor="auth-confirm-password"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                        >
+                          Re-enter Password
+                        </label>
+                        <div className="relative">
+                          <Lock
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 dark:text-stone-500"
+                          />
+                          <input
+                            id="auth-confirm-password"
+                            type={showConfirmPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            autoComplete="new-password"
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="Confirm password"
+                            className={`${inputClass} pl-10 pr-11 ${
+                              passwordsMismatch
+                                ? '!border-red-500 dark:!border-red-500 focus:!ring-red-500/15'
+                                : passwordsMatch
+                                ? '!border-emerald-600 dark:!border-emerald-500'
+                                : ''
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirmPassword((prev) => !prev)}
+                            aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            {showConfirmPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                        {passwordsMismatch && (
+                          <p
+                            data-testid="password-mismatch-msg"
+                            className="mt-1 text-xs font-medium text-red-600 dark:text-red-400"
+                          >
+                            Passwords do not match.
+                          </p>
+                        )}
+                        {passwordsMatch && (
+                          <p
+                            data-testid="password-match-msg"
+                            className="mt-1 flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Passwords match</span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   <div className="pt-1">
                     <button
@@ -2697,20 +2719,17 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                     </button>
                   </p>
                 ) : (
-                  <div className="mt-5 pt-4 border-t border-stone-200/80 dark:border-[#26303D] space-y-2.5">
-                    <p className="text-center text-xs text-stone-500 dark:text-stone-400">
-                      Already have a registered workspace?
-                    </p>
+                  <p className="mt-4 text-center text-xs text-stone-500 dark:text-stone-400">
+                    Already have a workspace?{' '}
                     <button
                       type="button"
                       data-testid="auth-switch-login-btn"
                       onClick={() => switchMode('login')}
-                      className="w-full h-11 flex items-center justify-center gap-2 px-4 rounded-lg border border-stone-200 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
+                      className="font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
                     >
-                      <LogIn className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
-                      <span>Sign In</span>
+                      Sign In
                     </button>
-                  </div>
+                  </p>
                 )}
               </>
             )}
@@ -2724,7 +2743,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
         </main>
 
         {/* Minimal Bottom Legal Bar */}
-        <footer className="px-5 sm:px-8 py-5 flex items-center justify-center sm:justify-end text-[11px] text-stone-400 dark:text-stone-500">
+        <footer className="px-5 sm:px-8 py-3.5 flex items-center justify-center sm:justify-end text-[11px] text-stone-400 dark:text-stone-500 shrink-0">
           <div className="flex items-center gap-3 whitespace-nowrap">
             <Link to="/privacy" className="hover:text-stone-700 dark:hover:text-stone-300 transition-colors">
               Privacy

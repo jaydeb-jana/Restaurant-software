@@ -2713,7 +2713,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                       type="button"
                       data-testid="auth-switch-register-btn"
                       onClick={() => switchMode('register')}
-                      className="font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                      className="inline-flex items-center ml-1 px-2.5 py-1 rounded-lg bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100/90 dark:hover:bg-amber-500/20 hover:border-amber-300 dark:hover:border-amber-400/40 transition-colors cursor-pointer"
                     >
                       Register Restaurant
                     </button>

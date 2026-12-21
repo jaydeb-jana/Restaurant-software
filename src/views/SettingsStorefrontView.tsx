@@ -86,20 +86,19 @@ export function SettingsStorefrontView({
         }
       />
 
-      {/* Crisp Segmented Tabs */}
+      {/* Clean Minimal Underline Tab Bar */}
       <div
         role="tablist"
         aria-label="Settings, team, and support sections"
-        className={`grid ${
-          isOwner ? 'grid-cols-3 sm:inline-grid sm:grid-cols-3' : 'grid-cols-2 sm:inline-grid sm:grid-cols-2'
-        } p-1 gap-1 sm:gap-0 rounded-xl bg-stone-200/75 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 w-full sm:w-auto`}
+        className="border-b border-stone-200/90 dark:border-stone-800 flex items-center gap-1 overflow-x-auto no-scrollbar -mx-1 px-1"
       >
         {[
-          ...(isOwner ? [{ id: 'general' as const, label: 'General', icon: Settings }] : []),
-          { id: 'team' as const, label: 'Team & Roles', icon: Users },
+          ...(isOwner ? [{ id: 'general' as const, label: 'General', count: null, icon: Settings }] : []),
+          { id: 'team' as const, label: 'Team & Roles', count: null, icon: Users },
           {
             id: 'support' as const,
-            label: tickets.length > 0 ? `Support (${tickets.length})` : 'Support',
+            label: 'Support',
+            count: tickets.length > 0 ? tickets.length : null,
             icon: LifeBuoy,
           },
         ].map((tab) => {
@@ -113,14 +112,37 @@ export function SettingsStorefrontView({
               aria-selected={isActive}
               data-testid={`settings-tab-${tab.id}`}
               onClick={() => selectTab(tab.id)}
-              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              className={`relative h-10 px-3.5 inline-flex items-center gap-2 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 isActive
-                  ? 'bg-amber-700 text-white shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                  ? 'font-semibold text-stone-900 dark:text-stone-100'
+                  : 'font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <Icon
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isActive
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-stone-400 dark:text-stone-500'
+                }`}
+              />
               <span>{tab.label}</span>
+              {tab.count !== null && (
+                <span
+                  className={`font-mono-num text-[11px] ${
+                    isActive
+                      ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                      : 'text-stone-400 dark:text-stone-500'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              )}
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-2 right-2 bottom-0 h-[2px] rounded-full bg-amber-700 dark:bg-amber-500"
+                />
+              )}
             </button>
           );
         })}

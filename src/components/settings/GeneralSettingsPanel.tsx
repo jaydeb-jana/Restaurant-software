@@ -7,13 +7,13 @@ import { useAppStore } from '../../store/useAppStore';
 import type { Tenant } from '../../types/restaurant';
 
 const INPUT_CLASS =
-  'w-full rounded-lg border border-stone-200 dark:border-stone-700/80 bg-white dark:bg-stone-900/70 px-3.5 py-2.5 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 transition-colors focus:outline-none focus:border-amber-700 dark:focus:border-amber-500 focus:ring-2 focus:ring-amber-700/15 dark:focus:ring-amber-500/20 min-h-[42px]';
+  'w-full rounded-lg border border-stone-200/90 dark:border-stone-700/80 bg-white dark:bg-stone-900/70 px-3.5 py-2 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 transition-all focus:outline-none focus:border-amber-600/80 dark:focus:border-amber-500 focus:ring-2 focus:ring-amber-600/15 dark:focus:ring-amber-500/20 h-10 shadow-[0_1px_2px_rgba(0,0,0,0.02)]';
 
 const LABEL_CLASS =
-  'block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5';
+  'block text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 mb-1.5';
 
 const SECTION_CARD_CLASS =
-  'rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+  'rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
 
 const SECTION_GRID_CLASS =
   'grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)] gap-3 lg:gap-10 items-start';

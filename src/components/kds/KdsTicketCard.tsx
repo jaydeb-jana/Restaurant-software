@@ -140,7 +140,7 @@ export function KdsTicketCard({
   return (
     <article
       data-testid={`kds-ticket-${ticket.id}`}
-      className={`relative rounded-xl border transition-colors flex flex-col ${cardSurfaceClasses}`}
+      className={`relative h-full rounded-xl border transition-colors flex flex-col ${cardSurfaceClasses}`}
     >
       {/* Clean Kitchen Header: Stage + Table + Order # + Dish Count + Live Timer */}
       <div className={`px-4 py-3 rounded-t-xl flex items-start justify-between gap-3 ${headerTintClasses}`}>

@@ -13,7 +13,10 @@ const LABEL_CLASS =
   'block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5';
 
 const SECTION_CARD_CLASS =
-  'rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26]';
+  'rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+
+const SECTION_GRID_CLASS =
+  'grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)] gap-3 lg:gap-10 items-start';
 
 function ToggleSwitch({
   checked,
@@ -220,7 +223,7 @@ export function GeneralSettingsPanel({
   const normalizedSwatchColor = /^#[0-9a-fA-F]{6}$/.test(brandColor) ? brandColor : '#B45309';
 
   return (
-    <form onSubmit={handleSave} className="max-w-4xl space-y-6">
+    <form onSubmit={handleSave} className="w-full space-y-6 lg:space-y-8">
       {/* Minimal Header matching Team & Roles */}
       <div className="space-y-0.5">
         <h2 className="text-lg font-semibold tracking-tight text-stone-900 dark:text-stone-100">
@@ -236,10 +239,10 @@ export function GeneralSettingsPanel({
         <>
           <section
             data-testid="general-owner-details-section"
-            className="grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)] gap-3 lg:gap-8 items-start"
+            className={SECTION_GRID_CLASS}
           >
-            <div className="lg:pt-1 space-y-0.5">
-              <h3 className="text-sm font-medium text-stone-900 dark:text-stone-100">
+            <div className="lg:pt-1 space-y-1">
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
                 Owner details
               </h3>
               <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
@@ -247,7 +250,7 @@ export function GeneralSettingsPanel({
               </p>
             </div>
 
-            <div className={`${SECTION_CARD_CLASS} p-5 sm:p-6 space-y-4`}>
+            <div className={`${SECTION_CARD_CLASS} p-5 sm:p-6 space-y-5`}>
               <div className="flex items-center justify-between gap-3 pb-4 border-b border-stone-100 dark:border-stone-800/80">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-900/50 flex items-center justify-center shrink-0">
@@ -262,22 +265,22 @@ export function GeneralSettingsPanel({
                     </div>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 dark:text-stone-500 shrink-0">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-100 dark:bg-stone-800/70 border border-stone-200/70 dark:border-stone-700/60 text-[11px] font-medium text-stone-500 dark:text-stone-400 shrink-0">
                   <Lock className="w-3 h-3" />
                   <span>Locked</span>
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <span className={LABEL_CLASS}>Owner email</span>
-                  <div className="rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 px-3.5 py-2.5 text-sm text-stone-700 dark:text-stone-300 truncate min-h-[42px] flex items-center">
+                  <div className="rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 px-3.5 py-2.5 text-sm text-stone-700 dark:text-stone-300 truncate min-h-[42px] flex items-center">
                     {owner.email}
                   </div>
                 </div>
                 <div>
                   <span className={LABEL_CLASS}>Owner mobile</span>
-                  <div className="rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 px-3.5 py-2.5 text-sm font-mono-num text-stone-700 dark:text-stone-300 min-h-[42px] flex items-center">
+                  <div className="rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 px-3.5 py-2.5 text-sm font-mono-num text-stone-700 dark:text-stone-300 min-h-[42px] flex items-center">
                     {owner.phone || 'Not added'}
                   </div>
                 </div>
@@ -285,14 +288,14 @@ export function GeneralSettingsPanel({
             </div>
           </section>
 
-          <hr className="border-stone-200/70 dark:border-stone-800/70" />
+          <hr className="border-stone-200/80 dark:border-stone-800/80" />
         </>
       )}
 
       {/* Section 1: Shop Brand Identity */}
-      <section className="grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)] gap-3 lg:gap-8 items-start">
-        <div className="lg:pt-1 space-y-0.5">
-          <h3 className="text-sm font-medium text-stone-900 dark:text-stone-100">
+      <section className={SECTION_GRID_CLASS}>
+        <div className="lg:pt-1 space-y-1">
+          <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
             Shop identity
           </h3>
           <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
@@ -302,80 +305,79 @@ export function GeneralSettingsPanel({
 
         <div className={`${SECTION_CARD_CLASS} p-5 sm:p-6 space-y-5`}>
           {/* Logo row */}
-          <div className="flex items-center gap-4 pb-5 border-b border-stone-100 dark:border-stone-800/80">
-            <div className="w-16 h-16 rounded-xl border border-stone-200 dark:border-stone-700/80 bg-stone-50 dark:bg-stone-900/60 flex items-center justify-center overflow-hidden shrink-0">
-              {logoUrl ? (
-                <img
-                  src={logoUrl}
-                  alt={`${name || 'Restaurant'} logo`}
-                  data-testid="storefront-logo-preview"
-                  className="w-full h-full object-contain p-1.5"
-                />
-              ) : (
-                <Store className="w-5 h-5 text-stone-400 dark:text-stone-500" />
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="space-y-0.5">
-                <span className="block text-xs font-medium text-stone-900 dark:text-stone-100">
-                  Restaurant logo
-                </span>
-                <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                  PNG, JPG, or WEBP · Square logos look sharpest
-                </span>
-              </div>
-
-              <input
-                ref={logoInputRef}
-                id="storefront-logo-input"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleLogoFileChange}
-                className="sr-only"
-              />
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={uploadingLogo}
-                  onClick={() => logoInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors disabled:opacity-50 min-h-[34px]"
-                >
-                  {uploadingLogo ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-stone-400" />
-                  ) : (
-                    <Upload className="w-3.5 h-3.5 text-stone-400" />
-                  )}
-                  <span>
-                    {uploadingLogo ? 'Processing...' : logoUrl ? 'Change' : 'Upload'}
-                  </span>
-                </button>
-
-                {logoUrl && (
-                  <button
-                    type="button"
-                    aria-label="Remove restaurant logo"
-                    title="Remove logo"
-                    onClick={() => {
-                      setLogoUrl('');
-                      setLogoError('');
-                    }}
-                    className="inline-flex items-center justify-center p-2 rounded-lg text-stone-400 dark:text-stone-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors min-w-[34px] min-h-[34px]"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-stone-100 dark:border-stone-800/80">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="w-16 h-16 rounded-xl border border-stone-200 dark:border-stone-700/80 bg-stone-50 dark:bg-stone-900/60 flex items-center justify-center overflow-hidden shrink-0">
+                {logoUrl ? (
+                  <img
+                    src={logoUrl}
+                    alt={`${name || 'Restaurant'} logo`}
+                    data-testid="storefront-logo-preview"
+                    className="w-full h-full object-contain p-1.5"
+                  />
+                ) : (
+                  <Store className="w-5 h-5 text-stone-400 dark:text-stone-500" />
                 )}
               </div>
 
-              {logoError && (
-                <p className="text-xs font-medium text-red-600 dark:text-red-400">{logoError}</p>
+              <div className="min-w-0 space-y-0.5">
+                <span className="block text-sm font-medium text-stone-900 dark:text-stone-100">
+                  Restaurant logo
+                </span>
+                <span className="block text-xs text-stone-500 dark:text-stone-400">
+                  PNG, JPG, or WEBP · Square logos look sharpest
+                </span>
+                {logoError && (
+                  <p className="text-xs font-medium text-red-600 dark:text-red-400 pt-0.5">{logoError}</p>
+                )}
+              </div>
+            </div>
+
+            <input
+              ref={logoInputRef}
+              id="storefront-logo-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleLogoFileChange}
+              className="sr-only"
+            />
+
+            <div className="flex items-center gap-2 shrink-0 sm:self-center">
+              <button
+                type="button"
+                disabled={uploadingLogo}
+                onClick={() => logoInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors disabled:opacity-50 min-h-[38px] cursor-pointer"
+              >
+                {uploadingLogo ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-stone-400" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5 text-stone-400" />
+                )}
+                <span>
+                  {uploadingLogo ? 'Processing...' : logoUrl ? 'Change' : 'Upload'}
+                </span>
+              </button>
+
+              {logoUrl && (
+                <button
+                  type="button"
+                  aria-label="Remove restaurant logo"
+                  title="Remove logo"
+                  onClick={() => {
+                    setLogoUrl('');
+                    setLogoError('');
+                  }}
+                  className="inline-flex items-center justify-center p-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-400 dark:text-stone-500 hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-900/60 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors min-w-[38px] min-h-[38px] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
               <label htmlFor="storefront-name" className={LABEL_CLASS}>
                 Restaurant name
               </label>
@@ -427,7 +429,7 @@ export function GeneralSettingsPanel({
               </div>
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="md:col-span-2">
               <label htmlFor="storefront-description" className={LABEL_CLASS}>
                 About
               </label>
@@ -445,12 +447,12 @@ export function GeneralSettingsPanel({
       </section>
 
       {/* Subtle Section Separator */}
-      <hr className="border-stone-200/70 dark:border-stone-800/70" />
+      <hr className="border-stone-200/80 dark:border-stone-800/80" />
 
       {/* Section 2: Shop Contact & Hours */}
-      <section className="grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)] gap-3 lg:gap-8 items-start">
-        <div className="lg:pt-1 space-y-0.5">
-          <h3 className="text-sm font-medium text-stone-900 dark:text-stone-100">
+      <section className={SECTION_GRID_CLASS}>
+        <div className="lg:pt-1 space-y-1">
+          <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
             Shop contact &amp; hours
           </h3>
           <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
@@ -459,7 +461,7 @@ export function GeneralSettingsPanel({
         </div>
 
         <div className={`${SECTION_CARD_CLASS} p-5 sm:p-6`}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label htmlFor="storefront-phone" className={LABEL_CLASS}>
                 Shop phone number
@@ -502,7 +504,7 @@ export function GeneralSettingsPanel({
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="md:col-span-3">
               <label htmlFor="storefront-address" className={LABEL_CLASS}>
                 Shop address
               </label>
@@ -519,12 +521,12 @@ export function GeneralSettingsPanel({
         </div>
       </section>
 
-      <hr className="border-stone-200/70 dark:border-stone-800/70" />
+      <hr className="border-stone-200/80 dark:border-stone-800/80" />
 
       {/* Section 3: Billing & Ordering */}
-      <section className="grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)] gap-3 lg:gap-8 items-start">
-        <div className="lg:pt-1 space-y-0.5">
-          <h3 className="text-sm font-medium text-stone-900 dark:text-stone-100">
+      <section className={SECTION_GRID_CLASS}>
+        <div className="lg:pt-1 space-y-1">
+          <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
             Billing &amp; ordering
           </h3>
           <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
@@ -533,7 +535,7 @@ export function GeneralSettingsPanel({
         </div>
 
         <div className={`${SECTION_CARD_CLASS} p-5 sm:p-6 space-y-5`}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label htmlFor="storefront-gstin" className={LABEL_CLASS}>
                 GSTIN <span className="font-normal text-stone-400">(optional)</span>
@@ -593,7 +595,7 @@ export function GeneralSettingsPanel({
       </section>
 
       {/* Clean Footer Action Bar */}
-      <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-2 lg:pl-[232px]">
+      <div className="border-t border-stone-200/80 dark:border-stone-800/80 pt-5 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 lg:pl-[280px] xl:pl-[320px]">
         <div className="text-xs text-stone-500 dark:text-stone-400 min-h-[20px]">
           {justSaved ? (
             <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
@@ -615,7 +617,7 @@ export function GeneralSettingsPanel({
               type="button"
               disabled={saveSettingsMutation.isPending}
               onClick={() => syncFromTenant(tenant)}
-              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-300 transition-colors disabled:opacity-50 min-h-[40px]"
+              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-300 transition-colors disabled:opacity-50 min-h-[40px] cursor-pointer"
             >
               Reset
             </button>
@@ -623,7 +625,7 @@ export function GeneralSettingsPanel({
           <button
             type="submit"
             disabled={saveSettingsMutation.isPending}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap min-h-[40px]"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap min-h-[40px] cursor-pointer"
           >
             {saveSettingsMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             <span>{saveSettingsMutation.isPending ? 'Saving...' : 'Save Changes'}</span>

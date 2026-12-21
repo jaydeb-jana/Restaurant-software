@@ -473,7 +473,7 @@ export function SupportTicketsPanel({
     const supportReplies = allMessages.filter((m) => m.role === 'super_admin');
 
     return (
-      <div className="max-w-2xl space-y-4" data-testid="support-ticket-detail-view">
+      <div className="w-full space-y-4" data-testid="support-ticket-detail-view">
         <div>
           <button
             type="button"

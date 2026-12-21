@@ -23,14 +23,17 @@ import {
   extractGoogleVerificationCode,
   filterPublicMenuItems,
   formatCouponBenefit,
+  formatWebsiteSlugInput,
   getReadableTextOnHex,
   normalizeGoogleTagId,
   normalizeWebsitePageKey,
   resolveRestaurantFrontImage,
   sanitizeBrandHex,
   sanitizePublicWebsiteDescription,
+  sanitizeWebsiteSlug,
   selectSignatureDishes,
   validateWebsiteReservationInput,
+  validateWebsiteSlug,
   type PublicRestaurantSitePayload,
   type PublicSiteMenuItem,
 } from './restaurant-website';
@@ -186,15 +189,15 @@ test('website page routing and canonical URL builders generate all 6 pages clean
     WEBSITE_PAGES.map((p) => p.key),
     ['home', 'menu', 'gallery', 'about', 'contact', 'privacy']
   );
-  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'home'), '/site/dada-boudi');
-  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'menu'), '/site/dada-boudi/menu');
-  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'gallery'), '/site/dada-boudi/gallery');
-  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'about'), '/site/dada-boudi/about');
-  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'contact'), '/site/dada-boudi/contact');
-  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'privacy'), '/site/dada-boudi/privacy');
+  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'home'), '/shop/dada-boudi');
+  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'menu'), '/shop/dada-boudi/menu');
+  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'gallery'), '/shop/dada-boudi/gallery');
+  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'about'), '/shop/dada-boudi/about');
+  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'contact'), '/shop/dada-boudi/contact');
+  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'privacy'), '/shop/dada-boudi/privacy');
   assert.equal(
     buildRestaurantWebsiteUrl('dada-boudi', 'menu', 'https://example.com/'),
-    'https://example.com/site/dada-boudi/menu'
+    'https://example.com/shop/dada-boudi/menu'
   );
   assert.equal(normalizeWebsitePageKey('photos'), 'gallery');
   assert.equal(normalizeWebsitePageKey('gallery'), 'gallery');
@@ -313,7 +316,7 @@ test('public website description sanitizer and hero eyebrow deduplicate city and
 test('privacy policy routing, 10-chapter policy builder, and story text builder tailor copy to each restaurant', () => {
   assert.equal(normalizeWebsitePageKey('privacy'), 'privacy');
   assert.equal(normalizeWebsitePageKey('privacy-policy'), 'privacy');
-  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'privacy'), '/site/dada-boudi/privacy');
+  assert.equal(buildRestaurantWebsitePath('dada-boudi', 'privacy'), '/shop/dada-boudi/privacy');
 
   const sections = buildPrivacyPolicySections({
     name: 'Dada Boudi',
@@ -423,17 +426,17 @@ test('front image resolution, full gallery assembly, automatic sitemap XML, Goog
   assert.equal(extractGoogleVerificationCode('RawCode_1234567890'), 'RawCode_1234567890');
   assert.equal(extractGoogleVerificationCode('bad<tag>code'), null);
 
-  assert.equal(buildRestaurantSitemapPath('dada-boudi'), '/site/dada-boudi/sitemap.xml');
+  assert.equal(buildRestaurantSitemapPath('dada-boudi'), '/shop/dada-boudi/sitemap.xml');
   assert.equal(
     buildRestaurantSitemapUrl('dada-boudi', 'https://example.com/'),
-    'https://example.com/site/dada-boudi/sitemap.xml'
+    'https://example.com/shop/dada-boudi/sitemap.xml'
   );
 
   const xml = buildRestaurantSitemapXml('dada-boudi', 'https://example.com', '2026-12-12');
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
-  assert.ok(xml.includes('<loc>https://example.com/site/dada-boudi</loc>'));
-  assert.ok(xml.includes('<loc>https://example.com/site/dada-boudi/gallery</loc>'));
-  assert.ok(xml.includes('<loc>https://example.com/site/dada-boudi/privacy</loc>'));
+  assert.ok(xml.includes('<loc>https://example.com/shop/dada-boudi</loc>'));
+  assert.ok(xml.includes('<loc>https://example.com/shop/dada-boudi/gallery</loc>'));
+  assert.ok(xml.includes('<loc>https://example.com/shop/dada-boudi/privacy</loc>'));
   assert.equal((xml.match(/<url>/g) || []).length, 6);
 
   const seo = buildRestaurantSeoMeta({
@@ -455,7 +458,7 @@ test('front image resolution, full gallery assembly, automatic sitemap XML, Goog
   assert.equal(seo.keywords, 'biryani, barrackpore, kolkata dining');
   assert.equal(seo.googleTagId, 'G-TEST12345');
   assert.equal(seo.googleSiteVerification, 'VerifyToken_123456');
-  assert.equal(seo.sitemapUrl, 'https://example.com/site/dada-boudi/sitemap.xml');
+  assert.equal(seo.sitemapUrl, 'https://example.com/shop/dada-boudi/sitemap.xml');
 
   const menuSeo = buildRestaurantSeoMeta({
     restaurant: {
@@ -479,7 +482,19 @@ test('front image resolution, full gallery assembly, automatic sitemap XML, Goog
   const ld = buildRestaurantJsonLd(SAMPLE_SITE, 'https://example.com');
   assert.equal(ld['@type'], 'Restaurant');
   assert.equal(ld.name, 'Dada Boudi');
-  assert.equal(ld.hasMenu, 'https://example.com/site/dada-boudi/menu');
+  assert.equal(ld.hasMenu, 'https://example.com/shop/dada-boudi/menu');
+});
+
+test('website slug formatting, sanitization, and reserved-path validation work safely', () => {
+  assert.equal(formatWebsiteSlugInput('Arventa Ventures! 05'), 'arventa-ventures-05');
+  assert.equal(sanitizeWebsiteSlug('--Spice--House--'), 'spice-house');
+  assert.deepEqual(validateWebsiteSlug('Saffron Courtyard'), {
+    ok: true,
+    slug: 'saffron-courtyard',
+  });
+  assert.equal(validateWebsiteSlug('ab').ok, false);
+  assert.equal(validateWebsiteSlug('admin').ok, false);
+  assert.equal(validateWebsiteSlug('login').ok, false);
 });
 
 

@@ -27,3 +27,12 @@ export function emitOrderRoomEvent(orderNumber: string, event: string, payload: 
     data: payload,
   });
 }
+
+export function emitGlobalEvent(event: string, payload: unknown) {
+  if (!ioInstance) return;
+  ioInstance.emit(event, {
+    timestamp: new Date().toISOString(),
+    data: payload,
+  });
+}
+

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { onAuthStateChanged } from 'firebase/auth';
 import { io } from 'socket.io-client';
@@ -14,25 +14,66 @@ import { AuthView } from './views/AuthView';
 import { CustomerPortalView } from './views/CustomerPortalView';
 import { DashboardView } from './views/DashboardView';
 import { PosView } from './views/PosView';
+import { OrdersView } from './views/OrdersView';
 import { KdsView } from './views/KdsView';
+import { WaiterView } from './views/WaiterView';
 import { TablesReservationsView } from './views/TablesReservationsView';
 import { MenuCatalogView } from './views/MenuCatalogView';
 import { CrmLoyaltyView } from './views/CrmLoyaltyView';
 import { QrCustomerView } from './views/QrCustomerView';
 import { AiAssistantView } from './views/AiAssistantView';
 import { WhatsAppView } from './views/WhatsAppView';
+import { WebsiteView } from './views/WebsiteView';
 import { SettingsStorefrontView } from './views/SettingsStorefrontView';
 import { PlanView } from './views/PlanView';
+import { AdminConsoleShell } from './views/AdminConsoleShell';
+import { AdminAuthGate } from './views/AdminAuthGate';
 import { InviteAcceptView } from './views/InviteAcceptView';
 import { ShopSubdomainCreatorView } from './views/ShopSubdomainCreatorView';
 import { SubdomainStorefrontView } from './views/SubdomainStorefrontView';
 import { RestaurantWebsiteView } from './views/RestaurantWebsiteView';
+import {
+  AboutPageView,
+  ContactPageView,
+  FaqPageView,
+  FeaturesPageView,
+  PricingPageView,
+  PrivacyPolicyView,
+  RefundPolicyView,
+  TermsPageView,
+} from './views/PublicPagesView';
+import {
+  CookiePolicyView,
+  CustomersPageView,
+  IntegrationsPageView,
+  SecurityPageView,
+  SolutionsPageView,
+} from './views/PublicMorePagesView';
 import { canAccessRoute, getDefaultRouteForRole } from './lib/team-roles';
 import {
   extractSubdomainFromHost,
   type SubdomainBootstrapPayload,
 } from './lib/subdomain';
-import type { Branch, SubscriptionPlan, Tenant } from './types/restaurant';
+import { formatInr } from './lib/restaurant-engine';
+import {
+  claimOrderAnnouncement,
+  configureSoundboxAuthHeaders,
+  getOrdersAudioPreference,
+  installGlobalAudioUnlocker,
+  markOrdersAlreadySeen,
+  playNewOrderChime,
+} from './lib/order-sound';
+import {
+  getPlatformFeatureLabel,
+  getRequiredPlatformFlagForRoute,
+  normalizePlatformFeatureFlags,
+  type PlatformFeatureFlags,
+} from './lib/platform-settings';
+import {
+  MaintenanceNoticeScreen,
+  ModuleDisabledNoticeScreen,
+} from './components/ui/PlatformNotices';
+import type { Branch, OrderRecord, SubscriptionPlan, Tenant } from './types/restaurant';
 
 declare global {
   interface Window {
@@ -43,7 +84,7 @@ declare global {
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 15_000,
+      staleTime: 60_000,
       refetchOnWindowFocus: false,
       retry: 1,
     },
@@ -57,53 +98,187 @@ interface BootstrapResponse {
     email: string;
     fullName: string;
     role: string;
+    permissions?: string[];
     tenantId: number;
+    homeTenantId?: number;
     branchId: number | null;
     isFirebaseAuthenticated: boolean;
+    isPlatformAdmin?: boolean;
   };
+  owner?: {
+    id: number;
+    fullName: string;
+    email: string;
+    phone: string;
+    avatarUrl?: string;
+    status?: string;
+  } | null;
   tenant?: Tenant;
   plan?: SubscriptionPlan;
   plans: SubscriptionPlan[];
   branches: Branch[];
   unreadNotificationsCount: number;
+  platform?: {
+    maintenanceMode: boolean;
+    maintenanceMessage: string;
+    publicBannerEnabled: boolean;
+    publicBannerText: string;
+    publicBannerTone: 'info' | 'warning' | 'feature';
+    featureFlags: PlatformFeatureFlags;
+  };
+}
+
+function AdminRouteHost() {
+  const { activeTenantId, firebaseUser } = useAppStore();
+  const isBusinessAuthenticated = Boolean(firebaseUser && firebaseUser.role !== 'customer');
+
+  const { data: bootstrap, isLoading } = useQuery<BootstrapResponse>({
+    queryKey: ['bootstrap', activeTenantId],
+    queryFn: () => apiFetch('/api/bootstrap'),
+    enabled: isBusinessAuthenticated,
+  });
+
+  if (!isBusinessAuthenticated) {
+    return <AdminAuthGate />;
+  }
+
+  if (isLoading && !bootstrap) {
+    return (
+      <RestoCraftLoadingScreen
+        message="Opening Admin Console..."
+        sublabel="Verifying administrator session"
+      />
+    );
+  }
+
+  if (!bootstrap?.auth?.isPlatformAdmin) {
+    return <AdminAuthGate />;
+  }
+
+  return (
+    <AdminConsoleShell
+      currentUserId={bootstrap.auth.userId || 0}
+      homeTenantId={bootstrap.auth.homeTenantId || bootstrap.tenant?.id || 1}
+      adminEmail={bootstrap.auth.email || firebaseUser?.email || ''}
+      adminName={bootstrap.auth.fullName || firebaseUser?.displayName || 'Admin'}
+    />
+  );
 }
 
 function AuthenticatedWorkspace() {
   const qc = useQueryClient();
-  const { activeTenantId, setSocketConnected } = useAppStore();
+  const location = useLocation();
+  const { activeTenantId, setSocketConnected, addToast } = useAppStore();
 
-  // Real-time Socket.IO tenant synchronization (only active while signed in)
+  const { data: bootstrap } = useQuery<BootstrapResponse>({
+    queryKey: ['bootstrap', activeTenantId],
+    queryFn: () => apiFetch('/api/bootstrap'),
+  });
+
+  const effectiveTenantId = bootstrap?.auth?.tenantId || activeTenantId;
+
+  // Configure Soundbox TTS auth headers & persistent mobile/desktop audio unlocker once
   useEffect(() => {
+    configureSoundboxAuthHeaders(() => {
+      const { activeTenantId: tid, firebaseUser: user } = useAppStore.getState();
+      const headers: Record<string, string> = {
+        'x-tenant-id': String(tid),
+      };
+      if (user?.idToken) {
+        headers.Authorization = `Bearer ${user.idToken}`;
+      }
+      return headers;
+    });
+    installGlobalAudioUnlocker();
+  }, []);
+
+  // Silent real-time Socket.IO sync strictly for live operational views (Orders, KDS, Waiter, Tables, Notifications)
+  useEffect(() => {
+    const invalidateOrders = () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['kds-orders'] });
+      qc.invalidateQueries({ queryKey: ['tables'] });
+      qc.invalidateQueries({ queryKey: ['staff-workspace'] });
+    };
+
+    const isDedicatedStationScreen = () =>
+      typeof window !== 'undefined' &&
+      (window.location.pathname.startsWith('/kds') ||
+        window.location.pathname.startsWith('/waiter'));
+
+    const announceIncomingOrder = (incoming: Partial<OrderRecord> | null | undefined) => {
+      if (!incoming || incoming.status === 'held') return;
+      if (!claimOrderAnnouncement(incoming.id)) return;
+      if (isDedicatedStationScreen()) return;
+
+      const tableSuffix = incoming.tableNumber
+        ? ` · Table ${String(incoming.tableNumber).replace(/^table\s*/i, '')}`
+        : '';
+
+      addToast({
+        type: 'info',
+        title: `New order received: #${incoming.orderNumber || incoming.id || ''}`,
+        description: `${incoming.customerName || 'Walk-in Guest'}${tableSuffix} · ${formatInr(
+          Number(incoming.totalInr) || 0
+        )}`,
+      });
+
+      if (getOrdersAudioPreference()) {
+        void playNewOrderChime({
+          orderId: incoming.id,
+          amountInr: incoming.totalInr,
+          tableNumber: incoming.tableNumber,
+          orderType: incoming.orderType,
+          customerName: incoming.customerName,
+        });
+      }
+    };
+
     const socket = io({
       transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
     });
+
+    let hasConnectedOnce = false;
 
     socket.on('connect', () => {
       setSocketConnected(true);
-      socket.emit('join:tenant', activeTenantId);
+      socket.emit('join:tenant', effectiveTenantId);
+      if (hasConnectedOnce) {
+        invalidateOrders();
+        invalidateNotifications();
+      }
+      hasConnectedOnce = true;
     });
 
     socket.on('disconnect', () => {
       setSocketConnected(false);
     });
 
-    const invalidateOrders = () => {
-      qc.invalidateQueries({ queryKey: ['orders'] });
-      qc.invalidateQueries({ queryKey: ['kds-orders'] });
-      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    const handleOrderCreated = (eventPayload: unknown) => {
+      invalidateOrders();
+      invalidateNotifications();
+      const wrapped = eventPayload as { data?: Partial<OrderRecord> } | Partial<OrderRecord> | null;
+      const incoming =
+        wrapped && typeof wrapped === 'object' && 'data' in wrapped && wrapped.data
+          ? wrapped.data
+          : (wrapped as Partial<OrderRecord> | null);
+      announceIncomingOrder(incoming);
     };
 
     const invalidateTables = () => {
       qc.invalidateQueries({ queryKey: ['tables'] });
       qc.invalidateQueries({ queryKey: ['table-zones'] });
-      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['reservations'] });
+      qc.invalidateQueries({ queryKey: ['staff-workspace'] });
     };
 
     const invalidateMenu = () => {
       qc.invalidateQueries({ queryKey: ['menu'] });
       qc.invalidateQueries({ queryKey: ['qr-menu'] });
-      qc.invalidateQueries({ queryKey: ['public-restaurant-site'] });
     };
 
     const invalidateNotifications = () => {
@@ -111,21 +286,141 @@ function AuthenticatedWorkspace() {
       qc.invalidateQueries({ queryKey: ['bootstrap'] });
     };
 
-    socket.on('order:created', invalidateOrders);
-    socket.on('order:updated', invalidateOrders);
+    const invalidateStaffTasks = () => {
+      qc.invalidateQueries({ queryKey: ['staff-workspace'] });
+      qc.invalidateQueries({ queryKey: ['tables'] });
+      invalidateNotifications();
+    };
+
+    const invalidateInventory = () => {
+      qc.invalidateQueries({ queryKey: ['inventory'] });
+    };
+
+    const invalidateFinance = () => {
+      qc.invalidateQueries({ queryKey: ['expenses'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
+    };
+
+    const invalidateCrm = () => {
+      qc.invalidateQueries({ queryKey: ['crm'] });
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      invalidateNotifications();
+    };
+
+    const invalidateSupport = () => {
+      qc.invalidateQueries({ queryKey: ['support-tickets'] });
+      qc.invalidateQueries({ queryKey: ['support-ticket-detail'] });
+    };
+
+    const handleOrderUpdated = () => {
+      invalidateOrders();
+      invalidateNotifications();
+    };
+
+    socket.on('order:created', handleOrderCreated);
+    socket.on('order:updated', handleOrderUpdated);
     socket.on('table:updated', invalidateTables);
+    socket.on('reservation:updated', invalidateTables);
+    socket.on('task:created', invalidateStaffTasks);
+    socket.on('task:updated', invalidateStaffTasks);
     socket.on('menu:availability_updated', invalidateMenu);
+    socket.on('inventory:updated', invalidateInventory);
+    socket.on('expense:updated', invalidateFinance);
+    socket.on('complaint:updated', invalidateCrm);
+    socket.on('customer:wallet_updated', invalidateCrm);
+    const invalidatePlatform = () => {
+      qc.invalidateQueries({ queryKey: ['bootstrap'] });
+      qc.invalidateQueries({ queryKey: ['public-platform-config'] });
+      qc.invalidateQueries({ queryKey: ['super-admin-overview'] });
+    };
+
     socket.on('notification:created', invalidateNotifications);
+    socket.on('support:updated', invalidateSupport);
+    socket.on('platform:settings_updated', invalidatePlatform);
+
+    // Silent fallback watcher: runs ONLY when Socket.IO is disconnected and tab is visible
+    let active = true;
+    let watcherBootstrapped = false;
+
+    const checkLatestOrders = async () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const recent = await apiFetch<OrderRecord[]>('/api/orders?limit=15');
+        if (!active || !Array.isArray(recent)) return;
+        if (!watcherBootstrapped) {
+          watcherBootstrapped = true;
+          markOrdersAlreadySeen(recent.map((o) => o.id));
+          return;
+        }
+        const newlyFound = recent.filter(
+          (ord) => ord.status !== 'held' && claimOrderAnnouncement(ord.id)
+        );
+        if (newlyFound.length > 0) {
+          if (!isDedicatedStationScreen()) {
+            const latest = newlyFound[0];
+            const tableSuffix = latest.tableNumber
+              ? ` · Table ${String(latest.tableNumber).replace(/^table\s*/i, '')}`
+              : '';
+            addToast({
+              type: 'info',
+              title: `New order received: #${latest.orderNumber || latest.id}`,
+              description: `${latest.customerName || 'Walk-in Guest'}${tableSuffix} · ${formatInr(
+                Number(latest.totalInr) || 0
+              )}`,
+            });
+            if (getOrdersAudioPreference()) {
+              void playNewOrderChime({
+                orderId: latest.id,
+                amountInr: latest.totalInr,
+                tableNumber: latest.tableNumber,
+                orderType: latest.orderType,
+                customerName: latest.customerName,
+                orderCount: newlyFound.length,
+              });
+            }
+          }
+          invalidateOrders();
+        }
+      } catch {
+        // Ignore transient network hiccups; next fallback check will catch up
+      }
+    };
+
+    // Initial seed so existing orders aren't announced as new when Socket.IO emits
+    void checkLatestOrders();
+    const pollTimer = window.setInterval(() => {
+      if (socket.connected) return;
+      void checkLatestOrders();
+    }, 20_000);
+
+    const handleResumeSync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!socket.connected) {
+        socket.connect();
+        void checkLatestOrders();
+      } else {
+        socket.emit('join:tenant', effectiveTenantId);
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleResumeSync);
+    }
+    window.addEventListener('online', handleResumeSync);
+    window.addEventListener('focus', handleResumeSync);
 
     return () => {
+      active = false;
+      window.clearInterval(pollTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleResumeSync);
+      }
+      window.removeEventListener('online', handleResumeSync);
+      window.removeEventListener('focus', handleResumeSync);
       socket.disconnect();
     };
-  }, [activeTenantId, qc, setSocketConnected]);
-
-  const { data: bootstrap } = useQuery<BootstrapResponse>({
-    queryKey: ['bootstrap', activeTenantId],
-    queryFn: () => apiFetch('/api/bootstrap'),
-  });
+  }, [effectiveTenantId, qc, setSocketConnected, addToast]);
 
   const tenant = bootstrap?.tenant;
   const plan = bootstrap?.plan;
@@ -134,10 +429,52 @@ function AuthenticatedWorkspace() {
   const unreadCount = bootstrap?.unreadNotificationsCount || 0;
   const firebaseUser = useAppStore((s) => s.firebaseUser);
   const effectiveRole = bootstrap?.auth?.role || firebaseUser?.role || 'staff';
-  const defaultRoute = getDefaultRouteForRole(effectiveRole);
+  const effectivePermissions = bootstrap?.auth?.permissions;
+  const defaultRoute = getDefaultRouteForRole(effectiveRole, effectivePermissions);
 
-  const guardRoute = (path: string, element: React.ReactElement) =>
-    canAccessRoute(effectiveRole, path) ? element : <Navigate to={defaultRoute} replace />;
+  const platformFlags = bootstrap?.platform?.featureFlags
+    ? normalizePlatformFeatureFlags(bootstrap.platform.featureFlags)
+    : undefined;
+  const isPlatformAdmin = Boolean(bootstrap?.auth?.isPlatformAdmin);
+  const maintenanceActive = Boolean(bootstrap?.platform?.maintenanceMode && !isPlatformAdmin);
+
+  const guardRoute = (path: string, element: React.ReactElement) => {
+    if (!canAccessRoute(effectiveRole, path, effectivePermissions)) {
+      return <Navigate to={defaultRoute} replace />;
+    }
+    if (platformFlags) {
+      const reqKey = getRequiredPlatformFlagForRoute(path);
+      if (reqKey && platformFlags[reqKey] === false) {
+        return (
+          <ModuleDisabledNoticeScreen
+            moduleName={getPlatformFeatureLabel(reqKey)}
+            backTo="/"
+            backLabel="Back to Dashboard"
+          />
+        );
+      }
+    }
+    return element;
+  };
+
+  // Never let an admin path render inside the restaurant owner's AppShell
+  if (
+    location.pathname === '/admin' ||
+    location.pathname.startsWith('/admin/') ||
+    location.pathname === '/super-admin' ||
+    location.pathname.startsWith('/super-admin/')
+  ) {
+    return <AdminRouteHost />;
+  }
+
+  if (maintenanceActive) {
+    return (
+      <MaintenanceNoticeScreen
+        message={bootstrap?.platform?.maintenanceMessage}
+        showAdminLink={isPlatformAdmin}
+      />
+    );
+  }
 
   return (
     <AppShell
@@ -145,12 +482,36 @@ function AuthenticatedWorkspace() {
       tenant={tenant}
       branches={branches}
       unreadCount={unreadCount}
+      platformFlags={platformFlags}
     >
       <Routes>
         <Route path="/" element={guardRoute('/', <DashboardView />)} />
         <Route path="/dashboard" element={guardRoute('/dashboard', <DashboardView />)} />
         <Route path="/pos" element={guardRoute('/pos', <PosView tenant={tenant} branches={branches} />)} />
-        <Route path="/kds" element={guardRoute('/kds', <KdsView />)} />
+        <Route path="/pos/:tab" element={guardRoute('/pos', <PosView tenant={tenant} branches={branches} />)} />
+        <Route
+          path="/orders"
+          element={guardRoute(
+            '/orders',
+            <OrdersView tenant={tenant} branches={branches} userRole={effectiveRole} />
+          )}
+        />
+        <Route
+          path="/orders/:tab"
+          element={guardRoute(
+            '/orders',
+            <OrdersView tenant={tenant} branches={branches} userRole={effectiveRole} />
+          )}
+        />
+        <Route path="/kds" element={guardRoute('/kds', <KdsView tenant={tenant} />)} />
+        <Route
+          path="/waiter"
+          element={guardRoute('/waiter', <WaiterView tenant={tenant} branches={branches} />)}
+        />
+        <Route
+          path="/waiter/:tab"
+          element={guardRoute('/waiter', <WaiterView tenant={tenant} branches={branches} />)}
+        />
         <Route
           path="/tables"
           element={guardRoute('/tables', <TablesReservationsView tenant={tenant} branches={branches} />)}
@@ -161,13 +522,48 @@ function AuthenticatedWorkspace() {
         <Route path="/inventory" element={<Navigate to={defaultRoute} replace />} />
         <Route path="/staff" element={<Navigate to={defaultRoute} replace />} />
         <Route path="/crm" element={guardRoute('/crm', <CrmLoyaltyView />)} />
+        <Route path="/crm/:tab" element={guardRoute('/crm', <CrmLoyaltyView />)} />
         <Route path="/whatsapp" element={guardRoute('/whatsapp', <WhatsAppView tenant={tenant} />)} />
         <Route path="/ai-advisor" element={guardRoute('/ai-advisor', <AiAssistantView />)} />
+        <Route
+          path="/website"
+          element={guardRoute('/website', <WebsiteView tenant={tenant} />)}
+        />
+        <Route
+          path="/website/:tab"
+          element={guardRoute('/website', <WebsiteView tenant={tenant} />)}
+        />
         <Route
           path="/settings"
           element={guardRoute(
             '/settings',
-            <SettingsStorefrontView tenant={tenant} userRole={effectiveRole} />
+            <SettingsStorefrontView
+              tenant={tenant}
+              owner={bootstrap?.owner}
+              userRole={effectiveRole}
+            />
+          )}
+        />
+        <Route
+          path="/settings/:tab"
+          element={guardRoute(
+            '/settings',
+            <SettingsStorefrontView
+              tenant={tenant}
+              owner={bootstrap?.owner}
+              userRole={effectiveRole}
+            />
+          )}
+        />
+        <Route
+          path="/settings/:tab/:itemId"
+          element={guardRoute(
+            '/settings',
+            <SettingsStorefrontView
+              tenant={tenant}
+              owner={bootstrap?.owner}
+              userRole={effectiveRole}
+            />
           )}
         />
         <Route
@@ -177,7 +573,6 @@ function AuthenticatedWorkspace() {
             <PlanView tenant={tenant} plan={plan} plans={plans} />
           )}
         />
-        <Route path="/super-admin" element={<Navigate to={defaultRoute} replace />} />
         <Route path="*" element={<Navigate to={defaultRoute} replace />} />
       </Routes>
     </AppShell>
@@ -185,7 +580,43 @@ function AuthenticatedWorkspace() {
 }
 
 function WorkspaceRouter() {
+  const location = useLocation();
+  const qc = useQueryClient();
   const { firebaseUser, authReady, setFirebaseUser, setAuthReady } = useAppStore();
+
+  const { data: publicPlatform } = useQuery<{
+    maintenanceMode?: boolean;
+    maintenanceMessage?: string;
+    featureFlags?: PlatformFeatureFlags;
+  }>({
+    queryKey: ['public-platform-config'],
+    queryFn: async () => {
+      const res = await fetch('/api/public/platform-config');
+      if (!res.ok) return {};
+      return res.json();
+    },
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+
+  // Live sync whenever Super Admin toggles Maintenance Mode or any global module switch
+  useEffect(() => {
+    const socket = io({
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+    });
+    const onSettingsUpdated = () => {
+      qc.invalidateQueries({ queryKey: ['public-platform-config'] });
+      qc.invalidateQueries({ queryKey: ['bootstrap'] });
+      qc.invalidateQueries({ queryKey: ['qr-menu'] });
+      qc.invalidateQueries({ queryKey: ['public-restaurant-site'] });
+    };
+    socket.on('platform:settings_updated', onSettingsUpdated);
+    return () => {
+      socket.off('platform:settings_updated', onSettingsUpdated);
+      socket.disconnect();
+    };
+  }, [qc]);
 
   // Strictly check existing Firebase Google OR HttpOnly cookie session without ever auto-logging in
   useEffect(() => {
@@ -219,23 +650,38 @@ function WorkspaceRouter() {
         try {
           const idToken = await user.getIdToken();
           const isQrRoute = window.location.pathname.startsWith('/qr/');
-          const sessionUrl = isQrRoute ? '/api/auth/session?checkOnly=1' : '/api/auth/session';
-          const res = await fetch(sessionUrl, {
+          // Never auto-provision an unverified Google account before Step 3 business onboarding completes
+          const res = await fetch('/api/auth/session?checkOnly=1', {
             headers: { Authorization: `Bearer ${idToken}` },
             credentials: 'include',
           });
           const data = res.ok ? await res.json() : null;
           if (!active) return;
-          setFirebaseUser({
-            uid: user.uid,
-            email: user.email || '',
-            displayName: user.displayName || user.email || 'Guest',
-            photoURL: user.photoURL || '',
-            idToken,
-            authProvider: 'google',
-            role: data?.authenticated && data?.user?.role ? data.user.role : isQrRoute ? 'customer' : 'owner',
-            tenantId: data?.authenticated && data?.user?.tenantId ? data.user.tenantId : 1,
-          });
+          if (data?.authenticated && data?.user) {
+            setFirebaseUser({
+              uid: user.uid,
+              email: data.user.email || user.email || '',
+              displayName: data.user.fullName || user.displayName || user.email || 'User',
+              photoURL: data.user.avatarUrl || user.photoURL || '',
+              idToken,
+              authProvider: 'google',
+              role: data.user.role,
+              tenantId: data.user.tenantId,
+            });
+          } else if (isQrRoute) {
+            setFirebaseUser({
+              uid: user.uid,
+              email: user.email || '',
+              displayName: user.displayName || user.email || 'Guest',
+              photoURL: user.photoURL || '',
+              idToken,
+              authProvider: 'google',
+              role: 'customer',
+              tenantId: 1,
+            });
+          } else {
+            await hydrateSessionCookie();
+          }
         } catch {
           if (active) setFirebaseUser(null);
         }
@@ -262,6 +708,22 @@ function WorkspaceRouter() {
 
   const isBusinessAuthenticated = Boolean(firebaseUser && firebaseUser.role !== 'customer');
   const isCustomerAuthenticated = Boolean(firebaseUser && firebaseUser.role === 'customer');
+  const isAdminPath =
+    location.pathname === '/admin' ||
+    location.pathname.startsWith('/admin/') ||
+    location.pathname === '/super-admin' ||
+    location.pathname.startsWith('/super-admin/');
+  const isPlatformAdminUser = firebaseUser?.role === 'super_admin';
+
+  // Maintenance Mode closes EVERY public page, shop website, QR menu & login page — Admin ALWAYS stays open
+  if (publicPlatform?.maintenanceMode && !isAdminPath && !isPlatformAdminUser) {
+    return (
+      <>
+        <MaintenanceNoticeScreen message={publicPlatform.maintenanceMessage} showAdminLink />
+        <ToastStack />
+      </>
+    );
+  }
 
   return (
     <>
@@ -269,10 +731,30 @@ function WorkspaceRouter() {
         {/* Dedicated Separate Dining Customer Portal, Table QR Ordering, 5-Page Public Restaurant Website, Subdomain Studio & Team Invite */}
         <Route path="/customer" element={<CustomerPortalView />} />
         <Route path="/qr/:token" element={<QrCustomerView />} />
+        <Route path="/shop/:slug" element={<RestaurantWebsiteView />} />
+        <Route path="/shop/:slug/:page" element={<RestaurantWebsiteView />} />
         <Route path="/site/:slug" element={<RestaurantWebsiteView />} />
         <Route path="/site/:slug/:page" element={<RestaurantWebsiteView />} />
         <Route path="/invite/:token" element={<InviteAcceptView />} />
         <Route path="/create-shop" element={<ShopSubdomainCreatorView />} />
+
+        {/* Public SEO Pages (accessible to all visitors & logged-in users) */}
+        <Route path="/features" element={<FeaturesPageView />} />
+        <Route path="/solutions" element={<SolutionsPageView />} />
+        <Route path="/integrations" element={<IntegrationsPageView />} />
+        <Route path="/security" element={<SecurityPageView />} />
+        <Route path="/customers" element={<CustomersPageView />} />
+        <Route path="/case-studies" element={<CustomersPageView />} />
+        <Route path="/pricing" element={<PricingPageView />} />
+        <Route path="/about" element={<AboutPageView />} />
+        <Route path="/contact" element={<ContactPageView />} />
+        <Route path="/privacy" element={<PrivacyPolicyView />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyView />} />
+        <Route path="/terms" element={<TermsPageView />} />
+        <Route path="/terms-of-service" element={<TermsPageView />} />
+        <Route path="/refund-policy" element={<RefundPolicyView />} />
+        <Route path="/cookie-policy" element={<CookiePolicyView />} />
+        <Route path="/faq" element={<FaqPageView />} />
 
         {/* Public Landing & Restaurant Owner/Staff Auth routes */}
         <Route path="/landing" element={<LandingPageView />} />
@@ -287,7 +769,17 @@ function WorkspaceRouter() {
           }
         />
         <Route
-          path="/register"
+          path="/forgot-password/*"
+          element={
+            isBusinessAuthenticated ? (
+              <Navigate to="/" replace />
+            ) : (
+              <AuthView initialMode="login" />
+            )
+          }
+        />
+        <Route
+          path="/register/*"
           element={
             isBusinessAuthenticated ? (
               <Navigate to="/" replace />
@@ -296,6 +788,12 @@ function WorkspaceRouter() {
             )
           }
         />
+
+        {/* Dedicated Isolated Platform Admin Console — completely separate from restaurant workspace */}
+        <Route path="/admin" element={<AdminRouteHost />} />
+        <Route path="/admin/:tab" element={<AdminRouteHost />} />
+        <Route path="/super-admin" element={<AdminRouteHost />} />
+        <Route path="/super-admin/:tab" element={<AdminRouteHost />} />
 
         {/* Root & Business Workspace: strictly logged-out Landing Page unless signed in as Owner/Staff */}
         {!isBusinessAuthenticated ? (
@@ -360,6 +858,22 @@ function SubdomainHostShell() {
     };
   }, [isSubdomainRequest, initialBootstrap, detectedHostSlug]);
 
+  const { data: subdomainPlatform } = useQuery<{
+    maintenanceMode?: boolean;
+    maintenanceMessage?: string;
+    featureFlags?: PlatformFeatureFlags;
+  }>({
+    queryKey: ['public-platform-config'],
+    queryFn: async () => {
+      const res = await fetch('/api/public/platform-config');
+      if (!res.ok) return {};
+      return res.json();
+    },
+    enabled: isSubdomainRequest,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+
   if (!isSubdomainRequest) {
     return (
       <BrowserRouter>
@@ -374,6 +888,31 @@ function SubdomainHostShell() {
         message="Loading shop storefront..."
         sublabel="Powered by RestoCraft"
       />
+    );
+  }
+
+  if (subdomainPlatform?.maintenanceMode) {
+    return (
+      <>
+        <MaintenanceNoticeScreen
+          message={subdomainPlatform.maintenanceMessage}
+          showAdminLink={false}
+        />
+        <ToastStack />
+      </>
+    );
+  }
+
+  if (subdomainPlatform?.featureFlags?.restaurantWebsite === false) {
+    return (
+      <>
+        <ModuleDisabledNoticeScreen
+          fullScreen
+          moduleName="Shop Websites"
+          description="Shop websites have been temporarily turned off by the administrator. Please check back shortly."
+        />
+        <ToastStack />
+      </>
     );
   }
 

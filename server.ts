@@ -16,7 +16,12 @@ import {
 import { publicWebsiteRouter } from './src/server/routes/publicWebsite.ts';
 import { operationsRouter } from './src/server/routes/operations.ts';
 import { managementRouter } from './src/server/routes/management.ts';
+import { superAdminRouter } from './src/server/routes/superAdmin.ts';
+import { getPlatformSettings } from './src/server/platformSettingsStore.ts';
 import { setSocketServer } from './src/server/realtime.ts';
+import { recordRequestMetricsMiddleware } from './src/server/systemMetrics.ts';
+import { startAutoBroadcastScheduler } from './src/server/autoBroadcastService.ts';
+import { bindAuditRequestContext, startAuditLogMaintenance } from './src/server/auditLog.ts';
 import { eq } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import { tenants } from './src/db/schema.ts';
@@ -33,6 +38,11 @@ import {
   injectRestaurantWebsiteSeoHtml,
   parsePublicSiteRoutePath,
 } from './src/server/websiteSeo.ts';
+import { resolvePlatformPageFromPath } from './src/lib/platform-seo.ts';
+import {
+  generateRootPlatformSitemapXml,
+  injectPlatformPageSeoHtml,
+} from './src/server/platformSeo.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,6 +77,14 @@ async function startServer() {
   });
 
   app.use(express.json({ limit: '12mb' }));
+  app.use((_req, res, next) => {
+    res.setHeader(
+      'Accept-CH',
+      'Sec-CH-UA-Model, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Mobile, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch'
+    );
+    next();
+  });
+  app.use(recordRequestMetricsMiddleware);
 
   // Health probe
   app.get('/api/health', (_req, res) => {
@@ -81,15 +99,44 @@ async function startServer() {
       [
         'User-agent: *',
         'Allow: /',
+        'Allow: /features',
+        'Allow: /solutions',
+        'Allow: /integrations',
+        'Allow: /security',
+        'Allow: /customers',
+        'Allow: /pricing',
+        'Allow: /about',
+        'Allow: /contact',
+        'Allow: /faq',
+        'Allow: /privacy',
+        'Allow: /terms',
+        'Allow: /refund-policy',
+        'Allow: /cookie-policy',
+        'Allow: /shop/',
         'Allow: /site/',
         'Disallow: /api/',
-        `# Restaurant sitemaps are automatically generated at ${origin}/site/<restaurant-slug>/sitemap.xml`,
+        `Sitemap: ${origin}/sitemap.xml`,
       ].join('\n')
     );
   });
 
-  // Canonical per-restaurant XML Sitemap (/site/:slug/sitemap.xml)
-  app.get('/site/:slug/sitemap.xml', async (req, res) => {
+  // Canonical Root XML Sitemap (/sitemap.xml) for all platform public pages & restaurant sites
+  app.get('/sitemap.xml', async (req, res) => {
+    try {
+      await ensureDatabaseSeeded();
+      const origin = getPublicRequestOrigin(req);
+      const xml = await generateRootPlatformSitemapXml(origin);
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.send(xml);
+    } catch (error) {
+      console.error('Root platform sitemap route failed:', error);
+      return res.status(500).type('text/plain').send('Failed to generate sitemap');
+    }
+  });
+
+  // Canonical per-restaurant XML Sitemap (/shop/:slug/sitemap.xml & legacy /site/:slug/sitemap.xml)
+  const serveRestaurantSitemap = async (req: express.Request, res: express.Response) => {
     try {
       await ensureDatabaseSeeded();
       const rawSlug = (req.params.slug || '').trim().toLowerCase();
@@ -113,10 +160,12 @@ async function startServer() {
       console.error('Root sitemap route failed:', error);
       return res.status(500).type('text/plain').send('Failed to generate sitemap');
     }
-  });
+  };
+  app.get('/shop/:slug/sitemap.xml', serveRestaurantSitemap);
+  app.get('/site/:slug/sitemap.xml', serveRestaurantSitemap);
 
   // Lazily ensure PostgreSQL seed data exists on first API call (no eager startup DB probes!)
-  app.use('/api', async (_req, res, next) => {
+  app.use('/api', bindAuditRequestContext, async (_req, res, next) => {
     try {
       await ensureDatabaseSeeded();
       next();
@@ -134,6 +183,7 @@ async function startServer() {
   // Guest QR routes allow public diners; all restaurant workspace routes strictly require verified auth
   app.use('/api', resolveAuthContext, operationsRouter);
   app.use('/api', resolveAuthContext, managementRouter);
+  app.use('/api', resolveAuthContext, superAdminRouter);
   app.use('/api', resolveAuthContext, workspaceShopSubdomainsRouter);
 
   const isProd = process.env.NODE_ENV === 'production';
@@ -182,6 +232,23 @@ async function startServer() {
               .end(seoHtml);
           }
         }
+
+        const platformPage = resolvePlatformPageFromPath(req.path);
+        if (platformPage) {
+          const rawHtml = await fs.readFile(path.resolve(__dirname, 'index.html'), 'utf-8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+          const liveSettings = await getPlatformSettings().catch(() => undefined);
+          const seoHtml = injectPlatformPageSeoHtml(
+            transformed,
+            platformPage,
+            getPublicRequestOrigin(req),
+            liveSettings
+          );
+          return res
+            .status(200)
+            .setHeader('Content-Type', 'text/html; charset=utf-8')
+            .end(seoHtml);
+        }
         return next();
       } catch (error) {
         return next(error);
@@ -229,6 +296,24 @@ async function startServer() {
               .end(seoHtml);
           }
         }
+
+        const platformPage = isSubdomainHtmlPageRequest(req)
+          ? resolvePlatformPageFromPath(req.path)
+          : null;
+        if (platformPage) {
+          const rawHtml = await fs.readFile(distIndexPath, 'utf-8');
+          const liveSettings = await getPlatformSettings().catch(() => undefined);
+          const seoHtml = injectPlatformPageSeoHtml(
+            rawHtml,
+            platformPage,
+            getPublicRequestOrigin(req),
+            liveSettings
+          );
+          return res
+            .status(200)
+            .setHeader('Content-Type', 'text/html; charset=utf-8')
+            .end(seoHtml);
+        }
         return res.sendFile(distIndexPath);
       } catch (error) {
         return next(error);
@@ -239,6 +324,8 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`RestoCraft server running on http://0.0.0.0:${PORT}`);
+    startAutoBroadcastScheduler();
+    startAuditLogMaintenance();
   });
 }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -51,7 +51,6 @@ import {
   SiteStaggerItem,
 } from './WebsiteMotion';
 
-const DEFAULT_HERO_IMAGE = '/src/assets/images/site_luxury_hero_dining_1797009772729.jpg';
 const TASTING_SPREAD_IMAGE = '/src/assets/images/site_tasting_spread_1797009773486.jpg';
 const EDITORIAL_CHEF_IMAGE = '/src/assets/images/site_chef_kitchen_1797008831508.jpg';
 const CRAFT_LOUNGE_IMAGE = '/src/assets/images/site_craft_lounge_1797009773505.jpg';
@@ -158,7 +157,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                   {restaurant.primaryQrToken ? (
                     <>
                       <Link
-                        to={`/qr/${encodeURIComponent(restaurant.primaryQrToken)}`}
+                        to={buildRestaurantWebsitePath(restaurant.slug, 'menu')}
                         data-testid="website-hero-qr-btn"
                         className="site-cta-shimmer group relative overflow-hidden w-full sm:min-w-[290px] min-h-[56px] px-7 sm:px-8 py-3.5 rounded-2xl text-[15px] sm:text-base font-bold tracking-tight inline-flex items-center justify-center gap-3 ring-1 ring-inset ring-white/25 transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-stone-900"
                         style={{
@@ -168,7 +167,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                         }}
                       >
                         <QrCode className="w-5 h-5 shrink-0" />
-                        <span>Digital QR Menu</span>
+                        <span>Order Online · Menu</span>
                         <ArrowRight className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
                       </Link>
 
@@ -667,7 +666,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                 {restaurant.primaryQrToken ? (
                   <>
                     <Link
-                      to={`/qr/${encodeURIComponent(restaurant.primaryQrToken)}`}
+                      to={buildRestaurantWebsitePath(restaurant.slug, 'menu')}
                       className="site-cta-shimmer group relative overflow-hidden w-full sm:min-w-[260px] min-h-[54px] px-7 py-3 rounded-xl text-[15px] font-bold tracking-tight inline-flex items-center justify-center gap-2.5 ring-1 ring-inset ring-white/25 transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 whitespace-nowrap"
                       style={{
                         backgroundColor: accent,
@@ -676,7 +675,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                       }}
                     >
                       <QrCode className="w-5 h-5 shrink-0" />
-                      <span>Digital QR Menu</span>
+                      <span>Order Online · Menu</span>
                       <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                     </Link>
                     <Link

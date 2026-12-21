@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Store } from 'lucide-react';
@@ -16,6 +16,11 @@ import {
   WebsiteContactPage,
   WebsitePrivacyPage,
 } from '../components/website/WebsiteContactAndPrivacy';
+import { QrCustomerView } from './QrCustomerView';
+import {
+  MaintenanceNoticeScreen,
+  ModuleDisabledNoticeScreen,
+} from '../components/ui/PlatformNotices';
 
 function upsertMetaTag(attrName: 'name' | 'property', attrValue: string, content: string) {
   let tag = document.head.querySelector(`meta[${attrName}="${attrValue}"]`) as HTMLMetaElement | null;
@@ -58,13 +63,18 @@ export function RestaurantWebsiteView() {
     data: site,
     isLoading,
     isError,
+    error,
   } = useQuery<PublicRestaurantSitePayload>({
     queryKey: ['public-restaurant-site', slug],
     queryFn: async () => {
       const res = await fetch(`/api/public/site/${encodeURIComponent(slug)}`);
       const body = await res.json();
       if (!res.ok || !body?.found) {
-        throw new Error(body?.error || 'Restaurant website not found');
+        const err = new Error(body?.error || 'Restaurant website not found') as Error & {
+          code?: string;
+        };
+        err.code = body?.code;
+        throw err;
       }
       return body as PublicRestaurantSitePayload;
     },
@@ -163,6 +173,25 @@ export function RestaurantWebsiteView() {
   }
 
   if (isError || !site || !site.found) {
+    const errCode = (error as (Error & { code?: string }) | null)?.code;
+    if (errCode === 'MAINTENANCE') {
+      return (
+        <MaintenanceNoticeScreen
+          message={error instanceof Error ? error.message : undefined}
+        />
+      );
+    }
+    if (errCode === 'MODULE_DISABLED') {
+      return (
+        <ModuleDisabledNoticeScreen
+          fullScreen
+          moduleName="Shop Websites"
+          description={error instanceof Error ? error.message : undefined}
+          backTo="/"
+          backLabel="Return Home"
+        />
+      );
+    }
     return (
       <div
         data-testid="restaurant-website-404"
@@ -191,6 +220,11 @@ export function RestaurantWebsiteView() {
         </div>
       </div>
     );
+  }
+
+  // Dedicated /shop/:slug/menu ordering route: render the complete live ordering menu right on /shop/:slug/menu
+  if (activePage === 'menu' && site.restaurant.primaryQrToken) {
+    return <QrCustomerView tokenOverride={site.restaurant.primaryQrToken} />;
   }
 
   return (

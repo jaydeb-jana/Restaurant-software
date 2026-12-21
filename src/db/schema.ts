@@ -7,6 +7,7 @@ import {
   boolean,
   timestamp,
   jsonb,
+  index,
 } from 'drizzle-orm/pg-core';
 
 // 1. SaaS Subscription Plans
@@ -57,6 +58,8 @@ export const tenants = pgTable('tenants', {
       instagram?: string;
       website?: string;
       whatsapp?: string;
+      upiId?: string;
+      taxInclusive?: boolean;
       whatsappAccount?: {
         connected: boolean;
         countryCode: string;
@@ -71,6 +74,41 @@ export const tenants = pgTable('tenants', {
         enableMenuSharing: boolean;
         linkedAt: string | null;
         updatedAt: string | null;
+        connectionMode?: 'official_api' | 'qr_gateway';
+        officialApi?: {
+          enabled: boolean;
+          phoneNumberId: string;
+          wabaId: string;
+          displayNumber: string;
+          hasAccessToken: boolean;
+          accessTokenMasked: string;
+          hasWebhookVerifyToken: boolean;
+          webhookVerifyTokenMasked: string;
+          updatedAt: string | null;
+        };
+        qrGateway?: {
+          configured: boolean;
+          gatewayUrl: string;
+          hasPin: boolean;
+          pinMasked: string;
+          updatedAt: string | null;
+        };
+        qrAccounts?: Array<{
+          slot: 1 | 2;
+          label: string;
+          status: 'disconnected' | 'qr_pending' | 'connected' | 'error';
+          phoneNumber: string;
+          displayName: string;
+          connectedAt: string | null;
+          lastCheckedAt: string | null;
+          lastError: string;
+        }>;
+        automations?: Record<string, boolean>;
+      };
+      whatsappSecrets?: {
+        officialAccessToken?: string;
+        officialWebhookVerifyToken?: string;
+        qrGatewayPin?: string;
       };
       websiteGallery?: Array<{
         id: string;
@@ -84,6 +122,14 @@ export const tenants = pgTable('tenants', {
         keywords?: string;
         googleTagId?: string;
         googleSiteVerification?: string;
+      };
+      featureOverrides?: {
+        onlineOrdering?: boolean;
+        qrOrdering?: boolean;
+        whatsappIntegration?: boolean;
+        customSubdomains?: boolean;
+        aiAdvisor?: boolean;
+        loyaltyWallets?: boolean;
       };
     }>()
     .notNull()
@@ -211,6 +257,7 @@ export const menuItems = pgTable('menu_items', {
   isFeatured: boolean('is_featured').notNull().default(false),
   isBestseller: boolean('is_bestseller').notNull().default(false),
   prepTimeMins: integer('prep_time_mins').notNull().default(15),
+  requiresCooking: boolean('requires_cooking').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -347,9 +394,12 @@ export const coupons = pgTable('coupons', {
   discountType: text('discount_type').notNull().default('percentage'), // percentage | fixed
   discountValue: doublePrecision('discount_value').notNull(),
   minOrderInr: doublePrecision('min_order_inr').notNull().default(0),
+  maxOrderInr: doublePrecision('max_order_inr'),
   maxDiscountInr: doublePrecision('max_discount_inr').notNull().default(500),
   usageLimit: integer('usage_limit').notNull().default(500),
   usageCount: integer('usage_count').notNull().default(0),
+  perUserLimit: integer('per_user_limit').notNull().default(0), // 0 = multiple/unlimited, 1 = once per user, >1 = max N per user
+  rewardMode: text('reward_mode').notNull().default('direct_discount'), // direct_discount | wallet_cashback
   isFirstOrderOnly: boolean('is_first_order_only').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   expiresAt: text('expires_at').notNull().default('2027-12-31'),
@@ -645,18 +695,36 @@ export const platformAnnouncements = pgTable('platform_announcements', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// 29. Audit Logs
-export const auditLogs = pgTable('audit_logs', {
-  id: serial('id').primaryKey(),
-  tenantId: integer('tenant_id').references(() => tenants.id, { onDelete: 'set null' }),
-  actorEmail: text('actor_email').notNull(),
-  actorRole: text('actor_role').notNull(),
-  action: text('action').notNull(),
-  entityType: text('entity_type').notNull(),
-  entityId: text('entity_id').notNull().default(''),
-  details: text('details').notNull().default(''),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+// 29. Audit Logs (append-only, indexed for day/hour anti-theft forensics)
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id').references(() => tenants.id, { onDelete: 'set null' }),
+    actorUserId: integer('actor_user_id'),
+    actorName: text('actor_name').notNull().default(''),
+    actorEmail: text('actor_email').notNull(),
+    actorRole: text('actor_role').notNull(),
+    category: text('category').notNull().default('platform'), // billing | orders | inventory | menu | staff | wallet | auth | settings | platform | support
+    severity: text('severity').notNull().default('info'), // info | medium | high | critical
+    action: text('action').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull().default(''),
+    amountInr: doublePrecision('amount_inr'),
+    ipAddress: text('ip_address').notNull().default(''),
+    deviceLabel: text('device_label').notNull().default(''),
+    metaJson: jsonb('meta_json').$type<Record<string, unknown>>().notNull().default({}),
+    details: text('details').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('audit_logs_created_at_idx').on(table.createdAt),
+    index('audit_logs_tenant_created_idx').on(table.tenantId, table.createdAt),
+    index('audit_logs_severity_created_idx').on(table.severity, table.createdAt),
+    index('audit_logs_category_created_idx').on(table.category, table.createdAt),
+    index('audit_logs_action_created_idx').on(table.action, table.createdAt),
+  ]
+);
 
 // 30. Team Member Invitations (single-use invite links with locked email, phone & role)
 export const teamInvitations = pgTable('team_invitations', {
@@ -669,6 +737,7 @@ export const teamInvitations = pgTable('team_invitations', {
   email: text('email').notNull(),
   phone: text('phone').notNull(),
   role: text('role').notNull(), // manager | cashier | chef | waiter | staff
+  permissionsJson: jsonb('permissions_json').$type<string[]>().notNull().default([]),
   status: text('status').notNull().default('pending'), // pending | accepted | revoked
   invitedByUserId: integer('invited_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   acceptedUserId: integer('accepted_user_id').references(() => users.id, { onDelete: 'set null' }),
@@ -739,4 +808,191 @@ export const customerWalletTransactions = pgTable('customer_wallet_transactions'
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// 34. Public Website Contact & Demo Requests
+export const contactInquiries = pgTable('contact_inquiries', {
+  id: serial('id').primaryKey(),
+  referenceId: text('reference_id').notNull().unique(),
+  fullName: text('full_name').notNull(),
+  email: text('email').notNull(),
+  phone: text('phone').notNull().default(''),
+  restaurantName: text('restaurant_name').notNull().default(''),
+  outletsCount: text('outlets_count').notNull().default('1'),
+  topic: text('topic').notNull().default('Sales & Demo'),
+  message: text('message').notNull(),
+  status: text('status').notNull().default('new'), // new | contacted | resolved
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 35. Global Platform Settings & Website Controls (Single-row id=1)
+export const platformSettings = pgTable('platform_settings', {
+  id: integer('id').primaryKey().default(1),
+  brandName: text('brand_name').notNull().default('RestoCraft'),
+  tagline: text('tagline').notNull().default('Restaurant Management & Automation'),
+  supportEmail: text('support_email').notNull().default('help.ecomart01@gmail.com'),
+  supportPhone: text('support_phone').notNull().default(''),
+  defaultCurrency: text('default_currency').notNull().default('INR'),
+  defaultTrialDays: integer('default_trial_days').notNull().default(14),
+  registrationsEnabled: boolean('registrations_enabled').notNull().default(true),
+  maintenanceMode: boolean('maintenance_mode').notNull().default(false),
+  maintenanceMessage: text('maintenance_message')
+    .notNull()
+    .default('Scheduled maintenance in progress. Please check back shortly.'),
+  publicBannerEnabled: boolean('public_banner_enabled').notNull().default(false),
+  publicBannerText: text('public_banner_text').notNull().default(''),
+  publicBannerTone: text('public_banner_tone').notNull().default('info'), // info | warning | feature
+  featureFlagsJson: jsonb('feature_flags_json')
+    .$type<Record<string, boolean>>()
+    .notNull()
+    .default({
+      onlineOrdering: true,
+      qrOrdering: true,
+      kitchenDisplay: true,
+      waiterService: true,
+      menuCatalog: true,
+      restaurantWebsite: true,
+      whatsappIntegration: true,
+      aiAdvisor: true,
+    }),
+  seoMetaTitle: text('seo_meta_title').notNull().default(''),
+  seoMetaDescription: text('seo_meta_description').notNull().default(''),
+  seoKeywords: text('seo_keywords').notNull().default(''),
+  googleAnalyticsId: text('google_analytics_id').notNull().default(''),
+  googleSiteVerification: text('google_site_verification').notNull().default(''),
+  updatedByEmail: text('updated_by_email').notNull().default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 34. Broadcast Message Templates (Super Admin reusable templates with dynamic variables)
+export const broadcastTemplates = pgTable('broadcast_templates', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type').notNull().default('info'), // info | feature | maintenance | offer | payment | alert | update | welcome
+  titleTemplate: text('title_template').notNull(),
+  bodyTemplate: text('body_template').notNull(),
+  defaultChannelsJson: jsonb('default_channels_json')
+    .$type<Array<'in_app' | 'whatsapp' | 'email'>>()
+    .notNull()
+    .default(['in_app']),
+  createdByEmail: text('created_by_email').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 35. Broadcast Campaigns (Super Admin multi-channel broadcasts)
+export const broadcastCampaigns = pgTable('broadcast_campaigns', {
+  id: serial('id').primaryKey(),
+  announcementId: integer('announcement_id').references(() => platformAnnouncements.id, {
+    onDelete: 'set null',
+  }),
+  templateId: integer('template_id').references(() => broadcastTemplates.id, {
+    onDelete: 'set null',
+  }),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  type: text('type').notNull().default('info'), // info | feature | maintenance | offer | payment | alert | update | welcome
+  channelsJson: jsonb('channels_json')
+    .$type<Array<'in_app' | 'whatsapp' | 'email'>>()
+    .notNull()
+    .default(['in_app']),
+  audienceType: text('audience_type').notNull().default('all'), // all | active | with_plan | no_plan | suspended | selected
+  targetTenantIdsJson: jsonb('target_tenant_ids_json').$type<number[]>().notNull().default([]),
+  totalRecipients: integer('total_recipients').notNull().default(0),
+  status: text('status').notNull().default('published'), // scheduled | draft | published
+  scheduledAt: timestamp('scheduled_at'),
+  createdByEmail: text('created_by_email').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 36. Broadcast Deliveries (Step-by-step per-shop, per-channel tracking)
+export const broadcastDeliveries = pgTable('broadcast_deliveries', {
+  id: serial('id').primaryKey(),
+  campaignId: integer('campaign_id')
+    .references(() => broadcastCampaigns.id, { onDelete: 'cascade' })
+    .notNull(),
+  tenantId: integer('tenant_id').references(() => tenants.id, { onDelete: 'set null' }),
+  tenantName: text('tenant_name').notNull(),
+  ownerName: text('owner_name').notNull().default(''),
+  recipientEmail: text('recipient_email').notNull().default(''),
+  recipientPhone: text('recipient_phone').notNull().default(''),
+  channel: text('channel').notNull(), // in_app | whatsapp | email
+  renderedTitle: text('rendered_title').notNull(),
+  renderedBody: text('rendered_body').notNull(),
+  notificationId: integer('notification_id').references(() => notifications.id, {
+    onDelete: 'set null',
+  }),
+  status: text('status').notNull().default('queued'), // queued | sent | read | skipped | failed
+  statusNote: text('status_note').notNull().default(''),
+  sentAt: timestamp('sent_at'),
+  readAt: timestamp('read_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 37. Auto Broadcast Rules (Event & plan-lifecycle automatic broadcast templates)
+export const autoBroadcastRules = pgTable('auto_broadcast_rules', {
+  id: serial('id').primaryKey(),
+  triggerKey: text('trigger_key').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  isEnabled: boolean('is_enabled').notNull().default(false),
+  type: text('type').notNull().default('info'), // info | feature | maintenance | offer | payment | alert | update | welcome
+  titleTemplate: text('title_template').notNull(),
+  bodyTemplate: text('body_template').notNull(),
+  channelsJson: jsonb('channels_json')
+    .$type<Array<'in_app' | 'whatsapp' | 'email'>>()
+    .notNull()
+    .default(['in_app']),
+  totalSentCount: integer('total_sent_count').notNull().default(0),
+  lastTriggeredAt: timestamp('last_triggered_at'),
+  updatedByEmail: text('updated_by_email').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 38. Auto Broadcast Deduplication Logs (Prevents duplicate sends per shop & cycle)
+export const autoBroadcastLogs = pgTable('auto_broadcast_logs', {
+  id: serial('id').primaryKey(),
+  ruleId: integer('rule_id')
+    .references(() => autoBroadcastRules.id, { onDelete: 'cascade' })
+    .notNull(),
+  tenantId: integer('tenant_id')
+    .references(() => tenants.id, { onDelete: 'cascade' })
+    .notNull(),
+  triggerKey: text('trigger_key').notNull(),
+  dedupeKey: text('dedupe_key').notNull().unique(),
+  campaignId: integer('campaign_id').references(() => broadcastCampaigns.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 39. Platform Messaging Settings & External Connections (Singleton id = 1)
+export const platformMessagingSettings = pgTable('platform_messaging_settings', {
+  id: integer('id').primaryKey(),
+  // Broadcast delivery pacing & anti-ban typing simulation
+  inAppDelaySeconds: integer('in_app_delay_seconds').notNull().default(1),
+  emailDelaySeconds: integer('email_delay_seconds').notNull().default(3),
+  whatsappIntervalMinutes: integer('whatsapp_interval_minutes').notNull().default(10),
+  whatsappTypingMode: text('whatsapp_typing_mode').notNull().default('auto'), // auto | manual
+  whatsappTypingSeconds: integer('whatsapp_typing_seconds').notNull().default(4),
+  // Resend Email API credentials (secrets never sent back raw to browser)
+  resendEnabled: boolean('resend_enabled').notNull().default(false),
+  resendApiKey: text('resend_api_key').notNull().default(''),
+  resendFromEmail: text('resend_from_email').notNull().default(''),
+  resendFromName: text('resend_from_name').notNull().default('RestoCraft'),
+  resendReplyTo: text('resend_reply_to').notNull().default(''),
+  resendLastTestAt: timestamp('resend_last_test_at'),
+  resendLastStatus: text('resend_last_status').notNull().default(''),
+  // Third-Party WhatsApp QR Code API Gateway (Evolution API / custom HTTP QR API)
+  waEnabled: boolean('wa_enabled').notNull().default(false),
+  waProviderType: text('wa_provider_type').notNull().default('evolution'), // evolution | custom_qr
+  waGatewayUrl: text('wa_gateway_url').notNull().default(''),
+  waGatewayApiKey: text('wa_gateway_api_key').notNull().default(''),
+  waInstanceName: text('wa_instance_name').notNull().default('default'),
+  waConnectionState: text('wa_connection_state').notNull().default('disconnected'), // disconnected | connecting | open
+  waConnectedPhone: text('wa_connected_phone').notNull().default(''),
+  waLastCheckedAt: timestamp('wa_last_checked_at'),
+  updatedByEmail: text('updated_by_email').notNull().default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
 

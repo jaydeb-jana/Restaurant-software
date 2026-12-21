@@ -131,12 +131,86 @@ export async function compressShopLogoFile(file: File): Promise<string> {
   }
 }
 
-const MAX_COVER_LONG_EDGE_PX = 1440;
+let _supportsWebpCache: boolean | null = null;
+function supportsWebpEncode(): boolean {
+  if (_supportsWebpCache !== null) return _supportsWebpCache;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 2;
+    c.height = 2;
+    _supportsWebpCache = c.toDataURL('image/webp', 0.8).startsWith('data:image/webp');
+  } catch {
+    _supportsWebpCache = false;
+  }
+  return _supportsWebpCache;
+}
+
+async function decodeImageDimensions(file: File): Promise<{
+  width: number;
+  height: number;
+  drawToCanvas: (ctx: CanvasRenderingContext2D, targetW: number, targetH: number) => void;
+  cleanup: () => void;
+}> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        drawToCanvas: (ctx, targetW, targetH) => ctx.drawImage(bitmap, 0, 0, targetW, targetH),
+        cleanup: () => bitmap.close(),
+      };
+    } catch {
+      // Fall back to HTMLImageElement if createImageBitmap rejects a particular file variant
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not read the selected image file.'));
+    };
+    image.src = objectUrl;
+  });
+
+  return {
+    width: img.naturalWidth || img.width,
+    height: img.naturalHeight || img.height,
+    drawToCanvas: (ctx, targetW, targetH) => ctx.drawImage(img, 0, 0, targetW, targetH),
+    cleanup: () => URL.revokeObjectURL(objectUrl),
+  };
+}
+
+function encodeCompactRaster(
+  canvas: HTMLCanvasElement,
+  targetLength: number,
+  maxAllowedLength: number,
+  initialQuality: number,
+  fallbackQuality: number
+): string {
+  const mime = supportsWebpEncode() ? 'image/webp' : 'image/jpeg';
+  let dataUrl = canvas.toDataURL(mime, initialQuality);
+  if (dataUrl.length > targetLength) {
+    dataUrl = canvas.toDataURL(mime, fallbackQuality);
+  }
+  if (dataUrl.length > maxAllowedLength && mime === 'image/webp') {
+    dataUrl = canvas.toDataURL('image/webp', 0.45);
+  } else if (dataUrl.length > maxAllowedLength) {
+    dataUrl = canvas.toDataURL('image/jpeg', 0.45);
+  }
+  return dataUrl;
+}
+
+const MAX_COVER_LONG_EDGE_PX = 1280;
+const TARGET_COVER_DATA_URL_LENGTH = 210_000;
 
 /**
  * Validates and compresses a restaurant cover / front photo (JPG, PNG, or WEBP)
  * preserving its exact original aspect ratio (portrait, square, or landscape)
- * into a crisp JPEG data URI sized safely under MAX_DISH_IMAGE_DATA_URL_LENGTH.
+ * into a compact WebP/JPEG data URI sized for fast upload & saving.
  */
 export async function compressCoverImageFile(file: File): Promise<string> {
   const mime = file.type.toLowerCase();
@@ -147,17 +221,10 @@ export async function compressCoverImageFile(file: File): Promise<string> {
     throw new Error('Cover photo is too large (max 15 MB). Please choose a smaller image.');
   }
 
-  const objectUrl = URL.createObjectURL(file);
+  const decoded = await decodeImageDimensions(file);
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('Could not read the selected cover photo.'));
-      image.src = objectUrl;
-    });
-
-    const sourceW = img.naturalWidth || img.width;
-    const sourceH = img.naturalHeight || img.height;
+    const sourceW = decoded.width;
+    const sourceH = decoded.height;
     if (!sourceW || !sourceH) {
       throw new Error('Invalid cover image dimensions.');
     }
@@ -176,22 +243,22 @@ export async function compressCoverImageFile(file: File): Promise<string> {
 
     ctx.fillStyle = '#1C1917';
     ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, 0, 0, targetW, targetH);
+    decoded.drawToCanvas(ctx, targetW, targetH);
 
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-    if (dataUrl.length > MAX_DISH_IMAGE_DATA_URL_LENGTH - 50_000) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.68);
-    }
-    if (dataUrl.length > MAX_DISH_IMAGE_DATA_URL_LENGTH - 50_000) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.54);
-    }
+    const dataUrl = encodeCompactRaster(
+      canvas,
+      TARGET_COVER_DATA_URL_LENGTH,
+      MAX_DISH_IMAGE_DATA_URL_LENGTH,
+      0.78,
+      0.6
+    );
     if (dataUrl.length > MAX_DISH_IMAGE_DATA_URL_LENGTH) {
       throw new Error('Compressed cover photo is still too large. Please try a simpler image.');
     }
 
     return dataUrl;
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    decoded.cleanup();
   }
 }
 
@@ -257,12 +324,13 @@ export async function compressProfileAvatarFile(file: File): Promise<string> {
   }
 }
 
-const MAX_GALLERY_DIMENSION_PX = 1280;
-const MAX_GALLERY_DATA_URL_LENGTH = 340_000;
+const MAX_GALLERY_DIMENSION_PX = 1024;
+const TARGET_GALLERY_DATA_URL_LENGTH = 140_000;
+const MAX_GALLERY_DATA_URL_LENGTH = 260_000;
 
 /**
  * Validates and compresses a restaurant website gallery photo (JPG, PNG, or WEBP)
- * into a crisp, compact JPEG data URI suitable for multi-image JSONB persistence.
+ * into a lightweight, crisp WebP/JPEG data URI for near-instant multi-photo saving.
  */
 export async function compressGalleryImageFile(file: File): Promise<string> {
   const mime = file.type.toLowerCase();
@@ -273,17 +341,10 @@ export async function compressGalleryImageFile(file: File): Promise<string> {
     throw new Error('Photo file is too large (max 15 MB). Please choose a smaller image.');
   }
 
-  const objectUrl = URL.createObjectURL(file);
+  const decoded = await decodeImageDimensions(file);
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('Could not read one of the selected gallery photos.'));
-      image.src = objectUrl;
-    });
-
-    const sourceW = img.naturalWidth || img.width;
-    const sourceH = img.naturalHeight || img.height;
+    const sourceW = decoded.width;
+    const sourceH = decoded.height;
     if (!sourceW || !sourceH) {
       throw new Error('Invalid image dimensions.');
     }
@@ -302,22 +363,22 @@ export async function compressGalleryImageFile(file: File): Promise<string> {
 
     ctx.fillStyle = '#141210';
     ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, 0, 0, targetW, targetH);
+    decoded.drawToCanvas(ctx, targetW, targetH);
 
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-    if (dataUrl.length > MAX_GALLERY_DATA_URL_LENGTH) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.66);
-    }
-    if (dataUrl.length > MAX_GALLERY_DATA_URL_LENGTH) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.52);
-    }
-    if (dataUrl.length > MAX_GALLERY_DATA_URL_LENGTH + 80_000) {
+    const dataUrl = encodeCompactRaster(
+      canvas,
+      TARGET_GALLERY_DATA_URL_LENGTH,
+      MAX_GALLERY_DATA_URL_LENGTH,
+      0.74,
+      0.56
+    );
+    if (dataUrl.length > MAX_DISH_IMAGE_DATA_URL_LENGTH) {
       throw new Error('Compressed gallery photo is still too large. Please try a simpler image.');
     }
 
     return dataUrl;
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    decoded.cleanup();
   }
 }
 

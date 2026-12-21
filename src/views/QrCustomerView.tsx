@@ -17,6 +17,8 @@ import {
   ChevronRight,
   User,
   IndianRupee,
+  RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
@@ -56,6 +58,10 @@ import {
   type QrCartLineView,
   type QrCustomerHistoryResponse,
 } from '../components/qr/QrCustomerModals';
+import {
+  MaintenanceNoticeScreen,
+  ModuleDisabledNoticeScreen,
+} from '../components/ui/PlatformNotices';
 import type {
   Branch,
   CouponRecord,
@@ -79,6 +85,7 @@ interface QrContextResponse {
     address: string;
     businessHours: string;
     taxRatePercent: number;
+    taxInclusive?: boolean;
     serviceChargePercent: number;
     deliveryChargeInr: number;
     loyaltyPointsPer100Inr: number;
@@ -100,6 +107,7 @@ interface QrContextResponse {
   categories: MenuCategory[];
   menuItems: MenuItem[];
   coupons: CouponRecord[];
+  onlineOrderingEnabled?: boolean;
 }
 
 const ORDER_STEPS = [
@@ -110,8 +118,9 @@ const ORDER_STEPS = [
   { key: 'completed', label: 'Done' },
 ];
 
-export function QrCustomerView() {
-  const { token = 'SE-BLR-T1-A9X2' } = useParams();
+export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {}) {
+  const { token: paramToken = 'SE-BLR-T1-A9X2' } = useParams();
+  const token = tokenOverride || paramToken;
   const queryClient = useQueryClient();
   const { firebaseUser, setFirebaseUser, addToast } = useAppStore();
 
@@ -153,21 +162,28 @@ export function QrCustomerView() {
   const [rating, setRating] = useState(5);
   const [feedbackComment, setFeedbackComment] = useState('');
   const [feedbackSent, setFeedbackSent] = useState(false);
+  const [cleaningSubmitting, setCleaningSubmitting] = useState(false);
+  const [cleanedTableKey, setCleanedTableKey] = useState<string | null>(null);
+  const [areaCleanPromptOpen, setAreaCleanPromptOpen] = useState(false);
+  const [areaCleanTableDraft, setAreaCleanTableDraft] = useState('');
   const previousCartCountRef = useRef(0);
   const menuSectionRef = useRef<HTMLElement | null>(null);
 
   const isGoogleSignedIn = isGoogleSignedInCustomer(firebaseUser);
 
-  const { data, isLoading, error } = useQuery<QrContextResponse>({
+  const { data, isLoading, isFetching: qrFetching, error, refetch: refetchQrMenu } = useQuery<QrContextResponse>({
     queryKey: ['qr-menu', token],
     queryFn: async () => {
       const res = await fetch(`/api/qr/${encodeURIComponent(token)}`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || 'Invalid QR Code');
+        const err = new Error(body.error || 'Invalid QR Code') as Error & { code?: string };
+        err.code = body.code;
+        throw err;
       }
       return res.json();
     },
+    retry: false,
   });
 
   // Helper to get a fresh verified Firebase Google ID token
@@ -263,11 +279,21 @@ export function QrCustomerView() {
   // Live Socket.IO subscription for live menu availability + order status tracking
   useEffect(() => {
     if (!data?.tenant?.id) return;
-    const sock = io({ path: '/socket.io' });
-    sock.emit('join:tenant', data.tenant.id);
-    if (activeOrder?.orderNumber) {
-      sock.emit('join:order', activeOrder.orderNumber);
-    }
+    const sock = io({
+      path: '/socket.io',
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+    });
+
+    const joinRooms = () => {
+      sock.emit('join:tenant', data.tenant.id);
+      if (activeOrder?.orderNumber) {
+        sock.emit('join:order', activeOrder.orderNumber);
+      }
+    };
+
+    sock.on('connect', joinRooms);
+    joinRooms();
 
     sock.on('menu:availability_updated', () => {
       queryClient.invalidateQueries({ queryKey: ['qr-menu', token] });
@@ -284,7 +310,27 @@ export function QrCustomerView() {
       queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
     });
 
+    const handleVisibilitySync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!sock.connected) {
+        sock.connect();
+      } else {
+        joinRooms();
+      }
+      queryClient.invalidateQueries({ queryKey: ['qr-menu', token] });
+      queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilitySync);
+    }
+    window.addEventListener('focus', handleVisibilitySync);
+
     return () => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilitySync);
+      }
+      window.removeEventListener('focus', handleVisibilitySync);
       sock.disconnect();
     };
   }, [data?.tenant?.id, activeOrder?.orderNumber, token, queryClient]);
@@ -339,6 +385,7 @@ export function QrCustomerView() {
       }),
       orderType: 'qr_table',
       taxRatePercent: data?.tenant.taxRatePercent ?? 5,
+      taxInclusive: Boolean(data?.tenant.taxInclusive),
       serviceChargePercent: data?.tenant.serviceChargePercent ?? 5,
       deliveryChargeInr: 0,
       coupon: matchedCoupon
@@ -346,10 +393,13 @@ export function QrCustomerView() {
             discountType: matchedCoupon.discountType,
             discountValue: matchedCoupon.discountValue,
             minOrderInr: matchedCoupon.minOrderInr,
+            maxOrderInr: matchedCoupon.maxOrderInr ?? null,
             maxDiscountInr: matchedCoupon.maxDiscountInr,
             isActive: matchedCoupon.isActive,
             usageLimit: matchedCoupon.usageLimit,
             usageCount: matchedCoupon.usageCount,
+            perUserLimit: matchedCoupon.perUserLimit ?? 0,
+            rewardMode: matchedCoupon.rewardMode ?? 'direct_discount',
             expiresAt: matchedCoupon.expiresAt,
           }
         : null,
@@ -693,6 +743,14 @@ export function QrCustomerView() {
 
   async function handlePlaceQrOrder(e: React.FormEvent) {
     e.preventDefault();
+    if (data?.onlineOrderingEnabled === false) {
+      addToast({
+        type: 'error',
+        title: 'Online ordering temporarily disabled',
+        description: 'This feature is temporarily paused by the administrator.',
+      });
+      return;
+    }
     if (cart.length === 0) return;
     if (!isGoogleSignedIn) {
       setGoogleAuthError('Please sign in with Google to confirm your order.');
@@ -801,6 +859,71 @@ export function QrCustomerView() {
     }
   }
 
+  async function handleRequestCleanTable(explicitTableNumber?: string) {
+    if (cleaningSubmitting || !token) return;
+    const isZoneQr = data?.qrMode === 'zone' || (!data?.table && Boolean(data?.zone));
+    const resolvedInput = (
+      explicitTableNumber !== undefined ? explicitTableNumber : areaTableNumber
+    ).trim();
+
+    if (isZoneQr && !resolvedInput) {
+      setAreaCleanTableDraft('');
+      setAreaCleanPromptOpen(true);
+      return;
+    }
+
+    if (isZoneQr && explicitTableNumber !== undefined) {
+      const check = normalizeAreaTableNumberInput(resolvedInput);
+      if (!check.valid) {
+        addToast({
+          type: 'error',
+          title: 'Invalid table number',
+          description: check.error || 'Enter a valid table number (e.g. T1 or 4).',
+        });
+        return;
+      }
+      setAreaTableNumber(check.tableNumber);
+    }
+
+    setCleaningSubmitting(true);
+    try {
+      const res = await fetch(`/api/qr/${encodeURIComponent(token)}/clean-table`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tableNumber: isZoneQr ? resolvedInput : undefined,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.error || 'Could not send table cleaning request.');
+      }
+
+      const key = isZoneQr
+        ? (resolvedInput || 'zone').toLowerCase()
+        : `table-${data?.table?.id || 'current'}`;
+      setCleanedTableKey(key);
+      setAreaCleanPromptOpen(false);
+      addToast({
+        type: 'success',
+        title: body.alreadyRequested
+          ? `Waiter already notified for ${body.tableLabel || 'your table'}`
+          : `Cleaning request sent to waiter`,
+        description: body.alreadyRequested
+          ? 'A waiter is already on the way to clean your table.'
+          : `${body.tableLabel || 'Your table'} has been added directly to Waiter Service.`,
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: 'Request failed',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    } finally {
+      setCleaningSubmitting(false);
+    }
+  }
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0F1419]">
@@ -814,6 +937,25 @@ export function QrCustomerView() {
   }
 
   if (error || !data) {
+    const errCode = (error as (Error & { code?: string }) | null)?.code;
+    if (errCode === 'MAINTENANCE') {
+      return (
+        <MaintenanceNoticeScreen
+          message={error instanceof Error ? error.message : undefined}
+        />
+      );
+    }
+    if (errCode === 'MODULE_DISABLED') {
+      return (
+        <ModuleDisabledNoticeScreen
+          fullScreen
+          moduleName="QR Table Ordering"
+          description={error instanceof Error ? error.message : undefined}
+          backTo="/"
+          backLabel="Return Home"
+        />
+      );
+    }
     return (
       <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0F1419] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white dark:bg-[#171D24] border border-stone-200 dark:border-stone-800 rounded-2xl p-8 text-center shadow-xs">
@@ -836,7 +978,9 @@ export function QrCustomerView() {
   const activeStepIdx = activeOrder
     ? Math.max(
         0,
-        ORDER_STEPS.findIndex((s) => s.key === activeOrder.status)
+        ORDER_STEPS.findIndex(
+          (s) => s.key === (activeOrder.status === 'out_for_delivery' ? 'ready' : activeOrder.status)
+        )
       )
     : -1;
 
@@ -1040,6 +1184,112 @@ export function QrCustomerView() {
       </section>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5 sm:space-y-6">
+        {data.onlineOrderingEnabled === false && (
+          <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+            <strong className="font-semibold">Online Ordering Temporarily Disabled:</strong>{' '}
+            Ordering is temporarily paused by the administrator. You can still browse the menu.
+          </div>
+        )}
+        {/* Direct Table Cleaning Request Bar (Notifies Waiter Service Instantly) */}
+        {(() => {
+          const currentCleanKey = isAreaQr
+            ? (areaTableNumber.trim() || 'zone').toLowerCase()
+            : `table-${data.table?.id || 'current'}`;
+          const alreadyCleaned =
+            Boolean(cleanedTableKey) &&
+            cleanedTableKey === currentCleanKey &&
+            (!isAreaQr || areaTableNumber.trim().length > 0);
+          const locationText = effectiveTableNumber
+            ? `Table ${effectiveTableNumber.replace(/^table\s*/i, '')}${
+                effectiveZoneName ? ` · ${effectiveZoneName}` : ''
+              }`
+            : effectiveZoneName
+            ? `${effectiveZoneName} · Need table wiped or reset?`
+            : 'Need your table cleaned or wiped?';
+
+          return (
+            <section
+              data-testid="qr-table-service-bar"
+              className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl px-4 py-3 space-y-2.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                      {locationText}
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                      Tap Clean Table to alert your waiter directly
+                    </div>
+                  </div>
+                </div>
+
+                {alreadyCleaned ? (
+                  <div
+                    data-testid="qr-clean-requested-badge"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Waiter Notified</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={cleaningSubmitting}
+                    onClick={() => void handleRequestCleanTable()}
+                    data-testid="qr-clean-table-btn"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/35 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 text-xs font-semibold text-amber-900 dark:text-amber-200 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{cleaningSubmitting ? 'Sending...' : 'Clean Table'}</span>
+                  </button>
+                )}
+              </div>
+
+              {areaCleanPromptOpen && isAreaQr && !alreadyCleaned && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleRequestCleanTable(areaCleanTableDraft);
+                  }}
+                  className="pt-2.5 border-t border-stone-100 dark:border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={areaCleanTableDraft}
+                    onChange={(e) => setAreaCleanTableDraft(e.target.value)}
+                    placeholder="Enter your table number (e.g. T1 or 4)"
+                    aria-label="Enter table number for cleaning"
+                    data-testid="qr-clean-table-input"
+                    className="w-full sm:flex-1 h-10 px-3 text-xs rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/30 focus:border-amber-700"
+                    autoFocus
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAreaCleanPromptOpen(false)}
+                      className="h-10 px-3.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={cleaningSubmitting}
+                      data-testid="qr-clean-submit-btn"
+                      className="h-10 px-4 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {cleaningSubmitting ? 'Sending...' : 'Send to Waiter'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+          );
+        })()}
+
         {/* Returning Customer Welcome Strip (when signed in with Google and has saved past orders) */}
         {isGoogleSignedIn && firebaseUser && historyCount > 0 && (
           <section className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)]">
@@ -1093,13 +1343,30 @@ export function QrCustomerView() {
                   {activeOrder.orderNumber}
                 </h2>
               </div>
-              <div className="text-right">
-                <div className="font-mono-num text-base font-bold text-stone-900 dark:text-stone-100">
-                  {formatInr(activeOrder.totalInr)}
+              <div className="flex items-start gap-2.5">
+                <div className="text-right">
+                  <div className="font-mono-num text-base font-bold text-stone-900 dark:text-stone-100">
+                    {formatInr(activeOrder.totalInr)}
+                  </div>
+                  <div className="text-xs text-stone-500 dark:text-stone-400 capitalize">
+                    {activeOrder.status === 'out_for_delivery'
+                      ? 'On the way to your table'
+                      : activeOrder.status.replace(/_/g, ' ')}
+                  </div>
                 </div>
-                <div className="text-xs text-stone-500 dark:text-stone-400 capitalize">
-                  {activeOrder.status.replace(/_/g, ' ')}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void refetchQrMenu();
+                    void queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
+                  }}
+                  data-testid="qr-refresh-order-btn"
+                  aria-label="Refresh order status"
+                  title="Refresh order status"
+                  className="p-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${qrFetching ? 'animate-spin' : ''}`} />
+                </button>
               </div>
             </div>
 

@@ -17,6 +17,7 @@ import { signOut } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { useAppStore } from '../store/useAppStore';
 import { ModalDialog, DishImage } from '../components/ui/Primitives';
+import { CustomSelect } from '../components/ui/CustomSelect';
 import { RestoCraftLogo } from '../components/brand/RestoCraftBrand';
 
 interface PublicRestaurant {
@@ -171,7 +172,7 @@ export function CustomerPortalView() {
           authMode === 'register'
             ? `Welcome to RestoCraft Dining, ${data.user.fullName}`
             : `Signed in as ${data.user.fullName}`,
-        description: authMode === 'register' ? '50 welcome loyalty points credited.' : data.user.email,
+        description: authMode === 'register' ? 'Your dining account is ready.' : data.user.email,
       });
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
@@ -261,20 +262,20 @@ export function CustomerPortalView() {
             <div className="flex items-center gap-2.5 min-w-0">
               <RestoCraftLogo variant="icon" size="sm" />
               <div className="min-w-0">
-                <div className="font-display font-bold text-base sm:text-lg leading-tight truncate">
-                  RestoCraft Dining
+                <div className="font-display font-bold text-sm sm:text-lg leading-tight whitespace-nowrap">
+                  RestoCraft<span className="hidden sm:inline"> Dining</span>
                 </div>
-                <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                <div className="hidden sm:block text-[11px] text-stone-500 dark:text-stone-400 truncate">
                   Customer Portal · Menus, Table Bookings & Rewards
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <Link
               to="/login"
-              className="hidden sm:inline-flex text-xs font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-200"
+              className="hidden md:inline-flex text-xs font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-200"
             >
               Restaurant Owner Login →
             </Link>
@@ -290,7 +291,7 @@ export function CustomerPortalView() {
                 <button
                   type="button"
                   onClick={handleCustomerSignOut}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium hover:bg-stone-100 dark:hover:bg-stone-800"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium hover:bg-stone-100 dark:hover:bg-stone-800 whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>Sign Out</span>
@@ -305,9 +306,9 @@ export function CustomerPortalView() {
                     setAuthError('');
                     setAuthModalOpen(true);
                   }}
-                  className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold hover:bg-stone-100 dark:hover:bg-stone-800"
+                  className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold hover:bg-stone-100 dark:hover:bg-stone-800 whitespace-nowrap"
                 >
-                  Customer Sign In
+                  <span className="hidden sm:inline">Customer </span>Sign In
                 </button>
                 <button
                   type="button"
@@ -316,7 +317,7 @@ export function CustomerPortalView() {
                     setAuthError('');
                     setAuthModalOpen(true);
                   }}
-                  className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+                  className="px-3 sm:px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap"
                 >
                   Join Rewards
                 </button>
@@ -328,43 +329,90 @@ export function CustomerPortalView() {
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10">
         {/* Customer Hero & Table QR Code Entry */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl p-6 sm:p-8">
-          <div className="lg:col-span-7 space-y-3">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl p-6 sm:p-8 shadow-xs">
+          <div className="lg:col-span-6 space-y-4">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
               Dedicated Guest Experience
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-              Browse partner restaurants, order from your table, and track loyalty rewards.
+            <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-50">
+              Browse partner restaurants, order from your table, and track live orders.
             </h1>
-            <p className="text-sm text-stone-600 dark:text-stone-400">
+            <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
               This portal is strictly for dining guests. Restaurant owners and staff use the separate Business Portal.
             </p>
+
+            <div className="space-y-3 bg-[#F8F7F4] dark:bg-stone-900/50 border border-stone-200 dark:border-stone-800 rounded-xl p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-stone-800 dark:text-stone-200">
+                <QrCode className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                <span>Have a Table QR Code?</span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <input
+                  type="text"
+                  value={qrInput}
+                  onChange={(e) => setQrInput(e.target.value)}
+                  placeholder="e.g., SE-BLR-T1-A9X2"
+                  className="flex-1 h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] px-3 py-2 text-xs font-mono-num"
+                />
+                <Link
+                  to={`/qr/${encodeURIComponent(qrInput.trim() || 'SE-BLR-T1-A9X2')}`}
+                  className="h-10 inline-flex items-center justify-center px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  Open Menu
+                </Link>
+              </div>
+              <p className="text-[11px] text-stone-500">
+                Leave blank and click Open Menu to try Table T1 at Spice &amp; Ember Kitchen.
+              </p>
+            </div>
           </div>
 
-          <div className="lg:col-span-5 space-y-3 bg-[#F8F7F4] dark:bg-stone-900/50 border border-stone-200 dark:border-stone-800 rounded-xl p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-stone-800 dark:text-stone-200">
-              <QrCode className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-              <span>Have a Table QR Code?</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={qrInput}
-                onChange={(e) => setQrInput(e.target.value)}
-                placeholder="e.g., SE-BLR-T1-A9X2"
-                className="flex-1 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] px-3 py-2 text-xs font-mono-num"
+          <div className="lg:col-span-6">
+            <div className="overflow-hidden rounded-2xl border border-stone-200 dark:border-stone-800 bg-stone-900">
+              <img
+                src="/src/assets/images/restocraft_qr_standee_1797521906282.jpg"
+                alt="RestoCraft matte white Table 04 QR standee beside smartphone menu"
+                referrerPolicy="no-referrer"
+                className="w-full aspect-[4/3] object-cover"
               />
-              <Link
-                to={`/qr/${encodeURIComponent(qrInput.trim() || 'SE-BLR-T1-A9X2')}`}
-                className="px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap"
-              >
-                Open Menu
-              </Link>
             </div>
-            <p className="text-[11px] text-stone-500">
-              Leave blank and click Open Menu to try Table T1 at Spice & Ember Kitchen.
-            </p>
           </div>
+        </section>
+
+        {/* 3-Step Guest Dining Flow */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            {
+              step: '01',
+              title: 'Scan Any Table or Area QR',
+              detail: 'Browse full dietary menus, portions, and chef modifiers straight in your browser.',
+            },
+            {
+              step: '02',
+              title: 'Live Prep & Clean Table Button',
+              detail: 'Watch live kitchen status updates and notify floor waiters to clean your table in one tap.',
+            },
+            {
+              step: '03',
+              title: 'Wallet & Order History',
+              detail: 'Keep all your past dining orders, reservations, and wallet balance in one place.',
+            },
+          ].map((item) => (
+            <div
+              key={item.step}
+              className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-5 space-y-1.5"
+            >
+              <div className="font-mono-num text-xs font-bold text-amber-800 dark:text-amber-400">
+                {item.step} · Guest Feature
+              </div>
+              <div className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">
+                {item.title}
+              </div>
+              <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+                {item.detail}
+              </p>
+            </div>
+          ))}
         </section>
 
         {/* Signed-In Customer Loyalty, Orders & Reservations */}
@@ -373,15 +421,14 @@ export function CustomerPortalView() {
             <div className="lg:col-span-4 bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase text-stone-500">
-                  Dining Rewards
+                  Guest Account
                 </span>
                 <Star className="w-4 h-4 text-amber-600" />
               </div>
-              <div className="font-mono-num text-3xl font-bold text-emerald-700 dark:text-emerald-400">
-                {myActivity.profile.loyaltyPoints} pts
+              <div className="font-mono-num text-2xl font-bold text-stone-900 dark:text-stone-100">
+                {myActivity.orders.length} Orders
               </div>
-              <div className="text-xs text-stone-500">
-                Tier: <strong className="text-stone-900 dark:text-stone-100">{myActivity.profile.membershipTier}</strong> ·{' '}
+              <div className="text-xs text-stone-500 truncate">
                 {myActivity.profile.email}
               </div>
             </div>
@@ -510,7 +557,7 @@ export function CustomerPortalView() {
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         title={authMode === 'register' ? 'Create Customer Dining Account' : 'Customer Sign In'}
-        subtitle="For dining guests only. Track live orders, bookings, and loyalty points."
+        subtitle="For dining guests only. Track live orders, bookings, and wallet history."
       >
         <div className="space-y-4">
           <div className="grid grid-cols-2 p-1 rounded-lg bg-stone-100 dark:bg-stone-800">
@@ -631,7 +678,7 @@ export function CustomerPortalView() {
                 {authLoading
                   ? 'Please wait...'
                   : authMode === 'register'
-                  ? 'Create Customer Account (+50 pts)'
+                  ? 'Create Customer Account'
                   : 'Sign In to Customer Portal'}
               </span>
             </button>
@@ -650,17 +697,16 @@ export function CustomerPortalView() {
           <form onSubmit={handleBookTable} className="space-y-3.5">
             <div>
               <label className="block text-xs font-medium mb-1">Select Outlet</label>
-              <select
-                value={bookingBranchId}
-                onChange={(e) => setBookingBranchId(Number(e.target.value))}
-                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
-              >
-                {bookingRestaurant.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} ({b.city})
-                  </option>
-                ))}
-              </select>
+              <CustomSelect
+                ariaLabel="Select Outlet"
+                value={String(bookingBranchId)}
+                onChange={(val) => setBookingBranchId(Number(val))}
+                triggerClassName="border-stone-300 dark:border-stone-700"
+                options={bookingRestaurant.branches.map((b) => ({
+                  value: String(b.id),
+                  label: `${b.name} (${b.city})`,
+                }))}
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>

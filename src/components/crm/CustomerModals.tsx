@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { formatInr } from '../../lib/restaurant-engine';
+import { formatPaymentStatusLabel } from '../../lib/orders-helpers';
 import {
   isSafeCustomerAvatarUrl,
   matchesSelectedCustomer,
@@ -144,10 +145,6 @@ export function UserDetailsOnlyModal({
                   ) : (
                     <span>Guest Profile</span>
                   )}
-                  <span aria-hidden="true">·</span>
-                  <span className="font-medium text-amber-700 dark:text-amber-400">
-                    {customer.membershipTier} Member
-                  </span>
                 </div>
               </div>
             </div>
@@ -216,14 +213,6 @@ export function UserDetailsOnlyModal({
               </dt>
               <dd className="font-mono-num tabular-nums font-semibold text-stone-900 dark:text-stone-100 text-right">
                 {formatInr(customer.totalSpentInr)}
-              </dd>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                Loyalty Points
-              </dt>
-              <dd className="font-mono-num tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 text-right">
-                {customer.loyaltyPoints} pts
               </dd>
             </div>
             {customer.birthday && (
@@ -859,8 +848,8 @@ export function UserActivityModal({
                         <div className="font-mono-num tabular-nums text-sm font-bold text-stone-900 dark:text-stone-100">
                           {formatInr(order.totalInr)}
                         </div>
-                        <div className="text-[11px] text-stone-400 capitalize">
-                          {order.paymentStatus}
+                        <div className="text-[11px] text-stone-400">
+                          {formatPaymentStatusLabel(order.paymentStatus)}
                         </div>
                       </div>
                     </div>

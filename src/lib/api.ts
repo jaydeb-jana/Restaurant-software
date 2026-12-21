@@ -1,4 +1,8 @@
 import { useAppStore } from '../store/useAppStore';
+import {
+  getCachedClientDeviceHeader,
+  getClientDeviceHeaderForMutation,
+} from './device-info';
 
 export async function apiFetch<T = unknown>(
   url: string,
@@ -13,6 +17,16 @@ export async function apiFetch<T = unknown>(
   headers.set('x-tenant-id', String(activeTenantId));
   if (firebaseUser?.idToken) {
     headers.set('Authorization', `Bearer ${firebaseUser.idToken}`);
+  }
+  if (!headers.has('x-client-device')) {
+    const method = (options.method || 'GET').toUpperCase();
+    const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+    const deviceHeader = isMutation
+      ? await getClientDeviceHeaderForMutation()
+      : getCachedClientDeviceHeader();
+    if (deviceHeader) {
+      headers.set('x-client-device', deviceHeader);
+    }
   }
 
   const res = await fetch(url, {
@@ -35,6 +49,9 @@ export async function apiFetch<T = unknown>(
   const contentType = res.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     return (await res.json()) as T;
+  }
+  if (url.startsWith('/api/') && contentType.includes('text/html')) {
+    throw new Error('Server is reconnecting. Please retry in a moment.');
   }
   return (await res.text()) as unknown as T;
 }

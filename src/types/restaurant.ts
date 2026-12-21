@@ -57,6 +57,8 @@ export interface Tenant {
     instagram?: string;
     website?: string;
     whatsapp?: string;
+    upiId?: string;
+    taxInclusive?: boolean;
     whatsappAccount?: WhatsAppAccountConfig;
     websiteGallery?: WebsiteGalleryItem[];
     seo?: WebsiteSeoSettings;
@@ -132,6 +134,7 @@ export interface MenuItem {
   isFeatured: boolean;
   isBestseller: boolean;
   prepTimeMins: number;
+  requiresCooking?: boolean;
   recipes?: Array<{
     id: number;
     inventoryItemId: number;
@@ -269,6 +272,8 @@ export interface TeamMember {
   branchId: number | null;
   role: 'owner' | 'manager' | 'cashier' | 'chef' | 'waiter' | 'staff' | string;
   jobTitle: string;
+  permissionsJson?: string[];
+  effectivePermissions?: string[];
   status: 'active' | 'inactive' | 'on_leave' | string;
   joiningDate: string;
   createdAt: string;
@@ -280,6 +285,8 @@ export interface TeamInvitation {
   email: string;
   phone: string;
   role: 'manager' | 'cashier' | 'chef' | 'waiter' | 'staff' | string;
+  permissionsJson?: string[];
+  effectivePermissions?: string[];
   status: 'pending' | 'accepted' | 'revoked' | string;
   expiresAt: string;
   createdAt: string;
@@ -333,9 +340,12 @@ export interface CouponRecord {
   discountType: 'percentage' | 'fixed';
   discountValue: number;
   minOrderInr: number;
+  maxOrderInr?: number | null;
   maxDiscountInr: number;
   usageLimit: number;
   usageCount: number;
+  perUserLimit?: number;
+  rewardMode?: 'direct_discount' | 'wallet_cashback';
   isActive: boolean;
   expiresAt: string;
 }

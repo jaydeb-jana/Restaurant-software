@@ -1,4 +1,3 @@
-import React from 'react';
 
 export const BRAND_NAME = 'RestoCraft';
 export const BRAND_TAGLINE = 'Restaurant Automation & Management';

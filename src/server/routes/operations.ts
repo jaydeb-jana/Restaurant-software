@@ -22,9 +22,16 @@ import {
   customerFeedback,
   customerComplaints,
   customerWalletTransactions,
+  staffTasks,
 } from '../../db/schema.ts';
-import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
-import { AuthedRequest, requireRoles } from '../../middleware/auth.ts';
+import { and, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import {
+  AuthedRequest,
+  requireAnyPermission,
+  requirePermission,
+  requireRoles,
+} from '../../middleware/auth.ts';
+import { userHasAnyPermission, userHasPermission } from '../../lib/team-roles.ts';
 import {
   calculateCouponDiscount,
   calculateOrderTotals,
@@ -55,6 +62,8 @@ import {
   triggerTableCleaningAutomation,
 } from '../automation.ts';
 import { emitOrderRoomEvent, emitTenantEvent } from '../realtime.ts';
+import { getPlatformSettings } from '../platformSettingsStore.ts';
+import { synthesizeSoundboxVoice } from '../tts.ts';
 
 export const operationsRouter = Router();
 
@@ -253,38 +262,7 @@ async function placeValidatedOrder(params: {
     });
   }
 
-  // Validate coupon if provided
-  let appliedCoupon: typeof coupons.$inferSelect | null = null;
-  if (payload.couponCode && payload.couponCode.trim()) {
-    const codeUpper = payload.couponCode.trim().toUpperCase();
-    const [foundCoupon] = await db
-      .select()
-      .from(coupons)
-      .where(and(eq(coupons.tenantId, tenantId), eq(coupons.code, codeUpper)));
-    if (!foundCoupon) {
-      throw new Error(`Coupon code "${codeUpper}" is not valid.`);
-    }
-    if (foundCoupon.branchId && foundCoupon.branchId !== branch.id) {
-      throw new Error(`Coupon "${codeUpper}" is not valid for ${branch.name}.`);
-    }
-    const rawSub = preparedLines.reduce((s, l) => s + l.lineTotalInr, 0);
-    const check = calculateCouponDiscount(rawSub, {
-      discountType: foundCoupon.discountType as 'percentage' | 'fixed',
-      discountValue: foundCoupon.discountValue,
-      minOrderInr: foundCoupon.minOrderInr,
-      maxDiscountInr: foundCoupon.maxDiscountInr,
-      isActive: foundCoupon.isActive,
-      usageLimit: foundCoupon.usageLimit,
-      usageCount: foundCoupon.usageCount,
-      expiresAt: foundCoupon.expiresAt,
-    });
-    if (!check.valid) {
-      throw new Error(check.reason || 'Coupon cannot be applied.');
-    }
-    appliedCoupon = foundCoupon;
-  }
-
-  // Validate customer & loyalty redemption
+  // Validate customer & loyalty redemption BEFORE coupon check so per-user limits & wallet cashback work reliably
   let customerRecord: typeof customers.$inferSelect | null = null;
   if (payload.customerId) {
     const [foundCust] = await db
@@ -314,11 +292,84 @@ async function placeValidatedOrder(params: {
     }
   }
 
-  const requestedLoyaltyPts = payload.loyaltyPointsToRedeem || 0;
-  const loyaltyPointsUsed =
-    customerRecord && requestedLoyaltyPts > 0
-      ? Math.min(requestedLoyaltyPts, customerRecord.loyaltyPoints)
-      : 0;
+  // Validate coupon if provided
+  let appliedCoupon: typeof coupons.$inferSelect | null = null;
+  if (payload.couponCode && payload.couponCode.trim()) {
+    const codeUpper = payload.couponCode.trim().toUpperCase();
+    const [foundCoupon] = await db
+      .select()
+      .from(coupons)
+      .where(and(eq(coupons.tenantId, tenantId), eq(coupons.code, codeUpper)));
+    if (!foundCoupon) {
+      throw new Error(`Coupon code "${codeUpper}" is not valid.`);
+    }
+    if (foundCoupon.branchId && foundCoupon.branchId !== branch.id) {
+      throw new Error(`Coupon "${codeUpper}" is not valid for ${branch.name}.`);
+    }
+    const rawSub = preparedLines.reduce((s, l) => s + l.lineTotalInr, 0);
+    const check = calculateCouponDiscount(rawSub, {
+      discountType: foundCoupon.discountType as 'percentage' | 'fixed',
+      discountValue: foundCoupon.discountValue,
+      minOrderInr: foundCoupon.minOrderInr,
+      maxOrderInr: foundCoupon.maxOrderInr ?? null,
+      maxDiscountInr: foundCoupon.maxDiscountInr,
+      isActive: foundCoupon.isActive,
+      usageLimit: foundCoupon.usageLimit,
+      usageCount: foundCoupon.usageCount,
+      perUserLimit: foundCoupon.perUserLimit ?? 0,
+      rewardMode:
+        foundCoupon.rewardMode === 'wallet_cashback' ? 'wallet_cashback' : 'direct_discount',
+      expiresAt: foundCoupon.expiresAt,
+    });
+    if (!check.valid) {
+      throw new Error(check.reason || 'Coupon cannot be applied.');
+    }
+
+    if (foundCoupon.rewardMode === 'wallet_cashback' && !customerRecord) {
+      throw new Error(
+        `Coupon "${codeUpper}" credits cashback to the customer wallet. Please select or enter a customer phone number first.`
+      );
+    }
+
+    const perUserCap = Number(foundCoupon.perUserLimit || 0);
+    if (perUserCap > 0) {
+      const normalizedPhone = (customerRecord?.phone || payload.customerPhone || '').trim();
+      const matchCond = customerRecord
+        ? normalizedPhone
+          ? or(eq(orders.customerId, customerRecord.id), eq(orders.customerPhone, normalizedPhone))
+          : eq(orders.customerId, customerRecord.id)
+        : normalizedPhone.length >= 6
+        ? eq(orders.customerPhone, normalizedPhone)
+        : null;
+
+      if (matchCond) {
+        const [usageRow] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.tenantId, tenantId),
+              eq(orders.couponCode, codeUpper),
+              ne(orders.status, 'cancelled'),
+              matchCond
+            )
+          );
+        const priorUses = Number(usageRow?.count || 0);
+        if (priorUses >= perUserCap) {
+          throw new Error(
+            perUserCap === 1
+              ? `Coupon "${codeUpper}" can only be used once per user.`
+              : `Usage limit reached (${perUserCap}× per user) for coupon "${codeUpper}".`
+          );
+        }
+      }
+    }
+
+    appliedCoupon = foundCoupon;
+  }
+
+  // Loyalty points are disabled platform-wide
+  const loyaltyPointsUsed = 0;
 
   const totals = calculateOrderTotals({
     items: preparedLines.map((l) => ({
@@ -329,6 +380,7 @@ async function placeValidatedOrder(params: {
     })),
     orderType: payload.orderType,
     taxRatePercent: tenant.taxRatePercent,
+    taxInclusive: Boolean((tenant.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive),
     serviceChargePercent: tenant.serviceChargePercent,
     deliveryChargeInr: tenant.deliveryChargeInr,
     coupon: appliedCoupon
@@ -336,10 +388,14 @@ async function placeValidatedOrder(params: {
           discountType: appliedCoupon.discountType as 'percentage' | 'fixed',
           discountValue: appliedCoupon.discountValue,
           minOrderInr: appliedCoupon.minOrderInr,
+          maxOrderInr: appliedCoupon.maxOrderInr ?? null,
           maxDiscountInr: appliedCoupon.maxDiscountInr,
           isActive: appliedCoupon.isActive,
           usageLimit: appliedCoupon.usageLimit,
           usageCount: appliedCoupon.usageCount,
+          perUserLimit: appliedCoupon.perUserLimit ?? 0,
+          rewardMode:
+            appliedCoupon.rewardMode === 'wallet_cashback' ? 'wallet_cashback' : 'direct_discount',
           expiresAt: appliedCoupon.expiresAt,
         }
       : null,
@@ -415,12 +471,37 @@ async function placeValidatedOrder(params: {
         : `Order created (${payload.orderType.replace(/_/g, ' ')})`,
   });
 
-  // Update coupon usage count
+  // Update coupon usage count atomically and credit wallet cashback when applicable
   if (appliedCoupon) {
     await db
       .update(coupons)
-      .set({ usageCount: appliedCoupon.usageCount + 1 })
+      .set({ usageCount: sql`${coupons.usageCount} + 1` })
       .where(eq(coupons.id, appliedCoupon.id));
+
+    const cashbackAmount = roundInr(totals.couponCashbackInr || 0);
+    if (appliedCoupon.rewardMode === 'wallet_cashback' && cashbackAmount > 0 && customerRecord) {
+      const [freshCustomer] = await db
+        .select({ walletBalanceInr: customers.walletBalanceInr })
+        .from(customers)
+        .where(and(eq(customers.id, customerRecord.id), eq(customers.tenantId, tenantId)));
+      const nextWalletBalance = roundInr(
+        Math.max(0, Number(freshCustomer?.walletBalanceInr || 0) + cashbackAmount)
+      );
+      await db
+        .update(customers)
+        .set({ walletBalanceInr: nextWalletBalance })
+        .where(and(eq(customers.id, customerRecord.id), eq(customers.tenantId, tenantId)));
+      await db.insert(customerWalletTransactions).values({
+        tenantId,
+        customerId: customerRecord.id,
+        orderId: createdOrder.id,
+        type: 'cashback',
+        amountInr: cashbackAmount,
+        balanceAfterInr: nextWalletBalance,
+        description: `Cashback from coupon ${appliedCoupon.code} on ${orderNumber}`,
+        performedByName: actorName,
+      });
+    }
   }
 
   // Deduct redeemed loyalty points
@@ -498,9 +579,9 @@ async function placeValidatedOrder(params: {
     await createNotification({
       tenantId,
       branchId: branch.id,
-      targetRole: 'kitchen',
+      targetRole: 'manager',
       title: `New ${payload.orderType === 'qr_table' ? 'QR Table' : payload.orderType.replace(/_/g, ' ')} Order ${orderNumber}`,
-      message: `${table ? `Table ${table.tableNumber} · ` : ''}${preparedLines.length} item(s) · ₹${totals.totalInr}`,
+      message: `${table ? `Table ${table.tableNumber} · ` : ''}${preparedLines.length} item(s) · ₹${totals.totalInr} — awaiting acceptance in Live Orders`,
       type: 'order',
     });
   }
@@ -648,6 +729,20 @@ async function resolveCustomerTenantTarget(
 // Validate Table QR or Area/Zone QR Token server-side and return restaurant, branch, target & live menu
 operationsRouter.get('/qr/:token', async (req, res) => {
   try {
+    const platform = await getPlatformSettings();
+    if (platform.maintenanceMode) {
+      return res.status(503).json({
+        code: 'MAINTENANCE',
+        error: platform.maintenanceMessage || 'Scheduled maintenance in progress. Please check back shortly.',
+      });
+    }
+    if (!platform.featureFlagsJson.qrOrdering) {
+      return res.status(503).json({
+        code: 'MODULE_DISABLED',
+        error: 'QR Table Ordering is temporarily disabled by the administrator.',
+      });
+    }
+
     const target = await resolveQrTarget(req.params.token);
 
     if (!target) {
@@ -703,6 +798,7 @@ operationsRouter.get('/qr/:token', async (req, res) => {
         address: tenant.address,
         businessHours: tenant.businessHours,
         taxRatePercent: tenant.taxRatePercent,
+        taxInclusive: Boolean((tenant.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive),
         serviceChargePercent: tenant.serviceChargePercent,
         deliveryChargeInr: tenant.deliveryChargeInr,
         loyaltyPointsPer100Inr: tenant.loyaltyPointsPer100Inr,
@@ -726,6 +822,7 @@ operationsRouter.get('/qr/:token', async (req, res) => {
       categories,
       menuItems: visibleItems,
       coupons: activeCoupons.filter((c) => !c.branchId || c.branchId === branch.id),
+      onlineOrderingEnabled: platform.featureFlagsJson.onlineOrdering !== false,
     });
   } catch (error) {
     console.error('QR lookup failed:', error);
@@ -1182,6 +1279,26 @@ operationsRouter.delete('/qr/:token/customer-account', async (req, res) => {
 // Place an order strictly validated against the Table QR or Area QR token & verified Google customer
 operationsRouter.post('/qr/:token/order', async (req: AuthedRequest, res) => {
   try {
+    const platform = await getPlatformSettings();
+    if (platform.maintenanceMode) {
+      return res.status(503).json({
+        code: 'MAINTENANCE',
+        error: platform.maintenanceMessage || 'Scheduled maintenance in progress. Please check back shortly.',
+      });
+    }
+    if (!platform.featureFlagsJson.qrOrdering) {
+      return res.status(503).json({
+        code: 'MODULE_DISABLED',
+        error: 'QR Table Ordering is temporarily disabled by the administrator.',
+      });
+    }
+    if (!platform.featureFlagsJson.onlineOrdering) {
+      return res.status(503).json({
+        code: 'MODULE_DISABLED',
+        error: 'Online Ordering is temporarily disabled by the administrator.',
+      });
+    }
+
     const target = await resolveQrTarget(req.params.token);
 
     if (!target) {
@@ -1456,6 +1573,166 @@ operationsRouter.post('/qr/feedback', async (req, res) => {
   }
 });
 
+// Guest Request Table Cleaning directly from QR Menu (notifies Waiter Service immediately)
+operationsRouter.post('/qr/:token/clean-table', async (req, res) => {
+  try {
+    const target = await resolveQrTarget(req.params.token);
+    if (!target) {
+      return res.status(404).json({ error: 'Invalid or expired QR code.' });
+    }
+
+    const bodySchema = z.object({
+      tableNumber: z.string().trim().max(24).optional(),
+      note: z.string().trim().max(200).optional(),
+    });
+    const parsed = bodySchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid table cleaning request.' });
+    }
+
+    let resolvedTable: typeof diningTables.$inferSelect | null = null;
+    let tableLabel = '';
+    let zoneLabel = '';
+
+    if (target.kind === 'table') {
+      resolvedTable = target.table;
+      const rawNum = target.table.tableNumber.trim();
+      tableLabel = /^table\b/i.test(rawNum) ? rawNum : `Table ${rawNum}`;
+      zoneLabel = target.table.zone || '';
+    } else {
+      const tableCheck = normalizeAreaTableNumberInput(parsed.data.tableNumber || '');
+      if (!tableCheck.valid) {
+        return res.status(400).json({
+          error:
+            tableCheck.error ||
+            'Please enter your table number so our waiter knows which table to clean.',
+        });
+      }
+      const matched = matchZoneTableByInput(tableCheck.tableNumber, target.zoneTables);
+      if (matched) {
+        resolvedTable = matched;
+        const rawNum = matched.tableNumber.trim();
+        tableLabel = /^table\b/i.test(rawNum) ? rawNum : `Table ${rawNum}`;
+      } else {
+        tableLabel = /^table\b/i.test(tableCheck.tableNumber)
+          ? tableCheck.tableNumber
+          : `Table ${tableCheck.tableNumber}`;
+      }
+      zoneLabel = target.zone.name || '';
+    }
+
+    const taskTitle = `Guest Cleaning Request · ${tableLabel}${zoneLabel ? ` (${zoneLabel})` : ''}`;
+    const customNote = (parsed.data.note || '').trim();
+
+    if (resolvedTable) {
+      const existingOpen = await db
+        .select()
+        .from(staffTasks)
+        .where(
+          and(
+            eq(staffTasks.tenantId, target.tenantId),
+            eq(staffTasks.tableId, resolvedTable.id),
+            eq(staffTasks.category, 'table_cleaning'),
+            inArray(staffTasks.status, ['pending', 'in_progress'])
+          )
+        )
+        .limit(1);
+
+      if (existingOpen.length > 0) {
+        return res.json({
+          ok: true,
+          alreadyRequested: true,
+          tableLabel,
+          task: existingOpen[0],
+        });
+      }
+
+      if (resolvedTable.status === 'available') {
+        const [updatedTable] = await db
+          .update(diningTables)
+          .set({ status: 'cleaning_required', currentGuests: 0 })
+          .where(eq(diningTables.id, resolvedTable.id))
+          .returning();
+        if (updatedTable) {
+          emitTenantEvent(target.tenantId, 'table:updated', updatedTable);
+        }
+      }
+    } else {
+      const existingOpenCustom = await db
+        .select()
+        .from(staffTasks)
+        .where(
+          and(
+            eq(staffTasks.tenantId, target.tenantId),
+            eq(staffTasks.branchId, target.branchId),
+            eq(staffTasks.category, 'table_cleaning'),
+            eq(staffTasks.title, taskTitle),
+            inArray(staffTasks.status, ['pending', 'in_progress'])
+          )
+        )
+        .limit(1);
+
+      if (existingOpenCustom.length > 0) {
+        return res.json({
+          ok: true,
+          alreadyRequested: true,
+          tableLabel,
+          task: existingOpenCustom[0],
+        });
+      }
+    }
+
+    const [createdTask] = await db
+      .insert(staffTasks)
+      .values({
+        tenantId: target.tenantId,
+        branchId: target.branchId,
+        title: taskTitle,
+        category: 'table_cleaning',
+        tableId: resolvedTable?.id ?? null,
+        assignedToUserId: null,
+        assignedToName: 'Floor Waiter',
+        priority: 'urgent',
+        status: 'pending',
+        checklistJson: [
+          {
+            label: customNote
+              ? `Guest request: ${customNote}`
+              : `Attend ${tableLabel} & clear used plates / spills`,
+            done: false,
+          },
+          { label: 'Wipe & sanitize tabletop with food-safe cleaner', done: false },
+          { label: 'Reset fresh napkins, cutlery & water glasses', done: false },
+        ],
+        dueAt: new Date(Date.now() + 8 * 60000),
+      })
+      .returning();
+
+    await createNotification({
+      tenantId: target.tenantId,
+      branchId: target.branchId,
+      targetRole: 'waiter',
+      title: `Cleaning Request: ${tableLabel}`,
+      message: customNote
+        ? `Guest at ${tableLabel}${zoneLabel ? ` (${zoneLabel})` : ''} requested cleaning: ${customNote}`
+        : `Guest at ${tableLabel}${zoneLabel ? ` (${zoneLabel})` : ''} tapped Clean Table from QR menu.`,
+      type: 'cleaning',
+    });
+
+    emitTenantEvent(target.tenantId, 'task:created', createdTask);
+
+    return res.status(201).json({
+      ok: true,
+      alreadyRequested: false,
+      tableLabel,
+      task: createdTask,
+    });
+  } catch (error) {
+    console.error('QR clean table request failed:', error);
+    return res.status(500).json({ error: 'Could not send cleaning request.' });
+  }
+});
+
 // ---------- AUTHENTICATED RESTAURANT ORDERS, POS & KDS ----------
 
 operationsRouter.get('/orders', async (req: AuthedRequest, res) => {
@@ -1463,6 +1740,9 @@ operationsRouter.get('/orders', async (req: AuthedRequest, res) => {
     const tenantId = req.auth!.tenantId;
     const branchId = req.query.branchId ? Number(req.query.branchId) : null;
     const status = typeof req.query.status === 'string' ? req.query.status : null;
+    const startDate = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
+    const endDate = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
+    const rawLimit = req.query.limit ? Number(req.query.limit) : null;
 
     const conditions = [eq(orders.tenantId, tenantId)];
     if (branchId && Number.isFinite(branchId)) {
@@ -1471,13 +1751,33 @@ operationsRouter.get('/orders', async (req: AuthedRequest, res) => {
     if (status && status !== 'all') {
       conditions.push(eq(orders.status, status));
     }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+      const start = new Date(`${startDate}T00:00:00.000Z`);
+      if (!Number.isNaN(start.getTime())) {
+        // Subtract 14h buffer to safely cover client local timezone offsets (client refines exact bounds)
+        conditions.push(gte(orders.createdAt, new Date(start.getTime() - 14 * 3600 * 1000)));
+      }
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+      const end = new Date(`${endDate}T23:59:59.999Z`);
+      if (!Number.isNaN(end.getTime())) {
+        conditions.push(lte(orders.createdAt, new Date(end.getTime() + 14 * 3600 * 1000)));
+      }
+    }
+
+    const limit =
+      rawLimit && Number.isFinite(rawLimit)
+        ? Math.min(500, Math.max(1, Math.floor(rawLimit)))
+        : startDate || endDate
+        ? 400
+        : 150;
 
     const orderRows = await db
       .select()
       .from(orders)
       .where(and(...conditions))
       .orderBy(desc(orders.createdAt))
-      .limit(120);
+      .limit(limit);
 
     const hydrated = await hydrateOrders(orderRows, tenantId);
     res.json(hydrated);
@@ -1487,7 +1787,10 @@ operationsRouter.get('/orders', async (req: AuthedRequest, res) => {
   }
 });
 
-operationsRouter.post('/orders', async (req: AuthedRequest, res) => {
+operationsRouter.post(
+  '/orders',
+  requireAnyPermission(['orders:place', 'orders:accept']),
+  async (req: AuthedRequest, res) => {
   try {
     const parsed = createOrderSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -1540,7 +1843,65 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
       return res.status(404).json({ error: 'Order not found.' });
     }
 
+    if (existing.status === 'completed' || existing.status === 'cancelled') {
+      return res.status(400).json({
+        error:
+          existing.status === 'completed'
+            ? 'Completed orders are locked and cannot change status.'
+            : 'Cancelled orders are locked and cannot change status.',
+      });
+    }
+
     const nextStatus = parsed.data.status;
+    const actorRole = req.auth!.role;
+    const actorPermissions = req.auth!.permissions;
+    const denyTransition = (message: string) =>
+      res.status(403).json({ error: message });
+
+    if (nextStatus === 'accepted' && existing.status === 'new') {
+      if (!userHasPermission(actorRole, actorPermissions, 'orders:accept')) {
+        return denyTransition('You do not have permission to approve incoming orders.');
+      }
+    } else if (nextStatus === 'preparing' || nextStatus === 'ready') {
+      if (!userHasPermission(actorRole, actorPermissions, 'kitchen:cook')) {
+        return denyTransition('You do not have kitchen cooking (KDS) permission.');
+      }
+    } else if (nextStatus === 'served') {
+      if (!userHasPermission(actorRole, actorPermissions, 'waiter:serve')) {
+        return denyTransition('You do not have permission to serve orders to tables.');
+      }
+    } else if (nextStatus === 'out_for_delivery') {
+      if (!userHasAnyPermission(actorRole, actorPermissions, ['waiter:serve', 'orders:accept'])) {
+        return denyTransition('You do not have permission to dispatch orders.');
+      }
+    } else if (nextStatus === 'completed') {
+      if (
+        !userHasAnyPermission(actorRole, actorPermissions, [
+          'payments:collect',
+          'orders:accept',
+          'waiter:serve',
+        ])
+      ) {
+        return denyTransition('You do not have permission to complete orders.');
+      }
+    } else if (nextStatus === 'cancelled') {
+      const allowedCancel =
+        existing.status === 'new'
+          ? userHasPermission(actorRole, actorPermissions, 'orders:accept')
+          : existing.status === 'accepted' || existing.status === 'preparing'
+          ? userHasAnyPermission(actorRole, actorPermissions, ['orders:accept', 'kitchen:cook'])
+          : existing.status === 'ready' || existing.status === 'out_for_delivery'
+          ? userHasAnyPermission(actorRole, actorPermissions, ['orders:accept', 'waiter:serve'])
+          : userHasPermission(actorRole, actorPermissions, 'orders:accept');
+      if (!allowedCancel) {
+        return denyTransition('You do not have permission to cancel this order.');
+      }
+    } else if (nextStatus === 'held' || nextStatus === 'new') {
+      if (!userHasAnyPermission(actorRole, actorPermissions, ['orders:place', 'orders:accept'])) {
+        return denyTransition('You do not have permission to hold or update this order.');
+      }
+    }
+
     await db
       .update(orders)
       .set({ status: nextStatus, updatedAt: new Date() })
@@ -1575,14 +1936,68 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
       await deductRecipeInventoryForOrder(tenantId, existing.branchId, orderId, req.auth!.fullName);
     }
 
-    if (nextStatus === 'ready') {
+    if (nextStatus === 'accepted' && existing.status === 'new') {
       await createNotification({
         tenantId,
         branchId: existing.branchId,
-        targetRole: existing.orderType === 'delivery' ? 'delivery' : 'waiter',
-        title: `Order ${existing.orderNumber} Ready to Serve`,
-        message: `${existing.customerName} — ready at kitchen pass for immediate pickup.`,
+        targetRole: 'kitchen',
+        title: `Order ${existing.orderNumber} Accepted — Sent to Kitchen`,
+        message: `${existing.customerName} — accepted from Live Orders and ready to prepare.`,
         type: 'kitchen',
+      });
+    }
+
+    if (nextStatus === 'cancelled' && existing.status !== 'cancelled') {
+      void recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'ORDER_CANCELLED',
+        entityType: 'order',
+        entityId: orderId,
+        amountInr: existing.totalInr,
+        req,
+        meta: {
+          orderNumber: existing.orderNumber,
+          fromStatus: existing.status,
+          paymentStatus: existing.paymentStatus,
+          totalInr: existing.totalInr,
+          reason: parsed.data.note || '',
+        },
+        details: `Cancelled ${existing.orderNumber} (₹${existing.totalInr}, was ${existing.status}/${existing.paymentStatus})${parsed.data.note ? ` — ${parsed.data.note}` : ''}`,
+      });
+    }
+
+    if (
+      nextStatus === 'cancelled' &&
+      (existing.status === 'new' ||
+        existing.status === 'accepted' ||
+        existing.status === 'preparing' ||
+        existing.status === 'ready' ||
+        existing.status === 'out_for_delivery')
+    ) {
+      const rejectedInLiveOrders = existing.status === 'new';
+      const cancelledByWaiter =
+        existing.status === 'ready' || existing.status === 'out_for_delivery';
+      await createNotification({
+        tenantId,
+        branchId: existing.branchId,
+        targetRole: 'all',
+        title: rejectedInLiveOrders
+          ? `Order ${existing.orderNumber} Rejected in Live Orders`
+          : cancelledByWaiter
+          ? `Order ${existing.orderNumber} Cancelled by Waiter`
+          : `Order ${existing.orderNumber} Rejected by Kitchen`,
+        message: parsed.data.note
+          ? `${existing.customerName} — Reason: ${parsed.data.note}`
+          : rejectedInLiveOrders
+          ? `${existing.customerName} — order was rejected before kitchen preparation.`
+          : cancelledByWaiter
+          ? `${existing.customerName} — order was cancelled during pickup/table service.`
+          : `${existing.customerName} — order was rejected from the kitchen display.`,
+        type: cancelledByWaiter || rejectedInLiveOrders ? 'order' : 'kitchen',
       });
     }
 
@@ -1598,6 +2013,34 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
     const [updatedOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
     const [hydrated] = await hydrateOrders([updatedOrder], tenantId);
 
+    if (nextStatus === 'ready') {
+      const activeDishSummary = (hydrated?.items || [])
+        .filter((i) => i.kitchenStatus !== 'cancelled')
+        .slice(0, 4)
+        .map((i) => `${i.quantity}× ${i.itemName}${i.variantName ? ` (${i.variantName})` : ''}`)
+        .join(', ');
+      const tableText = hydrated?.tableNumber
+        ? /^table\b/i.test(hydrated.tableNumber.trim())
+          ? hydrated.tableNumber.trim()
+          : `Table ${hydrated.tableNumber.trim()}`
+        : hydrated?.orderType === 'delivery'
+        ? 'Delivery'
+        : hydrated?.orderType === 'takeaway'
+        ? 'Takeaway'
+        : hydrated?.customerName || 'Guest';
+
+      await createNotification({
+        tenantId,
+        branchId: existing.branchId,
+        targetRole: existing.orderType === 'delivery' ? 'delivery' : 'waiter',
+        title: `Pickup Ready: ${tableText} (#${existing.orderNumber})`,
+        message: activeDishSummary
+          ? `${activeDishSummary} — ready at kitchen pass for immediate pickup.`
+          : `${hydrated?.customerName || existing.customerName} — ready at kitchen pass for immediate pickup.`,
+        type: 'kitchen',
+      });
+    }
+
     emitTenantEvent(tenantId, 'order:updated', hydrated);
     emitOrderRoomEvent(existing.orderNumber, 'order:updated', hydrated);
 
@@ -1605,6 +2048,498 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
   } catch (error) {
     console.error('Update order status failed:', error);
     res.status(500).json({ error: 'Failed to update order status.' });
+  }
+});
+
+// Batch-accept multiple incoming KDS orders into active cooking at once
+operationsRouter.post(
+  '/orders/kds/batch-accept',
+  requirePermission('kitchen:cook'),
+  async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const schema = z.object({
+      orderIds: z.array(z.number().int().positive()).min(1).max(50),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Select at least one valid order to accept.' });
+    }
+
+    const uniqueIds = Array.from(new Set(parsed.data.orderIds));
+    const existingOrders = await db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), inArray(orders.id, uniqueIds)));
+
+    // Only orders already accepted from Live Orders can be started in Kitchen Display
+    const eligible = existingOrders.filter((o) => o.status === 'accepted');
+    if (eligible.length === 0) {
+      return res
+        .status(400)
+        .json({ error: 'No accepted orders available to cook. Accept orders in Live Orders first.' });
+    }
+
+    const now = new Date();
+    const eligibleIds = eligible.map((o) => o.id);
+
+    await db
+      .update(orders)
+      .set({ status: 'preparing', updatedAt: now })
+      .where(and(eq(orders.tenantId, tenantId), inArray(orders.id, eligibleIds)));
+
+    await db
+      .update(orderItems)
+      .set({ kitchenStatus: 'preparing' })
+      .where(and(eq(orderItems.tenantId, tenantId), inArray(orderItems.orderId, eligibleIds)));
+
+    await db.insert(orderStatusHistory).values(
+      eligible.map((ord) => ({
+        tenantId,
+        orderId: ord.id,
+        fromStatus: ord.status,
+        toStatus: 'preparing',
+        changedByName: req.auth!.fullName,
+        note: eligible.length > 1 ? 'Accepted in kitchen batch' : 'Accepted by kitchen',
+        createdAt: now,
+      }))
+    );
+
+    for (const ord of eligible) {
+      await deductRecipeInventoryForOrder(tenantId, ord.branchId, ord.id, req.auth!.fullName);
+    }
+
+    const updatedRows = await db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), inArray(orders.id, eligibleIds)));
+    const hydratedList = await hydrateOrders(updatedRows, tenantId);
+
+    for (const hydrated of hydratedList) {
+      emitTenantEvent(tenantId, 'order:updated', hydrated);
+      emitOrderRoomEvent(hydrated.orderNumber, 'order:updated', hydrated);
+    }
+
+    res.json({
+      acceptedCount: hydratedList.length,
+      orders: hydratedList,
+    });
+  } catch (error) {
+    console.error('Batch accept KDS orders failed:', error);
+    res.status(500).json({ error: 'Failed to accept selected orders.' });
+  }
+});
+
+// Full Order Edit (customer info, table, type, priority, charges, notes, and items with server-side totals recalculation)
+operationsRouter.patch('/orders/:id', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const orderId = Number(req.params.id);
+    if (!Number.isFinite(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+
+    const editItemSchema = z.object({
+      id: z.number().int().positive().optional(),
+      menuItemId: z.number().int().positive().nullable().optional(),
+      itemName: z.string().trim().min(1).max(160),
+      variantName: z.string().trim().max(120).optional().default(''),
+      addonsJson: z
+        .array(
+          z.object({
+            name: z.string().trim().min(1).max(100),
+            price: z.number().min(0).max(50000),
+          })
+        )
+        .optional()
+        .default([]),
+      quantity: z.number().int().min(1).max(200),
+      unitPriceInr: z.number().min(0).max(500000),
+      specialInstructions: z.string().trim().max(250).optional().default(''),
+      kitchenStatus: z
+        .enum(['queued', 'preparing', 'ready', 'served', 'cancelled'])
+        .optional(),
+    });
+
+    const editOrderSchema = z.object({
+      customerName: z.string().trim().min(1).max(120).optional(),
+      customerPhone: z.string().trim().max(40).optional(),
+      orderType: z
+        .enum(['dine_in', 'qr_table', 'takeaway', 'delivery', 'waiter', 'online'])
+        .optional(),
+      tableId: z.number().int().positive().nullable().optional(),
+      priority: z.enum(['normal', 'high', 'vip']).optional(),
+      status: z
+        .enum([
+          'new',
+          'accepted',
+          'preparing',
+          'ready',
+          'served',
+          'out_for_delivery',
+          'completed',
+          'cancelled',
+          'held',
+        ])
+        .optional(),
+      deliveryAddress: z.string().trim().max(400).optional(),
+      deliveryInstructions: z.string().trim().max(300).optional(),
+      notes: z.string().trim().max(400).optional(),
+      discountInr: z.number().min(0).max(500000).optional(),
+      deliveryChargeInr: z.number().min(0).max(50000).optional(),
+      serviceChargeInr: z.number().min(0).max(50000).optional(),
+      items: z.array(editItemSchema).min(1).max(100).optional(),
+    });
+
+    const parsed = editOrderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid order update payload.',
+      });
+    }
+
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    const data = parsed.data;
+    const nextTableId = data.tableId !== undefined ? data.tableId : existing.tableId;
+    if (nextTableId !== null) {
+      const [tableRow] = await db
+        .select()
+        .from(diningTables)
+        .where(and(eq(diningTables.id, nextTableId), eq(diningTables.tenantId, tenantId)));
+      if (!tableRow) {
+        return res.status(400).json({ error: 'Selected table does not belong to your restaurant.' });
+      }
+    }
+
+    const [tenantRow] = await db
+      .select({ taxRatePercent: tenants.taxRatePercent, socialLinksJson: tenants.socialLinksJson })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId));
+    const taxRate = Number(tenantRow?.taxRatePercent ?? 5);
+    const taxInclusive = Boolean(
+      (tenantRow?.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive
+    );
+
+    const existingItems = await db
+      .select()
+      .from(orderItems)
+      .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId)));
+
+    let effectiveItems = existingItems.map((i) => ({
+      quantity: i.quantity,
+      unitPriceInr: i.unitPriceInr,
+      addonsJson: Array.isArray(i.addonsJson) ? i.addonsJson : [],
+      kitchenStatus: i.kitchenStatus,
+    }));
+
+    if (data.items) {
+      // Validate any referenced menuItemIds belong to this tenant
+      const requestedMenuIds = Array.from(
+        new Set(
+          data.items
+            .map((i) => i.menuItemId)
+            .filter((id): id is number => typeof id === 'number' && id > 0)
+        )
+      );
+      if (requestedMenuIds.length > 0) {
+        const validMenuRows = await db
+          .select({ id: menuItems.id })
+          .from(menuItems)
+          .where(and(eq(menuItems.tenantId, tenantId), inArray(menuItems.id, requestedMenuIds)));
+        const validMenuSet = new Set(validMenuRows.map((m) => m.id));
+        for (const reqId of requestedMenuIds) {
+          if (!validMenuSet.has(reqId)) {
+            return res.status(400).json({ error: 'One or more selected menu items are invalid.' });
+          }
+        }
+      }
+
+      const defaultItemKitchenStatus =
+        (data.status || existing.status) === 'preparing'
+          ? 'preparing'
+          : (data.status || existing.status) === 'ready'
+          ? 'ready'
+          : (data.status || existing.status) === 'served' ||
+              (data.status || existing.status) === 'completed'
+          ? 'served'
+          : (data.status || existing.status) === 'cancelled'
+          ? 'cancelled'
+          : 'queued';
+
+      await db
+        .delete(orderItems)
+        .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId)));
+
+      const itemsToInsert = data.items.map((item) => {
+        const addonsUnit = (item.addonsJson || []).reduce((s, a) => s + a.price, 0);
+        const lineTotalInr = roundInr((item.unitPriceInr + addonsUnit) * item.quantity);
+        return {
+          tenantId,
+          orderId,
+          menuItemId: item.menuItemId ?? null,
+          itemName: item.itemName,
+          variantName: item.variantName || '',
+          addonsJson: item.addonsJson || [],
+          quantity: item.quantity,
+          unitPriceInr: roundInr(item.unitPriceInr),
+          lineTotalInr,
+          specialInstructions: item.specialInstructions || '',
+          kitchenStatus: item.kitchenStatus || defaultItemKitchenStatus,
+        };
+      });
+
+      await db.insert(orderItems).values(itemsToInsert);
+      effectiveItems = itemsToInsert;
+    }
+
+    const subtotalInr = roundInr(
+      effectiveItems
+        .filter((i) => i.kitchenStatus !== 'cancelled')
+        .reduce((sum, item) => {
+          const addonsUnit = (item.addonsJson || []).reduce((aS, a) => aS + (Number(a.price) || 0), 0);
+          return sum + (Number(item.unitPriceInr) + addonsUnit) * item.quantity;
+        }, 0)
+    );
+
+    const nextDiscount = roundInr(
+      Math.min(subtotalInr, data.discountInr !== undefined ? data.discountInr : existing.discountInr)
+    );
+    const nextDelivery = roundInr(
+      data.deliveryChargeInr !== undefined ? data.deliveryChargeInr : existing.deliveryChargeInr
+    );
+    const nextService = roundInr(
+      data.serviceChargeInr !== undefined ? data.serviceChargeInr : existing.serviceChargeInr
+    );
+    const taxable = roundInr(Math.max(0, subtotalInr - nextDiscount));
+    const nextTax =
+      taxRate <= 0
+        ? 0
+        : taxInclusive
+        ? roundInr(taxable - taxable / (1 + taxRate / 100))
+        : roundInr((taxable * taxRate) / 100);
+    const nextTotal = taxInclusive
+      ? roundInr(taxable + nextDelivery + nextService)
+      : roundInr(taxable + nextTax + nextDelivery + nextService);
+
+    const completedPayments = await db
+      .select()
+      .from(payments)
+      .where(
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.tenantId, tenantId),
+          eq(payments.status, 'completed')
+        )
+      );
+    const totalPaid = roundInr(completedPayments.reduce((s, p) => s + p.amountInr, 0));
+    const nextPaymentStatus =
+      existing.paymentStatus === 'refunded'
+        ? 'refunded'
+        : totalPaid >= nextTotal - 0.5 && nextTotal > 0
+        ? 'paid'
+        : totalPaid > 0
+        ? 'partial'
+        : 'unpaid';
+
+    const nextStatus = data.status || existing.status;
+
+    await db
+      .update(orders)
+      .set({
+        customerName: data.customerName ?? existing.customerName,
+        customerPhone: data.customerPhone !== undefined ? data.customerPhone : existing.customerPhone,
+        orderType: data.orderType ?? existing.orderType,
+        tableId: nextTableId,
+        priority: data.priority ?? existing.priority,
+        status: nextStatus,
+        deliveryAddress:
+          data.deliveryAddress !== undefined ? data.deliveryAddress : existing.deliveryAddress,
+        deliveryInstructions:
+          data.deliveryInstructions !== undefined
+            ? data.deliveryInstructions
+            : existing.deliveryInstructions,
+        notes: data.notes !== undefined ? data.notes : existing.notes,
+        subtotalInr,
+        discountInr: nextDiscount,
+        taxInr: nextTax,
+        deliveryChargeInr: nextDelivery,
+        serviceChargeInr: nextService,
+        totalInr: nextTotal,
+        paymentStatus: nextPaymentStatus,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+
+    // Sync table occupancy if table changed
+    if (existing.tableId !== nextTableId) {
+      if (existing.tableId) {
+        const remainingOnOld = await db
+          .select({ id: orders.id })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.tenantId, tenantId),
+              eq(orders.tableId, existing.tableId),
+              ne(orders.status, 'completed'),
+              ne(orders.status, 'cancelled')
+            )
+          );
+        if (remainingOnOld.length === 0) {
+          await db
+            .update(diningTables)
+            .set({ status: 'available' })
+            .where(and(eq(diningTables.id, existing.tableId), eq(diningTables.tenantId, tenantId)));
+        }
+      }
+      if (nextTableId && nextStatus !== 'completed' && nextStatus !== 'cancelled') {
+        await db
+          .update(diningTables)
+          .set({ status: 'occupied' })
+          .where(and(eq(diningTables.id, nextTableId), eq(diningTables.tenantId, tenantId)));
+      }
+      emitTenantEvent(tenantId, 'table:updated', { orderId, tableId: nextTableId });
+    }
+
+    await db.insert(orderStatusHistory).values({
+      tenantId,
+      orderId,
+      fromStatus: existing.status,
+      toStatus: nextStatus,
+      changedByName: req.auth!.fullName,
+      note: 'Order details updated',
+    });
+
+    const totalChanged = Math.abs(nextTotal - existing.totalInr) >= 0.5;
+    const discountIncreased = nextDiscount > existing.discountInr + 0.5;
+    const statusChanged = nextStatus !== existing.status;
+    if (totalChanged || discountIncreased || statusChanged || existing.tableId !== nextTableId) {
+      const parts: string[] = [];
+      if (totalChanged) parts.push(`total ₹${existing.totalInr} → ₹${nextTotal}`);
+      if (discountIncreased) parts.push(`discount ₹${existing.discountInr} → ₹${nextDiscount}`);
+      if (statusChanged) parts.push(`status ${existing.status} → ${nextStatus}`);
+      if (existing.tableId !== nextTableId) parts.push(`table ${existing.tableId ?? 'none'} → ${nextTableId ?? 'none'}`);
+      void recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: discountIncreased ? 'ORDER_DISCOUNT_APPLIED' : 'ORDER_MODIFIED',
+        entityType: 'order',
+        entityId: orderId,
+        amountInr: discountIncreased ? roundInr(nextDiscount - existing.discountInr) : roundInr(nextTotal - existing.totalInr),
+        req,
+        meta: {
+          orderNumber: existing.orderNumber,
+          beforeTotal: existing.totalInr,
+          afterTotal: nextTotal,
+          beforeDiscount: existing.discountInr,
+          afterDiscount: nextDiscount,
+          fromStatus: existing.status,
+          toStatus: nextStatus,
+        },
+        details: `Edited ${existing.orderNumber}: ${parts.join(' · ')}`,
+      });
+    }
+
+    const [updatedOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
+    const [hydrated] = await hydrateOrders([updatedOrder], tenantId);
+
+    emitTenantEvent(tenantId, 'order:updated', hydrated);
+    emitOrderRoomEvent(existing.orderNumber, 'order:updated', hydrated);
+
+    res.json(hydrated);
+  } catch (error) {
+    console.error('Edit order failed:', error);
+    res.status(500).json({ error: 'Failed to update order.' });
+  }
+});
+
+// Permanently Delete Order (Owner & Manager only, tenant-isolated)
+operationsRouter.delete('/orders/:id', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const role = (req.auth!.role || '').trim().toLowerCase();
+    if (role !== 'owner' && role !== 'manager' && role !== 'super_admin') {
+      return res.status(403).json({ error: 'Only Owners and Managers can delete orders.' });
+    }
+
+    const orderId = Number(req.params.id);
+    if (!Number.isFinite(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    await db
+      .delete(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+
+    // Release dining table if no other active orders remain on it
+    if (existing.tableId) {
+      const remainingOnTable = await db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(
+          and(
+            eq(orders.tenantId, tenantId),
+            eq(orders.tableId, existing.tableId),
+            ne(orders.status, 'completed'),
+            ne(orders.status, 'cancelled')
+          )
+        );
+      if (remainingOnTable.length === 0) {
+        await db
+          .update(diningTables)
+          .set({ status: 'available' })
+          .where(and(eq(diningTables.id, existing.tableId), eq(diningTables.tenantId, tenantId)));
+        emitTenantEvent(tenantId, 'table:updated', { tableId: existing.tableId });
+      }
+    }
+
+    await recordAuditLog({
+      tenantId,
+      actorUserId: req.auth!.userId,
+      actorName: req.auth!.fullName,
+      actorEmail: req.auth!.email,
+      actorRole: req.auth!.role,
+      action: 'ORDER_DELETED',
+      entityType: 'order',
+      entityId: orderId,
+      amountInr: existing.totalInr,
+      req,
+      meta: {
+        orderNumber: existing.orderNumber,
+        status: existing.status,
+        paymentStatus: existing.paymentStatus,
+        totalInr: existing.totalInr,
+        discountInr: existing.discountInr,
+        customerName: existing.customerName,
+      },
+      details: `Deleted order ${existing.orderNumber} (₹${existing.totalInr}, ${existing.status}/${existing.paymentStatus})`,
+    });
+
+    emitTenantEvent(tenantId, 'order:updated', { id: orderId, deleted: true });
+
+    res.json({ deleted: true, id: orderId, orderNumber: existing.orderNumber });
+  } catch (error) {
+    console.error('Delete order failed:', error);
+    res.status(500).json({ error: 'Failed to delete order.' });
   }
 });
 
@@ -1619,6 +2554,26 @@ operationsRouter.patch('/orders/:orderId/items/:itemId', async (req: AuthedReque
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid item status.' });
+
+    const nextItemStatus = parsed.data.kitchenStatus;
+    const itemAllowed =
+      nextItemStatus === 'served'
+        ? userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+            'waiter:serve',
+            'orders:accept',
+          ])
+        : nextItemStatus === 'cancelled'
+        ? userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+            'kitchen:cook',
+            'orders:accept',
+          ])
+        : userHasPermission(req.auth!.role, req.auth!.permissions, 'kitchen:cook');
+
+    if (!itemAllowed) {
+      return res.status(403).json({
+        error: 'You do not have permission to update this kitchen item status.',
+      });
+    }
 
     await db
       .update(orderItems)
@@ -1662,32 +2617,80 @@ operationsRouter.patch('/orders/:orderId/items/:itemId', async (req: AuthedReque
         if (autoStatus === 'preparing') {
           await deductRecipeInventoryForOrder(tenantId, existingOrder.branchId, orderId, req.auth!.fullName);
         }
-        if (autoStatus === 'ready') {
-          await createNotification({
-            tenantId,
-            branchId: existingOrder.branchId,
-            targetRole: 'waiter',
-            title: `Order ${existingOrder.orderNumber} Ready`,
-            message: `All kitchen items are ready at pass.`,
-            type: 'kitchen',
-          });
-        }
       }
     }
 
     const [freshOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
     const [hydrated] = await hydrateOrders([freshOrder], tenantId);
+
+    if (nextItemStatus === 'cancelled' && existingOrder) {
+      const targetItem = allItems.find((i) => i.id === itemId);
+      const itemAmount = targetItem ? roundInr((targetItem.unitPriceInr || 0) * (targetItem.quantity || 1)) : null;
+      void recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'ORDER_ITEM_CANCELLED',
+        entityType: 'order_item',
+        entityId: `${orderId}:${itemId}`,
+        amountInr: itemAmount,
+        req,
+        meta: {
+          orderNumber: existingOrder.orderNumber,
+          itemName: targetItem?.itemName || '',
+          quantity: targetItem?.quantity || 0,
+          unitPriceInr: targetItem?.unitPriceInr || 0,
+          orderPaymentStatus: existingOrder.paymentStatus,
+        },
+        details: `Voided item ${targetItem ? `${targetItem.quantity}× ${targetItem.itemName}` : `#${itemId}`} from ${existingOrder.orderNumber}${itemAmount ? ` (₹${itemAmount})` : ''}`,
+      });
+    }
+
+    if (existingOrder && freshOrder.status === 'ready' && existingOrder.status !== 'ready') {
+      const activeDishSummary = (hydrated?.items || [])
+        .filter((i) => i.kitchenStatus !== 'cancelled')
+        .slice(0, 4)
+        .map((i) => `${i.quantity}× ${i.itemName}${i.variantName ? ` (${i.variantName})` : ''}`)
+        .join(', ');
+      const tableText = hydrated?.tableNumber
+        ? /^table\b/i.test(hydrated.tableNumber.trim())
+          ? hydrated.tableNumber.trim()
+          : `Table ${hydrated.tableNumber.trim()}`
+        : hydrated?.customerName || 'Guest';
+
+      await createNotification({
+        tenantId,
+        branchId: existingOrder.branchId,
+        targetRole: existingOrder.orderType === 'delivery' ? 'delivery' : 'waiter',
+        title: `Pickup Ready: ${tableText} (#${existingOrder.orderNumber})`,
+        message: activeDishSummary
+          ? `${activeDishSummary} — all kitchen items ready at pass for pickup.`
+          : `All kitchen items are ready at pass.`,
+        type: 'kitchen',
+      });
+    }
+
     emitTenantEvent(tenantId, 'order:updated', hydrated);
     emitOrderRoomEvent(freshOrder.orderNumber, 'order:updated', hydrated);
-    res.json(hydrated);
+    res.json({
+      ...hydrated,
+      autoCompletedOrder: Boolean(
+        existingOrder && freshOrder.status === 'ready' && existingOrder.status !== 'ready'
+      ),
+    });
   } catch (error) {
     console.error('Update order item failed:', error);
     res.status(500).json({ error: 'Failed to update item status.' });
   }
 });
 
-// Record Payment (supports Split & Partial Payments, auto-completes order + loyalty + cleaning trigger)
-operationsRouter.post('/orders/:id/payments', async (req: AuthedRequest, res) => {
+// Record Payment (supports Split, Partial, and Discounted Full Settlement without changing order status)
+operationsRouter.post(
+  '/orders/:id/payments',
+  requirePermission('payments:collect'),
+  async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const orderId = Number(req.params.id);
@@ -1695,7 +2698,8 @@ operationsRouter.post('/orders/:id/payments', async (req: AuthedRequest, res) =>
       method: z.enum(['cash', 'upi', 'card', 'wallet']),
       amountInr: z.number().positive(),
       referenceNo: z.string().trim().max(80).optional(),
-      completeOrder: z.boolean().default(true),
+      completeOrder: z.boolean().optional(),
+      settleWithDiscount: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid payment payload.' });
@@ -1705,13 +2709,44 @@ operationsRouter.post('/orders/:id/payments', async (req: AuthedRequest, res) =>
       .from(orders)
       .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
     if (!order) return res.status(404).json({ error: 'Order not found.' });
+    if (order.status === 'new' || order.status === 'held') {
+      return res.status(400).json({ error: 'Accept the order before collecting payment.' });
+    }
+    if (order.status === 'cancelled') {
+      return res.status(400).json({ error: 'Cannot collect payment on a cancelled order.' });
+    }
+
+    const existingCompletedPayments = await db
+      .select()
+      .from(payments)
+      .where(and(eq(payments.orderId, orderId), eq(payments.status, 'completed')));
+    const alreadyPaidInr = roundInr(
+      existingCompletedPayments.reduce((s, p) => s + Math.max(0, Number(p.amountInr) || 0), 0)
+    );
+    const currentBalanceDueInr = roundInr(Math.max(0, order.totalInr - alreadyPaidInr));
+    const enteredAmountInr = roundInr(parsed.data.amountInr);
+
+    if (currentBalanceDueInr <= 0.01) {
+      return res.status(400).json({ error: 'This order is already fully paid.' });
+    }
+    if (enteredAmountInr > currentBalanceDueInr + 0.5) {
+      return res.status(400).json({
+        error: `Amount (₹${enteredAmountInr}) exceeds remaining balance due (₹${currentBalanceDueInr}).`,
+      });
+    }
+
+    const shortfallInr = roundInr(Math.max(0, currentBalanceDueInr - enteredAmountInr));
+    const discountAdjustmentInr =
+      parsed.data.settleWithDiscount && shortfallInr > 0.01 ? shortfallInr : 0;
+    const nextTotalInr = roundInr(Math.max(0, order.totalInr - discountAdjustmentInr));
+    const nextDiscountInr = roundInr(order.discountInr + discountAdjustmentInr);
 
     await db.insert(payments).values({
       tenantId,
       branchId: order.branchId,
       orderId,
       method: parsed.data.method,
-      amountInr: roundInr(parsed.data.amountInr),
+      amountInr: enteredAmountInr,
       referenceNo:
         parsed.data.referenceNo ||
         `${parsed.data.method.toUpperCase()}-${Date.now().toString().slice(-6)}`,
@@ -1731,7 +2766,7 @@ operationsRouter.post('/orders/:id/payments', async (req: AuthedRequest, res) =>
           )
         );
       if (openShift) {
-        const nextSales = roundInr(openShift.cashSalesInr + parsed.data.amountInr);
+        const nextSales = roundInr(openShift.cashSalesInr + enteredAmountInr);
         await db
           .update(cashRegisterShifts)
           .set({
@@ -1744,53 +2779,60 @@ operationsRouter.post('/orders/:id/payments', async (req: AuthedRequest, res) =>
       }
     }
 
-    const allPayments = await db
-      .select()
-      .from(payments)
-      .where(and(eq(payments.orderId, orderId), eq(payments.status, 'completed')));
-    const totalPaid = roundInr(allPayments.reduce((s, p) => s + p.amountInr, 0));
-    const isFullyPaid = totalPaid >= order.totalInr - 0.5;
+    const totalPaid = roundInr(alreadyPaidInr + enteredAmountInr);
+    const isFullyPaid = totalPaid >= nextTotalInr - 0.5;
     const nextPaymentStatus = isFullyPaid ? 'paid' : 'partial';
-    const shouldComplete = isFullyPaid && parsed.data.completeOrder;
+    const becameFullyPaid = isFullyPaid && order.paymentStatus !== 'paid';
 
+    // Strictly preserve existing order.status — payment success never auto-completes the order
     await db
       .update(orders)
       .set({
+        discountInr: nextDiscountInr,
+        totalInr: nextTotalInr,
         paymentStatus: nextPaymentStatus,
-        status: shouldComplete ? 'completed' : order.status,
         updatedAt: new Date(),
       })
       .where(eq(orders.id, orderId));
 
-    if (shouldComplete) {
-      await deductRecipeInventoryForOrder(tenantId, order.branchId, orderId, req.auth!.fullName);
-      await creditCustomerLoyalty(tenantId, order.customerId, orderId, order.orderNumber, order.totalInr);
-      if (order.tableId) {
-        await triggerTableCleaningAutomation(
-          tenantId,
-          order.branchId,
-          order.tableId,
-          `Payment settled for ${order.orderNumber}`
-        );
-      }
-      await db.insert(orderStatusHistory).values({
-        tenantId,
-        orderId,
-        fromStatus: order.status,
-        toStatus: 'completed',
-        changedByName: req.auth!.fullName,
-        note: `Settled via ${parsed.data.method.toUpperCase()} (₹${parsed.data.amountInr})`,
-      });
+    if (becameFullyPaid && order.customerId) {
+      await creditCustomerLoyalty(tenantId, order.customerId, orderId, order.orderNumber, nextTotalInr);
     }
+
+    const paymentNote =
+      discountAdjustmentInr > 0
+        ? `Payment received via ${parsed.data.method.toUpperCase()} (₹${enteredAmountInr}) · ₹${discountAdjustmentInr} settlement discount applied (bill adjusted from ₹${order.totalInr} to ₹${nextTotalInr})`
+        : `Payment received via ${parsed.data.method.toUpperCase()} (₹${enteredAmountInr})`;
+
+    await db.insert(orderStatusHistory).values({
+      tenantId,
+      orderId,
+      fromStatus: order.status,
+      toStatus: order.status,
+      changedByName: req.auth!.fullName,
+      note: paymentNote,
+    });
 
     await recordAuditLog({
       tenantId,
+      actorUserId: req.auth!.userId,
+      actorName: req.auth!.fullName,
       actorEmail: req.auth!.email,
       actorRole: req.auth!.role,
-      action: 'PAYMENT_RECORDED',
+      action: discountAdjustmentInr > 0 ? 'PAYMENT_DISCOUNT_APPLIED' : 'PAYMENT_RECORDED',
       entityType: 'order',
       entityId: orderId,
-      details: `₹${parsed.data.amountInr} via ${parsed.data.method} on ${order.orderNumber}`,
+      amountInr: discountAdjustmentInr > 0 ? discountAdjustmentInr : enteredAmountInr,
+      req,
+      meta: {
+        orderNumber: order.orderNumber,
+        method: parsed.data.method.toUpperCase(),
+        enteredAmountInr,
+        discountAdjustmentInr,
+        beforeTotal: order.totalInr,
+        afterTotal: nextTotalInr,
+      },
+      details: `${order.orderNumber} — ${paymentNote}`,
     });
 
     const [freshOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
@@ -1804,7 +2846,7 @@ operationsRouter.post('/orders/:id/payments', async (req: AuthedRequest, res) =>
   }
 });
 
-// Refund Order Payment (Requires Owner/Manager/Cashier/Accountant)
+// Refund Order Payment (Requires Owner/Manager/Cashier/Accountant — supports Wallet, Cash, UPI & custom partial refund closing)
 operationsRouter.post(
   '/orders/:id/refund',
   requireRoles(['manager', 'cashier', 'accountant']),
@@ -1812,7 +2854,25 @@ operationsRouter.post(
     try {
       const tenantId = req.auth!.tenantId;
       const orderId = Number(req.params.id);
-      const reason = typeof req.body?.reason === 'string' ? req.body.reason : 'Authorized refund';
+      if (!Number.isFinite(orderId) || orderId <= 0) {
+        return res.status(400).json({ error: 'Invalid order ID.' });
+      }
+
+      const refundPayloadSchema = z.object({
+        reason: z.string().trim().max(240).optional(),
+        refundMethod: z.enum(['wallet', 'cash', 'upi']).optional(),
+        refundAmountInr: z.number().positive().optional(),
+        referenceNo: z.string().trim().max(80).optional(),
+      });
+      const parsedBody = refundPayloadSchema.safeParse(req.body ?? {});
+      if (!parsedBody.success) {
+        return res.status(400).json({ error: 'Invalid refund request payload.' });
+      }
+
+      const reason = parsedBody.data.reason || 'Authorized refund';
+      const refundMethod: 'wallet' | 'cash' | 'upi' = parsedBody.data.refundMethod || 'cash';
+      const refundReferenceNo =
+        refundMethod === 'upi' ? (parsedBody.data.referenceNo || '').trim() : '';
 
       const [order] = await db
         .select()
@@ -1820,15 +2880,157 @@ operationsRouter.post(
         .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
       if (!order) return res.status(404).json({ error: 'Order not found.' });
 
+      if (order.paymentStatus === 'refunded') {
+        return res.status(400).json({ error: 'This order has already been refunded.' });
+      }
+
+      const completedPayments = await db
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.orderId, orderId),
+            eq(payments.tenantId, tenantId),
+            eq(payments.status, 'completed')
+          )
+        );
+
+      const totalPaidInr = roundInr(
+        completedPayments.reduce((sum, p) => sum + Math.max(0, Number(p.amountInr) || 0), 0)
+      );
+      if (completedPayments.length === 0 || totalPaidInr <= 0) {
+        return res.status(400).json({ error: 'No completed payment found to refund.' });
+      }
+
+      const requestedRefundInr =
+        parsedBody.data.refundAmountInr !== undefined
+          ? roundInr(parsedBody.data.refundAmountInr)
+          : totalPaidInr;
+      if (requestedRefundInr <= 0 || requestedRefundInr > totalPaidInr + 0.01) {
+        return res.status(400).json({
+          error: `Refund amount (₹${requestedRefundInr}) must be between ₹1 and ₹${totalPaidInr}.`,
+        });
+      }
+      const actualRefundInr = roundInr(Math.min(totalPaidInr, requestedRefundInr));
+      const retainedInr = roundInr(Math.max(0, totalPaidInr - actualRefundInr));
+
+      // If refunding to Wallet, resolve customer record (by customerId or phone) BEFORE mutating payment rows
+      let targetWalletCustomerId: number | null = null;
+      if (refundMethod === 'wallet') {
+        if (order.customerId) {
+          const [cust] = await db
+            .select({ id: customers.id })
+            .from(customers)
+            .where(and(eq(customers.id, order.customerId), eq(customers.tenantId, tenantId)));
+          if (cust) targetWalletCustomerId = cust.id;
+        }
+        if (!targetWalletCustomerId && order.customerPhone && order.customerPhone.replace(/\D/g, '').length >= 7) {
+          const cleanPhone = order.customerPhone.trim();
+          const [matchedByPhone] = await db
+            .select({ id: customers.id })
+            .from(customers)
+            .where(and(eq(customers.tenantId, tenantId), eq(customers.phone, cleanPhone)));
+          if (matchedByPhone) {
+            targetWalletCustomerId = matchedByPhone.id;
+          } else {
+            const [createdCustomer] = await db
+              .insert(customers)
+              .values({
+                tenantId,
+                fullName: order.customerName || 'Guest Customer',
+                phone: cleanPhone,
+                walletBalanceInr: 0,
+              })
+              .returning({ id: customers.id });
+            targetWalletCustomerId = createdCustomer?.id ?? null;
+          }
+        }
+        if (!targetWalletCustomerId) {
+          return res.status(400).json({
+            error: 'No customer profile or phone number is linked to this order for a Wallet refund. Please select Cash or UPI.',
+          });
+        }
+      }
+
       await db
         .update(payments)
         .set({ status: 'refunded' })
-        .where(and(eq(payments.orderId, orderId), eq(payments.tenantId, tenantId)));
+        .where(
+          and(
+            eq(payments.orderId, orderId),
+            eq(payments.tenantId, tenantId),
+            eq(payments.status, 'completed')
+          )
+        );
+
+      // Credit exact refunded amount to customer's wallet balance + ledger when refundMethod is 'wallet'
+      let creditedWalletInr = 0;
+      if (refundMethod === 'wallet' && targetWalletCustomerId) {
+        const [creditedCustomer] = await db
+          .update(customers)
+          .set({
+            walletBalanceInr: sql`ROUND((${customers.walletBalanceInr} + ${actualRefundInr})::numeric, 2)::double precision`,
+          })
+          .where(and(eq(customers.id, targetWalletCustomerId), eq(customers.tenantId, tenantId)))
+          .returning();
+
+        if (creditedCustomer) {
+          creditedWalletInr = actualRefundInr;
+          const balanceAfterInr = roundInr(
+            Math.max(0, Number(creditedCustomer.walletBalanceInr || 0))
+          );
+          await db.insert(customerWalletTransactions).values({
+            tenantId,
+            customerId: targetWalletCustomerId,
+            orderId,
+            type: 'credit',
+            amountInr: actualRefundInr,
+            balanceAfterInr,
+            description:
+              retainedInr > 0
+                ? `Refund ₹${actualRefundInr} of ₹${totalPaidInr} for order ${order.orderNumber} (₹${retainedInr} retained — ${reason})`
+                : `Refund for order ${order.orderNumber} (${reason})`,
+            performedByName: req.auth!.fullName,
+          });
+        }
+      }
 
       await db
         .update(orders)
         .set({ paymentStatus: 'refunded', status: 'cancelled', updatedAt: new Date() })
         .where(eq(orders.id, orderId));
+
+      // Release dining table if this was an active table order and no other active orders remain
+      if (order.tableId) {
+        const remainingOnTable = await db
+          .select({ id: orders.id })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.tenantId, tenantId),
+              eq(orders.tableId, order.tableId),
+              ne(orders.status, 'completed'),
+              ne(orders.status, 'cancelled')
+            )
+          );
+        if (remainingOnTable.length === 0) {
+          await db
+            .update(diningTables)
+            .set({ status: 'available' })
+            .where(and(eq(diningTables.id, order.tableId), eq(diningTables.tenantId, tenantId)));
+          emitTenantEvent(tenantId, 'table:updated', { tableId: order.tableId });
+        }
+      }
+
+      const methodLabel = refundMethod.toUpperCase();
+      const refSuffix = refundReferenceNo ? ` (Ref: ${refundReferenceNo})` : '';
+      const retainedSuffix = retainedInr > 0 ? ` · ₹${retainedInr} retained` : '';
+      const amountLabel =
+        retainedInr > 0 ? `₹${actualRefundInr} of ₹${totalPaidInr}` : `₹${actualRefundInr}`;
+      const refundNote =
+        creditedWalletInr > 0
+          ? `Refunded ${amountLabel} to Customer WALLET${retainedSuffix}: ${reason}`
+          : `Refunded ${amountLabel} via ${methodLabel}${refSuffix}${retainedSuffix}: ${reason}`;
 
       await db.insert(orderStatusHistory).values({
         tenantId,
@@ -1836,23 +3038,44 @@ operationsRouter.post(
         fromStatus: order.status,
         toStatus: 'cancelled',
         changedByName: req.auth!.fullName,
-        note: `Refunded: ${reason}`,
+        note: refundNote,
       });
 
       await recordAuditLog({
         tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
         actorEmail: req.auth!.email,
         actorRole: req.auth!.role,
         action: 'ORDER_REFUNDED',
         entityType: 'order',
         entityId: orderId,
-        details: `${order.orderNumber} refunded (₹${order.totalInr}) — ${reason}`,
+        amountInr: actualRefundInr,
+        req,
+        meta: {
+          orderNumber: order.orderNumber,
+          refundMethod: methodLabel,
+          refundAmountInr: actualRefundInr,
+          totalPaidInr,
+          retainedInr,
+          creditedWalletInr,
+          reason,
+          referenceNo: refundReferenceNo || '',
+        },
+        details: `${order.orderNumber} — ${refundNote}`,
       });
 
       const [fresh] = await db.select().from(orders).where(eq(orders.id, orderId));
       const [hydrated] = await hydrateOrders([fresh], tenantId);
       emitTenantEvent(tenantId, 'order:updated', hydrated);
-      res.json(hydrated);
+      emitOrderRoomEvent(fresh.orderNumber, 'order:updated', hydrated);
+      res.json({
+        ...hydrated,
+        refundMethod,
+        refundAmountInr: actualRefundInr,
+        retainedInr,
+        creditedWalletInr,
+      });
     } catch (error) {
       console.error('Refund failed:', error);
       res.status(500).json({ error: 'Failed to process refund.' });
@@ -1901,6 +3124,26 @@ operationsRouter.post('/orders/:id/transfer-table', async (req: AuthedRequest, r
         `Guests transferred to Table ${targetTable.tableNumber}`
       );
     }
+
+    void recordAuditLog({
+      tenantId,
+      actorUserId: req.auth!.userId,
+      actorName: req.auth!.fullName,
+      actorEmail: req.auth!.email,
+      actorRole: req.auth!.role,
+      action: 'TABLE_TRANSFERRED',
+      entityType: 'order',
+      entityId: orderId,
+      amountInr: order.totalInr,
+      req,
+      meta: {
+        orderNumber: order.orderNumber,
+        fromTableId: oldTableId ?? null,
+        toTable: targetTable.tableNumber,
+        totalInr: order.totalInr,
+      },
+      details: `Moved ${order.orderNumber} (₹${order.totalInr}) from table #${oldTableId ?? 'none'} to Table ${targetTable.tableNumber}`,
+    });
 
     const [fresh] = await db.select().from(orders).where(eq(orders.id, orderId));
     const [hydrated] = await hydrateOrders([fresh], tenantId);
@@ -2483,6 +3726,34 @@ operationsRouter.patch('/tables/:id/status', async (req: AuthedRequest, res) => 
       .where(eq(diningTables.id, tableId))
       .returning();
 
+    if (parsed.data.status === 'available') {
+      const openTasks = await db
+        .select()
+        .from(staffTasks)
+        .where(
+          and(
+            eq(staffTasks.tenantId, tenantId),
+            eq(staffTasks.tableId, tableId),
+            eq(staffTasks.category, 'table_cleaning'),
+            inArray(staffTasks.status, ['pending', 'in_progress'])
+          )
+        );
+      for (const t of openTasks) {
+        const [closedTask] = await db
+          .update(staffTasks)
+          .set({
+            status: 'completed',
+            checklistJson: (t.checklistJson || []).map((c) => ({ ...c, done: true })),
+            completedAt: new Date(),
+          })
+          .where(eq(staffTasks.id, t.id))
+          .returning();
+        if (closedTask) {
+          emitTenantEvent(tenantId, 'task:updated', closedTask);
+        }
+      }
+    }
+
     emitTenantEvent(tenantId, 'table:updated', updated);
     res.json(updated);
   } catch (error) {
@@ -2701,3 +3972,31 @@ operationsRouter.patch('/reservations/:id/status', async (req: AuthedRequest, re
     res.status(500).json({ error: 'Failed to update reservation.' });
   }
 });
+
+// ---------- PHONEPE SOUNDBOX REAL HUMAN VOICE TTS ----------
+operationsRouter.post('/tts/order-alert', async (req: AuthedRequest, res) => {
+  try {
+    if (!req.auth?.tenantId) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const schema = z.object({
+      text: z.string().trim().min(2).max(240),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Valid announcement text is required.' });
+    }
+
+    const { wavBuffer, mimeType, cached } = await synthesizeSoundboxVoice(parsed.data.text);
+    res.setHeader('Content-Type', mimeType || 'audio/wav');
+    res.setHeader('Content-Length', String(wavBuffer.length));
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Soundbox-Cache', cached ? 'hit' : 'miss');
+    return res.status(200).send(wavBuffer);
+  } catch (error) {
+    console.error('Soundbox TTS generation failed:', error);
+    const msg = error instanceof Error ? error.message : 'Failed to generate voice alert.';
+    return res.status(502).json({ error: msg });
+  }
+});
+

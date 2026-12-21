@@ -1,14 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Clock,
   ExternalLink,
+  Eye,
+  EyeOff,
+  Github,
   Globe,
-  Link2,
-  MessageCircle,
+  KeyRound,
+  LifeBuoy,
+  Mail,
   Phone,
+  QrCode,
+  RefreshCw,
   Save,
+  Server,
   ShieldCheck,
+  Smartphone,
+  Trash2,
   Unlink,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -19,13 +32,20 @@ import {
   PageHeader,
   SkeletonBlock,
 } from '../components/ui/Primitives';
-import { WhatsAppQrCard } from '../components/whatsapp/WhatsAppQrCard';
+import { SUPPORT_CONTACTS } from '../components/settings/SupportTicketsPanel';
 import {
-  DEFAULT_COUNTRY_CODE,
-  WHATSAPP_COUNTRY_CODES,
-  buildDefaultWhatsAppGreeting,
-  normalizeWhatsAppInput,
+  MAX_QR_LINKED_ACCOUNTS,
+  WHATSAPP_AUTOMATION_DEFINITIONS,
+  WHATSAPP_AUTOMATION_GROUPS,
+  buildDefaultQrAccounts,
+  buildDefaultWhatsAppAutomations,
+  validateGatewayPin,
+  validateWhatsAppGatewayUrl,
   type WhatsAppAccountConfig,
+  type WhatsAppAutomationKey,
+  type WhatsAppAutomationsMap,
+  type WhatsAppQrLinkedAccount,
+  type WhatsAppQrSlotNumber,
 } from '../lib/whatsapp-account';
 import type { Tenant } from '../types/restaurant';
 
@@ -33,6 +53,7 @@ interface WhatsAppApiPayload {
   account: WhatsAppAccountConfig;
   chatUrl: string;
   qrCodeDataUrl: string;
+  gatewayRepoUrl: string;
   restaurantName: string;
   restaurantSlug: string;
   restaurantPhone: string;
@@ -40,8 +61,53 @@ interface WhatsAppApiPayload {
   digitalMenuUrl: string;
 }
 
+interface QrConnectResponse {
+  slot: WhatsAppQrSlotNumber;
+  status: WhatsAppQrLinkedAccount['status'];
+  qrDataUrl: string;
+  phoneNumber: string;
+  displayName: string;
+  qrAccounts: WhatsAppQrLinkedAccount[];
+}
+
+interface QrStatusResponse {
+  slot: WhatsAppQrSlotNumber;
+  status: WhatsAppQrLinkedAccount['status'];
+  qrAccounts: WhatsAppQrLinkedAccount[];
+}
+
+function getSlotStatusMeta(status: WhatsAppQrLinkedAccount['status']) {
+  switch (status) {
+    case 'connected':
+      return {
+        label: 'Connected',
+        className: 'text-emerald-700 dark:text-emerald-400',
+        dotClass: 'bg-emerald-600',
+      };
+    case 'qr_pending':
+      return {
+        label: 'Scan QR to link',
+        className: 'text-amber-700 dark:text-amber-400',
+        dotClass: 'bg-amber-600',
+      };
+    case 'error':
+      return {
+        label: 'Connection issue',
+        className: 'text-red-700 dark:text-red-400',
+        dotClass: 'bg-red-600',
+      };
+    default:
+      return {
+        label: 'Not linked',
+        className: 'text-stone-500 dark:text-stone-400',
+        dotClass: 'bg-stone-300 dark:bg-stone-600',
+      };
+  }
+}
+
 export function WhatsAppView({ tenant }: { tenant?: Tenant }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const addToast = useAppStore((s) => s.addToast);
 
   const { data, isLoading, isError, refetch } = useQuery<WhatsAppApiPayload>({
@@ -49,108 +115,244 @@ export function WhatsAppView({ tenant }: { tenant?: Tenant }) {
     queryFn: () => apiFetch('/api/whatsapp'),
   });
 
-  const [countryCode, setCountryCode] = useState<string>(DEFAULT_COUNTRY_CODE);
-  const [phoneNumber, setPhoneNumber] = useState<string>('');
-  const [businessName, setBusinessName] = useState<string>('');
-  const [greetingMessage, setGreetingMessage] = useState<string>('');
-  const [showOnWebsite, setShowOnWebsite] = useState<boolean>(true);
-  const [enableOrderUpdates, setEnableOrderUpdates] = useState<boolean>(true);
-  const [enableTableBooking, setEnableTableBooking] = useState<boolean>(true);
-  const [enableMenuSharing, setEnableMenuSharing] = useState<boolean>(true);
-  const [formError, setFormError] = useState<string>('');
-  const [disconnectOpen, setDisconnectOpen] = useState<boolean>(false);
+  // QR setup step: 'guide' (GitHub + contact + Continue) | 'configure' (URL + PIN + 2 QR slots)
+  const [qrStep, setQrStep] = useState<'guide' | 'configure'>('guide');
+
+  // Self-hosted QR gateway state
+  const [gatewayUrl, setGatewayUrl] = useState('');
+  const [gatewayPin, setGatewayPin] = useState('');
+  const [showGatewayPin, setShowGatewayPin] = useState(false);
+  const [gatewayError, setGatewayError] = useState('');
+  const [removeGatewayOpen, setRemoveGatewayOpen] = useState(false);
+
+  // Active QR images returned from the user's hosted gateway (never persisted/faked)
+  const [slotQrImages, setSlotQrImages] = useState<Record<number, string>>({});
+  const [slotBusy, setSlotBusy] = useState<Record<number, 'connect' | 'status' | 'unlink' | null>>({});
+  const [slotErrors, setSlotErrors] = useState<Record<number, string>>({});
+
+  // Message trigger automation toggles
+  const [automations, setAutomations] = useState<WhatsAppAutomationsMap>(
+    () => buildDefaultWhatsAppAutomations()
+  );
+  const [savingToggleKey, setSavingToggleKey] = useState<WhatsAppAutomationKey | null>(null);
 
   useEffect(() => {
     if (!data?.account) return;
     const acc = data.account;
-    setCountryCode(acc.countryCode || DEFAULT_COUNTRY_CODE);
-    setPhoneNumber(acc.phoneNumber || '');
-    setBusinessName(acc.businessName || data.restaurantName || tenant?.name || '');
-    setGreetingMessage(
-      acc.greetingMessage || buildDefaultWhatsAppGreeting(data.restaurantName || tenant?.name || '')
-    );
-    setShowOnWebsite(acc.showOnWebsite !== false);
-    setEnableOrderUpdates(acc.enableOrderUpdates !== false);
-    setEnableTableBooking(acc.enableTableBooking !== false);
-    setEnableMenuSharing(acc.enableMenuSharing !== false);
-    setFormError('');
-  }, [data, tenant?.name]);
+    if (acc.qrGateway?.configured) {
+      setQrStep('configure');
+    }
+    setGatewayUrl(acc.qrGateway?.gatewayUrl || '');
+    setGatewayPin('');
+    setAutomations({
+      ...buildDefaultWhatsAppAutomations(),
+      ...(acc.automations || {}),
+    });
+  }, [data]);
 
-  const saveMutation = useMutation({
+  function applyUpdatedPayload(updated: WhatsAppApiPayload) {
+    qc.setQueryData(['whatsapp-account', tenant?.id], updated);
+    qc.invalidateQueries({ queryKey: ['bootstrap'] });
+    qc.invalidateQueries({ queryKey: ['public-restaurant-site'] });
+  }
+
+  // Self-hosted QR gateway save/remove
+  const saveGatewayMutation = useMutation({
     mutationFn: () =>
-      apiFetch<WhatsAppApiPayload>('/api/whatsapp', {
+      apiFetch<WhatsAppApiPayload>('/api/whatsapp/qr-gateway', {
         method: 'PUT',
         body: JSON.stringify({
-          countryCode,
-          phoneNumber,
-          businessName,
-          greetingMessage,
-          showOnWebsite,
-          enableOrderUpdates,
-          enableTableBooking,
-          enableMenuSharing,
+          gatewayUrl: gatewayUrl.trim(),
+          pin: gatewayPin.trim(),
         }),
       }),
     onSuccess: (updated) => {
-      qc.setQueryData(['whatsapp-account', tenant?.id], updated);
-      qc.invalidateQueries({ queryKey: ['bootstrap'] });
-      qc.invalidateQueries({ queryKey: ['public-restaurant-site'] });
-      setFormError('');
+      applyUpdatedPayload(updated);
+      setGatewayPin('');
+      setGatewayError('');
       addToast({
         type: 'success',
-        title: 'WhatsApp account linked',
-        description: `${updated.account.displayNumber} is now active across your workspace and storefront.`,
+        title: 'QR gateway saved',
+        description: 'You can now generate QR codes for up to 2 WhatsApp accounts.',
       });
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Could not link WhatsApp account.';
-      setFormError(msg);
-      addToast({ type: 'error', title: 'Could not save WhatsApp', description: msg });
+      const msg = err instanceof Error ? err.message : 'Could not save QR gateway settings.';
+      setGatewayError(msg);
+      addToast({ type: 'error', title: 'Gateway save failed', description: msg });
     },
   });
 
-  const disconnectMutation = useMutation({
+  const removeGatewayMutation = useMutation({
     mutationFn: () =>
-      apiFetch<WhatsAppApiPayload>('/api/whatsapp', {
-        method: 'DELETE',
-      }),
+      apiFetch<WhatsAppApiPayload>('/api/whatsapp/qr-gateway', { method: 'DELETE' }),
     onSuccess: (updated) => {
-      qc.setQueryData(['whatsapp-account', tenant?.id], updated);
-      qc.invalidateQueries({ queryKey: ['bootstrap'] });
-      qc.invalidateQueries({ queryKey: ['public-restaurant-site'] });
-      setDisconnectOpen(false);
-      setPhoneNumber('');
-      setFormError('');
+      applyUpdatedPayload(updated);
+      setRemoveGatewayOpen(false);
+      setGatewayUrl('');
+      setGatewayPin('');
+      setSlotQrImages({});
+      setSlotErrors({});
+      setGatewayError('');
+      setQrStep('guide');
       addToast({
         type: 'info',
-        title: 'WhatsApp account disconnected',
-        description: 'You can link another WhatsApp number anytime.',
+        title: 'QR gateway removed',
+        description: 'Server URL, PIN, and linked QR slots were cleared.',
       });
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Could not disconnect WhatsApp account.';
-      addToast({ type: 'error', title: 'Disconnect failed', description: msg });
+      const msg = err instanceof Error ? err.message : 'Could not remove QR gateway.';
+      addToast({ type: 'error', title: 'Remove failed', description: msg });
     },
   });
 
-  const livePreview = normalizeWhatsAppInput({ countryCode, phoneNumber });
-  const isConnected = Boolean(data?.account?.connected);
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const check = normalizeWhatsAppInput({ countryCode, phoneNumber });
-    if (!check.ok) {
-      setFormError(check.error || 'Enter a valid WhatsApp phone number.');
-      return;
+  async function handleToggleAutomation(key: WhatsAppAutomationKey) {
+    const nextValue = !automations[key];
+    const previous = { ...automations };
+    setAutomations((curr) => ({ ...curr, [key]: nextValue }));
+    setSavingToggleKey(key);
+    try {
+      const updated = await apiFetch<WhatsAppApiPayload>('/api/whatsapp/automations', {
+        method: 'PATCH',
+        body: JSON.stringify({ automations: { [key]: nextValue } }),
+      });
+      applyUpdatedPayload(updated);
+    } catch (err: unknown) {
+      setAutomations(previous);
+      const msg = err instanceof Error ? err.message : 'Could not save trigger preference.';
+      addToast({ type: 'error', title: 'Update failed', description: msg });
+    } finally {
+      setSavingToggleKey((curr) => (curr === key ? null : curr));
     }
-    setFormError('');
-    saveMutation.mutate();
   }
 
-  function handleUseRestaurantPhone() {
-    if (!data?.restaurantPhone) return;
-    setPhoneNumber(data.restaurantPhone);
-    setFormError('');
+  async function handleConnectQrSlot(slot: WhatsAppQrSlotNumber) {
+    setSlotBusy((prev) => ({ ...prev, [slot]: 'connect' }));
+    setSlotErrors((prev) => ({ ...prev, [slot]: '' }));
+    try {
+      const res = await apiFetch<QrConnectResponse>(
+        `/api/whatsapp/qr-gateway/accounts/${slot}/connect`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        }
+      );
+      if (res.qrDataUrl) {
+        setSlotQrImages((prev) => ({ ...prev, [slot]: res.qrDataUrl }));
+      } else if (res.status === 'connected') {
+        setSlotQrImages((prev) => {
+          const copy = { ...prev };
+          delete copy[slot];
+          return copy;
+        });
+      }
+      qc.setQueryData<WhatsAppApiPayload | undefined>(
+        ['whatsapp-account', tenant?.id],
+        (current) =>
+          current
+            ? {
+                ...current,
+                account: { ...current.account, qrAccounts: res.qrAccounts },
+              }
+            : current
+      );
+      addToast({
+        type: res.status === 'connected' ? 'success' : 'info',
+        title:
+          res.status === 'connected'
+            ? `Account ${slot} connected`
+            : `QR ready for Account ${slot}`,
+        description:
+          res.status === 'connected'
+            ? res.phoneNumber || 'WhatsApp session is active.'
+            : 'Open WhatsApp on your phone → Linked Devices → Scan QR.',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not request QR code.';
+      setSlotErrors((prev) => ({ ...prev, [slot]: msg }));
+      addToast({ type: 'error', title: `Account ${slot} failed`, description: msg });
+    } finally {
+      setSlotBusy((prev) => ({ ...prev, [slot]: null }));
+    }
+  }
+
+  async function handleCheckQrSlotStatus(slot: WhatsAppQrSlotNumber) {
+    setSlotBusy((prev) => ({ ...prev, [slot]: 'status' }));
+    setSlotErrors((prev) => ({ ...prev, [slot]: '' }));
+    try {
+      const res = await apiFetch<QrStatusResponse>(
+        `/api/whatsapp/qr-gateway/accounts/${slot}/status`
+      );
+      if (res.status === 'connected') {
+        setSlotQrImages((prev) => {
+          const copy = { ...prev };
+          delete copy[slot];
+          return copy;
+        });
+      }
+      qc.setQueryData<WhatsAppApiPayload | undefined>(
+        ['whatsapp-account', tenant?.id],
+        (current) =>
+          current
+            ? {
+                ...current,
+                account: { ...current.account, qrAccounts: res.qrAccounts },
+              }
+            : current
+      );
+      addToast({
+        type: res.status === 'connected' ? 'success' : 'info',
+        title: `Account ${slot}: ${getSlotStatusMeta(res.status).label}`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not check status.';
+      setSlotErrors((prev) => ({ ...prev, [slot]: msg }));
+    } finally {
+      setSlotBusy((prev) => ({ ...prev, [slot]: null }));
+    }
+  }
+
+  async function handleUnlinkQrSlot(slot: WhatsAppQrSlotNumber) {
+    setSlotBusy((prev) => ({ ...prev, [slot]: 'unlink' }));
+    setSlotErrors((prev) => ({ ...prev, [slot]: '' }));
+    try {
+      const updated = await apiFetch<WhatsAppApiPayload>(
+        `/api/whatsapp/qr-gateway/accounts/${slot}`,
+        { method: 'DELETE' }
+      );
+      applyUpdatedPayload(updated);
+      setSlotQrImages((prev) => {
+        const copy = { ...prev };
+        delete copy[slot];
+        return copy;
+      });
+      addToast({ type: 'info', title: `Account ${slot} disconnected` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not disconnect account.';
+      setSlotErrors((prev) => ({ ...prev, [slot]: msg }));
+    } finally {
+      setSlotBusy((prev) => ({ ...prev, [slot]: null }));
+    }
+  }
+
+  function handleGatewaySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const urlCheck = validateWhatsAppGatewayUrl(gatewayUrl);
+    if (!urlCheck.ok) {
+      setGatewayError(urlCheck.error || 'Enter a valid hosted gateway URL.');
+      return;
+    }
+    const hasExistingPin = Boolean(data?.account.qrGateway?.hasPin);
+    if (gatewayPin.trim() || !hasExistingPin) {
+      const pinCheck = validateGatewayPin(gatewayPin);
+      if (!pinCheck.ok) {
+        setGatewayError(pinCheck.error || 'Enter an exact 6-digit PIN.');
+        return;
+      }
+    }
+    setGatewayError('');
+    saveGatewayMutation.mutate();
   }
 
   if (isLoading) {
@@ -158,20 +360,11 @@ export function WhatsAppView({ tenant }: { tenant?: Tenant }) {
       <div className="space-y-6">
         <PageHeader
           title="WhatsApp"
-          description="Link your restaurant WhatsApp account to connect directly with guests, share your digital menu, and handle inquiries."
+          description="Link up to 2 WhatsApp accounts via QR code and control which events trigger messages."
         />
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7">
-            <DataPanel title="WhatsApp Account">
-              <SkeletonBlock rows={5} />
-            </DataPanel>
-          </div>
-          <div className="lg:col-span-5">
-            <DataPanel title="WhatsApp Chat QR">
-              <SkeletonBlock rows={4} />
-            </DataPanel>
-          </div>
-        </div>
+        <DataPanel title="Connection setup">
+          <SkeletonBlock rows={5} />
+        </DataPanel>
       </div>
     );
   }
@@ -181,7 +374,7 @@ export function WhatsAppView({ tenant }: { tenant?: Tenant }) {
       <div className="space-y-6">
         <PageHeader
           title="WhatsApp"
-          description="Link your restaurant WhatsApp account for guest chat, menu sharing, and direct inquiries."
+          description="Connect WhatsApp for automated order alerts and guest messaging."
         />
         <DataPanel title="Unable to load WhatsApp settings">
           <div className="py-6 text-center space-y-3">
@@ -201,406 +394,569 @@ export function WhatsAppView({ tenant }: { tenant?: Tenant }) {
     );
   }
 
-  const linkedDateLabel = data.account.linkedAt
-    ? new Date(data.account.linkedAt).toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      })
-    : null;
+  const qrGateway = data.account.qrGateway;
+  const qrAccounts =
+    data.account.qrAccounts && data.account.qrAccounts.length > 0
+      ? data.account.qrAccounts.slice(0, MAX_QR_LINKED_ACCOUNTS)
+      : buildDefaultQrAccounts();
+  const connectedQrCount = qrAccounts.filter((a) => a.status === 'connected').length;
+  const enabledTriggersCount = WHATSAPP_AUTOMATION_DEFINITIONS.filter(
+    (d) => automations[d.key]
+  ).length;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="WhatsApp"
-        description="Link your restaurant WhatsApp number to power direct guest chats, printable WhatsApp QR codes, and website inquiries."
-        actions={
-          isConnected && data.chatUrl ? (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={data.chatUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>Open WhatsApp Chat</span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-85" />
-              </a>
-            </div>
-          ) : undefined
-        }
+        description="Link your WhatsApp accounts using QR code and choose which restaurant events send messages."
       />
 
-      {/* Connection Status Banner */}
+      {/* Connection Method Selector (Official API Key disabled, QR Code active) */}
       <div
-        data-testid="whatsapp-status-banner"
-        className={`rounded-xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-          isConnected
-            ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70'
-            : 'bg-white dark:bg-[#181F26] border-stone-200 dark:border-stone-800'
-        }`}
+        role="tablist"
+        aria-label="WhatsApp connection method"
+        className="grid grid-cols-1 md:grid-cols-2 gap-3"
       >
-        <div className="flex items-start gap-3.5 min-w-0">
-          <div
-            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
-              isConnected
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400'
-            }`}
-          >
-            <MessageCircle className="w-5 h-5" />
-          </div>
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm sm:text-base font-semibold text-stone-900 dark:text-stone-100">
-                {isConnected ? 'WhatsApp Account Connected' : 'No WhatsApp Account Linked'}
-              </h2>
-              {isConnected && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Active</span>
-                </span>
-              )}
-            </div>
-            {isConnected ? (
-              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300">
-                <span className="font-mono-num font-semibold text-stone-900 dark:text-stone-100">
-                  {data.account.displayNumber}
-                </span>
-                {' · '}
-                <span>{data.account.businessName || data.restaurantName}</span>
-                {linkedDateLabel ? ` · Linked ${linkedDateLabel}` : ''}
-              </p>
-            ) : (
-              <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
-                Add your restaurant WhatsApp or WhatsApp Business number below to enable one-tap
-                guest messaging and QR chat links.
-              </p>
-            )}
-          </div>
-        </div>
-
-        {isConnected && (
-          <button
-            type="button"
-            onClick={() => setDisconnectOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border border-red-200 dark:border-red-900/70 bg-white dark:bg-[#181F26] hover:bg-red-50 dark:hover:bg-red-950/40 text-red-700 dark:text-red-400 text-xs font-semibold transition-colors shrink-0 self-start sm:self-center"
-          >
-            <Unlink className="w-3.5 h-3.5" />
-            <span>Disconnect</span>
-          </button>
-        )}
-      </div>
-
-      {/* Main 2-Column Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Link / Configure WhatsApp Account Form */}
-        <div className="lg:col-span-7 space-y-6">
-          <DataPanel
-            title={isConnected ? 'Linked WhatsApp Details' : 'Link Your WhatsApp Account'}
-            subtitle="Changes save directly to your restaurant workspace and sync with your public website."
-          >
-            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-              {/* Country Code + Phone Number */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="whatsapp-phone-input"
-                    className="block text-sm font-medium text-stone-800 dark:text-stone-200"
-                  >
-                    WhatsApp Number <span className="text-red-600">*</span>
-                  </label>
-                  {data.restaurantPhone && !phoneNumber && (
-                    <button
-                      type="button"
-                      onClick={handleUseRestaurantPhone}
-                      className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline"
-                    >
-                      Use restaurant phone ({data.restaurantPhone})
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  <div className="sm:col-span-4">
-                    <label htmlFor="whatsapp-country-code" className="sr-only">
-                      Country Code
-                    </label>
-                    <select
-                      id="whatsapp-country-code"
-                      value={countryCode}
-                      onChange={(e) => {
-                        setCountryCode(e.target.value);
-                        if (formError) setFormError('');
-                      }}
-                      className="w-full min-h-[44px] px-3 py-2.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/30 focus:border-amber-700"
-                    >
-                      {WHATSAPP_COUNTRY_CODES.map((opt) => (
-                        <option key={opt.code} value={opt.code}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="sm:col-span-8 relative">
-                    <Phone className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="whatsapp-phone-input"
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel-national"
-                      value={phoneNumber}
-                      onChange={(e) => {
-                        setPhoneNumber(e.target.value);
-                        if (formError) setFormError('');
-                      }}
-                      placeholder="98765 43210"
-                      className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm font-mono-num text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/30 focus:border-amber-700"
-                    />
-                  </div>
-                </div>
-
-                {formError ? (
-                  <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
-                    {formError}
-                  </p>
-                ) : livePreview.ok ? (
-                  <p className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      Formatted as{' '}
-                      <strong className="font-mono-num">{livePreview.displayNumber}</strong> (wa.me/
-                      {livePreview.e164Digits})
-                    </span>
-                  </p>
-                ) : (
-                  <p className="text-xs text-stone-500 dark:text-stone-400">
-                    Works with both regular WhatsApp and WhatsApp Business numbers.
-                  </p>
-                )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          aria-disabled="true"
+          disabled
+          data-testid="whatsapp-mode-official"
+          className="text-left p-4 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/40 opacity-60 cursor-not-allowed"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-stone-200/80 dark:bg-stone-800 text-stone-500 dark:text-stone-400">
+                <KeyRound className="w-4 h-4" />
               </div>
-
-              {/* Business Display Name */}
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="whatsapp-business-name"
-                  className="block text-sm font-medium text-stone-800 dark:text-stone-200"
-                >
-                  WhatsApp Display Name
-                </label>
-                <input
-                  id="whatsapp-business-name"
-                  type="text"
-                  maxLength={80}
-                  value={businessName}
-                  onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder={data.restaurantName || 'Your Restaurant Name'}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/30 focus:border-amber-700"
-                />
-              </div>
-
-              {/* Default Customer Greeting Message */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="whatsapp-greeting-message"
-                    className="block text-sm font-medium text-stone-800 dark:text-stone-200"
-                  >
-                    Pre-filled Guest Greeting Message
-                  </label>
-                  <span className="text-[11px] font-mono-num text-stone-400">
-                    {greetingMessage.length}/400
-                  </span>
-                </div>
-                <textarea
-                  id="whatsapp-greeting-message"
-                  rows={3}
-                  maxLength={400}
-                  value={greetingMessage}
-                  onChange={(e) => setGreetingMessage(e.target.value)}
-                  placeholder="Hello! I would like to view the menu or place an inquiry."
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/30 focus:border-amber-700 resize-y"
-                />
-                <p className="text-xs text-stone-500 dark:text-stone-400">
-                  Pre-fills automatically in WhatsApp when a guest clicks your website button or
-                  scans your WhatsApp QR code.
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-stone-600 dark:text-stone-300">
+                  Link Official WhatsApp API Key
+                </p>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
+                  Official Meta WhatsApp Business Cloud API integration is currently disabled.
                 </p>
               </div>
+            </div>
+            <span className="text-[11px] font-medium shrink-0 text-stone-500 dark:text-stone-400">
+              Disabled
+            </span>
+          </div>
+        </button>
 
-              {/* Integration Channels */}
-              <div className="pt-2 border-t border-stone-200 dark:border-stone-800 space-y-3">
-                <div>
-                  <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                    Where WhatsApp Is Active
-                  </h3>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                    Choose how guests and staff use your linked WhatsApp account.
-                  </p>
+        <div
+          role="tab"
+          aria-selected={true}
+          data-testid="whatsapp-mode-qr"
+          className="text-left p-4 rounded-xl border border-amber-700 bg-amber-50/60 dark:bg-amber-950/25"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-amber-700 text-white">
+                <QrCode className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  Link Using QR Code
+                </p>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
+                  Self-hosted unofficial WhatsApp gateway via URL, 6-digit PIN, and phone QR scan (max 2 accounts).
+                </p>
+              </div>
+            </div>
+            <span
+              className={`text-[11px] font-medium shrink-0 font-mono-num ${
+                connectedQrCount > 0
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : qrGateway?.configured
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-stone-500 dark:text-stone-400'
+              }`}
+            >
+              {connectedQrCount > 0
+                ? `${connectedQrCount}/2 linked`
+                : qrGateway?.configured
+                ? 'Configured'
+                : 'Active'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Self-Hosted QR Code Gateway (2-Step Flow, Max 2 Accounts) */}
+      {qrStep === 'guide' && (
+        <DataPanel
+          title="Link WhatsApp Using QR Code"
+          subtitle="Host the self-hosted gateway repository on your server, then continue to enter your URL and 6-digit PIN."
+        >
+          <div className="space-y-5">
+            {/* GitHub Repository Box */}
+            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 flex items-center justify-center shrink-0">
+                    <Github className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                      Self-Hosted WhatsApp Gateway Repository
+                    </h3>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
+                      Deploy this repository on your own HTTPS server and protect it with a 6-digit PIN. Up to 2 WhatsApp accounts can be linked per restaurant.
+                    </p>
+                  </div>
                 </div>
+                <a
+                  href={data.gatewayRepoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="whatsapp-gateway-repo-link"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-100 shrink-0 transition-colors"
+                >
+                  <span>Open on GitHub</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
 
-                <div className="space-y-2.5">
-                  <label className="flex items-start gap-3 p-3 rounded-xl border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-900/40 cursor-pointer transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={showOnWebsite}
-                      onChange={(e) => setShowOnWebsite(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-amber-700 focus:ring-amber-600"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-stone-900 dark:text-stone-100">
-                        Public Website & Contact Page
-                      </span>
-                      <span className="block text-xs text-stone-500 dark:text-stone-400">
-                        Show your linked WhatsApp chat button across your restaurant storefront and
-                        footer.
-                      </span>
-                    </span>
-                  </label>
+              <div className="pt-2 border-t border-stone-200/80 dark:border-stone-800 text-xs text-stone-600 dark:text-stone-400 space-y-1">
+                <p className="font-medium text-stone-800 dark:text-stone-200">
+                  Expected gateway endpoints (authenticated via{' '}
+                  <code className="font-mono-num">x-gateway-pin</code> header):
+                </p>
+                <p className="font-mono-num text-[11px] break-all">
+                  POST /api/sessions/slot-1/qr &nbsp;·&nbsp; GET /api/sessions/slot-1/status
+                  &nbsp;·&nbsp; POST /api/sessions/slot-1/logout
+                </p>
+                <p className="font-mono-num text-[11px] break-all">
+                  POST /api/sessions/slot-2/qr &nbsp;·&nbsp; GET /api/sessions/slot-2/status
+                  &nbsp;·&nbsp; POST /api/sessions/slot-2/logout
+                </p>
+              </div>
+            </div>
 
-                  <label className="flex items-start gap-3 p-3 rounded-xl border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-900/40 cursor-pointer transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={enableOrderUpdates}
-                      onChange={(e) => setEnableOrderUpdates(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-amber-700 focus:ring-amber-600"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-stone-900 dark:text-stone-100">
-                        Order Ready & Takeaway Alerts
-                      </span>
-                      <span className="block text-xs text-stone-500 dark:text-stone-400">
-                        Use quick WhatsApp templates to notify guests when takeaway or delivery
-                        orders are ready.
-                      </span>
-                    </span>
-                  </label>
-
-                  <label className="flex items-start gap-3 p-3 rounded-xl border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-900/40 cursor-pointer transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={enableTableBooking}
-                      onChange={(e) => setEnableTableBooking(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-amber-700 focus:ring-amber-600"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-stone-900 dark:text-stone-100">
-                        Table Reservation & Group Inquiries
-                      </span>
-                      <span className="block text-xs text-stone-500 dark:text-stone-400">
-                        Let guests reach your front desk on WhatsApp for family dining and table
-                        confirmations.
-                      </span>
-                    </span>
-                  </label>
-
-                  <label className="flex items-start gap-3 p-3 rounded-xl border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-900/40 cursor-pointer transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={enableMenuSharing}
-                      onChange={(e) => setEnableMenuSharing(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-amber-700 focus:ring-amber-600"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-stone-900 dark:text-stone-100">
-                        Digital Menu Sharing
-                      </span>
-                      <span className="block text-xs text-stone-500 dark:text-stone-400">
-                        Include your live digital menu URL in quick-share WhatsApp messages.
-                      </span>
-                    </span>
-                  </label>
+            {/* Contact Details for Unofficial WhatsApp Setup */}
+            <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 p-4 space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-amber-700 text-white flex items-center justify-center shrink-0">
+                  <LifeBuoy className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                    Need help setting up unofficial WhatsApp?
+                  </h3>
+                  <p className="text-xs text-stone-600 dark:text-stone-300 mt-0.5 leading-relaxed">
+                    Contact our team to get help hosting the unofficial WhatsApp QR gateway and
+                    generating your 6-digit PIN.
+                  </p>
                 </div>
               </div>
 
-              {/* Submit Actions */}
-              <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 <a
-                  href={`/site/${encodeURIComponent(data.restaurantSlug)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 dark:text-stone-400 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
+                  href={`mailto:${SUPPORT_CONTACTS.supportEmail}?subject=Unofficial%20WhatsApp%20QR%20Setup`}
+                  className="flex items-center gap-2 p-2.5 rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-stone-800 dark:text-stone-200 hover:border-amber-600 transition-colors min-w-0"
                 >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>Preview Public Website</span>
-                  <ExternalLink className="w-3 h-3" />
+                  <Mail className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span className="truncate">{SUPPORT_CONTACTS.supportEmail}</span>
                 </a>
+                <a
+                  href={SUPPORT_CONTACTS.phoneHref}
+                  className="flex items-center gap-2 p-2.5 rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-stone-800 dark:text-stone-200 hover:border-amber-600 transition-colors min-w-0"
+                >
+                  <Phone className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span className="font-mono-num truncate">{SUPPORT_CONTACTS.phoneDisplay}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings/support')}
+                  className="flex items-center gap-2 p-2.5 rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-stone-800 dark:text-stone-200 hover:border-amber-600 transition-colors min-w-0"
+                >
+                  <Clock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span className="truncate">Open Support Ticket</span>
+                </button>
+              </div>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                Support hours: {SUPPORT_CONTACTS.hours} · Typical reply:{' '}
+                {SUPPORT_CONTACTS.responseSla}
+              </p>
+            </div>
 
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+              <button
+                type="button"
+                data-testid="whatsapp-qr-continue-btn"
+                onClick={() => setQrStep('configure')}
+                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold transition-colors"
+              >
+                <span>Continue</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </DataPanel>
+      )}
+
+      {qrStep === 'configure' && (
+        <div className="space-y-5">
+          {/* Gateway URL + 6-digit PIN form */}
+          <DataPanel
+            title="Hosted Gateway Connection"
+            subtitle="Enter the HTTPS URL of your hosted gateway repository and your 6-digit numeric PIN."
+            action={
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setQrStep('guide')}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Setup Guide</span>
+                </button>
+                {qrGateway?.configured && (
+                  <button
+                    type="button"
+                    onClick={() => setRemoveGatewayOpen(true)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-red-700 dark:text-red-400 hover:underline"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+            }
+          >
+            <form onSubmit={handleGatewaySubmit} className="space-y-4" noValidate>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <div className="md:col-span-8 space-y-1.5">
+                  <label
+                    htmlFor="wa-gateway-url"
+                    className="block text-xs font-medium text-stone-700 dark:text-stone-300"
+                  >
+                    Hosted Gateway URL <span className="text-red-600">*</span>
+                  </label>
+                  <div className="relative">
+                    <Server className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="wa-gateway-url"
+                      type="url"
+                      value={gatewayUrl}
+                      onChange={(e) => {
+                        setGatewayUrl(e.target.value);
+                        if (gatewayError) setGatewayError('');
+                      }}
+                      placeholder="https://wa.yourdomain.com"
+                      className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/25 focus:border-amber-700"
+                    />
+                  </div>
+                </div>
+
+                <div className="md:col-span-4 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="wa-gateway-pin"
+                      className="block text-xs font-medium text-stone-700 dark:text-stone-300"
+                    >
+                      6-Digit PIN <span className="text-red-600">*</span>
+                    </label>
+                    {qrGateway?.hasPin && (
+                      <span className="text-[11px] font-mono-num text-emerald-700 dark:text-emerald-400">
+                        Saved ({qrGateway.pinMasked})
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="wa-gateway-pin"
+                      type={showGatewayPin ? 'text' : 'password'}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      autoComplete="new-password"
+                      value={gatewayPin}
+                      onChange={(e) => {
+                        setGatewayPin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                        if (gatewayError) setGatewayError('');
+                      }}
+                      placeholder={qrGateway?.hasPin ? 'Keep saved' : '000000'}
+                      className="w-full min-h-[42px] pl-3 pr-10 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm font-mono-num tracking-[0.25em] text-stone-900 dark:text-stone-100 placeholder:tracking-normal placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/25 focus:border-amber-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGatewayPin((v) => !v)}
+                      aria-label={showGatewayPin ? 'Hide PIN' : 'Show PIN'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                    >
+                      {showGatewayPin ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {gatewayError && (
+                <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                  {gatewayError}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-stone-100 dark:border-stone-800/80">
+                <p className="text-xs text-stone-500 dark:text-stone-400 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>
+                    Only public HTTPS/HTTP hosts are allowed; local and private IPs are blocked.
+                  </span>
+                </p>
                 <button
                   type="submit"
-                  disabled={saveMutation.isPending}
-                  data-testid="whatsapp-save-button"
-                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors shadow-sm"
+                  disabled={saveGatewayMutation.isPending}
+                  data-testid="whatsapp-gateway-save-btn"
+                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
                 >
-                  {isConnected ? (
-                    <>
-                      <Save className="w-4 h-4" />
-                      <span>
-                        {saveMutation.isPending ? 'Saving...' : 'Save WhatsApp Settings'}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Link2 className="w-4 h-4" />
-                      <span>
-                        {saveMutation.isPending ? 'Linking...' : 'Link WhatsApp Account'}
-                      </span>
-                    </>
-                  )}
+                  <Save className="w-4 h-4" />
+                  <span>
+                    {saveGatewayMutation.isPending ? 'Saving...' : 'Save Gateway URL & PIN'}
+                  </span>
                 </button>
               </div>
             </form>
           </DataPanel>
-        </div>
 
-        {/* Right: QR Code, Direct Link & Templates */}
-        <div className="lg:col-span-5">
-          <WhatsAppQrCard
-            account={data.account}
-            chatUrl={data.chatUrl}
-            qrCodeDataUrl={data.qrCodeDataUrl}
-            restaurantName={data.restaurantName}
-            restaurantSlug={data.restaurantSlug}
-            publicWebsiteUrl={data.publicWebsiteUrl}
-            digitalMenuUrl={data.digitalMenuUrl}
-            onCopied={(label) => addToast({ type: 'success', title: label })}
-          />
+          {/* Linked QR Accounts (Strict Max 2) */}
+          <DataPanel
+            title={`Linked WhatsApp Accounts (${connectedQrCount}/${MAX_QR_LINKED_ACCOUNTS})`}
+            subtitle="Maximum 2 WhatsApp accounts can be linked by scanning the QR code from your phone."
+          >
+            {!qrGateway?.configured ? (
+              <div className="py-6 text-center rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-900/30">
+                <Smartphone className="w-7 h-7 mx-auto text-stone-400" />
+                <p className="mt-2 text-sm font-medium text-stone-800 dark:text-stone-200">
+                  Save your gateway URL &amp; 6-digit PIN first
+                </p>
+                <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400 max-w-sm mx-auto">
+                  Once saved, generate live QR codes for Account 1 and Account 2 directly from your
+                  hosted server.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {qrAccounts.map((slotAcc) => {
+                  const meta = getSlotStatusMeta(slotAcc.status);
+                  const busy = slotBusy[slotAcc.slot];
+                  const qrImg = slotQrImages[slotAcc.slot];
+                  const localErr = slotErrors[slotAcc.slot] || slotAcc.lastError;
+                  return (
+                    <div
+                      key={slotAcc.slot}
+                      data-testid={`whatsapp-qr-slot-${slotAcc.slot}`}
+                      className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 p-4 flex flex-col gap-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                            Account {slotAcc.slot} · {slotAcc.label}
+                          </h3>
+                          {slotAcc.status === 'connected' ? (
+                            <p className="text-xs text-stone-600 dark:text-stone-300 font-mono-num mt-0.5 truncate">
+                              {slotAcc.phoneNumber || slotAcc.displayName || 'Active session'}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                              Slot {slotAcc.slot} of {MAX_QR_LINKED_ACCOUNTS}
+                            </p>
+                          )}
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium shrink-0 ${meta.className}`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${meta.dotClass}`} />
+                          <span>{meta.label}</span>
+                        </span>
+                      </div>
+
+                      {qrImg && slotAcc.status !== 'connected' && (
+                        <div className="flex flex-col items-center bg-white rounded-xl border border-stone-200 p-3 text-center">
+                          <img
+                            src={qrImg}
+                            alt={`Scan QR to link WhatsApp Account ${slotAcc.slot}`}
+                            className="w-44 h-44 object-contain"
+                          />
+                          <p className="mt-2 text-[11px] text-stone-600 leading-relaxed">
+                            WhatsApp → Linked Devices → Link a Device → Scan this code
+                          </p>
+                        </div>
+                      )}
+
+                      {localErr && (
+                        <div className="flex items-start gap-2 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 p-2.5 text-xs text-red-700 dark:text-red-300">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{localErr}</span>
+                        </div>
+                      )}
+
+                      <div className="mt-auto flex flex-wrap items-center gap-2">
+                        {slotAcc.status !== 'connected' && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busy)}
+                            onClick={() => handleConnectQrSlot(slotAcc.slot)}
+                            data-testid={`whatsapp-qr-generate-${slotAcc.slot}`}
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            <span>
+                              {busy === 'connect'
+                                ? 'Requesting...'
+                                : qrImg
+                                ? 'Refresh QR'
+                                : 'Generate QR Code'}
+                            </span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => handleCheckQrSlotStatus(slotAcc.slot)}
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-60 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>{busy === 'status' ? 'Checking...' : 'Check Status'}</span>
+                        </button>
+
+                        {(slotAcc.status === 'connected' || slotAcc.status === 'qr_pending') && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busy)}
+                            onClick={() => handleUnlinkQrSlot(slotAcc.slot)}
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-white dark:bg-[#181F26] hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60 text-xs font-medium text-red-700 dark:text-red-400 transition-colors"
+                          >
+                            <Unlink className="w-3.5 h-3.5" />
+                            <span>Disconnect</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </DataPanel>
         </div>
+      )}
+
+      {/* Message Trigger Automation Toggles */}
+      <DataPanel
+        title="WhatsApp Message Triggers"
+        subtitle="Turn each toggle on or off to choose exactly when WhatsApp messages are sent."
+        action={
+          <span className="text-xs font-mono-num text-stone-500 dark:text-stone-400">
+            {enabledTriggersCount} of {WHATSAPP_AUTOMATION_DEFINITIONS.length} enabled
+          </span>
+        }
+      >
+        <div className="space-y-6">
+          {WHATSAPP_AUTOMATION_GROUPS.map((group) => {
+            const items = WHATSAPP_AUTOMATION_DEFINITIONS.filter((d) => d.group === group);
+            return (
+              <div key={group} className="space-y-2.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">
+                  {group}
+                </h3>
+                <div className="divide-y divide-stone-100 dark:divide-stone-800/80 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26]">
+                  {items.map((item) => {
+                    const enabled = Boolean(automations[item.key]);
+                    const isSaving = savingToggleKey === item.key;
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex items-center justify-between gap-4 px-4 py-3.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
+                            {item.label}
+                          </p>
+                          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
+                            {item.description}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          aria-label={item.label}
+                          data-testid={`whatsapp-toggle-${item.key}`}
+                          disabled={isSaving}
+                          onClick={() => handleToggleAutomation(item.key)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-amber-600/30 disabled:opacity-60 ${
+                            enabled
+                              ? 'border-amber-700 bg-amber-700'
+                              : 'border-stone-300 dark:border-stone-600 bg-stone-200 dark:bg-stone-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                              enabled ? 'translate-x-5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </DataPanel>
+
+      {/* Subtle Pointer to Website Click-to-Chat */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/30 text-xs text-stone-600 dark:text-stone-400">
+        <span className="inline-flex items-center gap-2">
+          <Globe className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+          <span>
+            Storefront Click-to-Chat number for your public website is managed in Website settings.
+          </span>
+        </span>
+        <Link
+          to="/website"
+          className="font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap"
+        >
+          Open Website Settings →
+        </Link>
       </div>
 
-      {/* Disconnect Confirmation Modal */}
+      {/* Confirmation Modal */}
       <ModalDialog
-        open={disconnectOpen}
-        onClose={() => setDisconnectOpen(false)}
-        title="Disconnect WhatsApp Account"
-        subtitle="Remove the currently linked WhatsApp number from this restaurant workspace."
+        open={removeGatewayOpen}
+        onClose={() => setRemoveGatewayOpen(false)}
+        title="Remove QR Gateway Settings"
+        subtitle="Clear your hosted gateway URL, 6-digit PIN, and both QR account slots."
         maxWidth="max-w-md"
       >
         <div className="space-y-4">
-          <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
-            Are you sure you want to unlink{' '}
-            <strong className="font-mono-num text-stone-900 dark:text-stone-100">
-              {data.account.displayNumber}
-            </strong>
-            ? Your WhatsApp QR code will pause until you link a number again.
+          <p className="text-sm text-stone-600 dark:text-stone-300">
+            You can reconnect later by entering your gateway URL and 6-digit PIN again.
           </p>
-          <div className="flex items-center justify-end gap-2.5 pt-2">
+          <div className="flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={() => setDisconnectOpen(false)}
-              className="min-h-[40px] px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+              onClick={() => setRemoveGatewayOpen(false)}
+              className="min-h-[38px] px-4 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-sm font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
             >
               Cancel
             </button>
             <button
               type="button"
-              disabled={disconnectMutation.isPending}
-              onClick={() => disconnectMutation.mutate()}
-              data-testid="confirm-disconnect-whatsapp-btn"
-              className="min-h-[40px] px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
+              disabled={removeGatewayMutation.isPending}
+              onClick={() => removeGatewayMutation.mutate()}
+              className="min-h-[38px] px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-semibold"
             >
-              {disconnectMutation.isPending ? 'Disconnecting...' : 'Disconnect WhatsApp'}
+              {removeGatewayMutation.isPending ? 'Removing...' : 'Remove Gateway'}
             </button>
           </div>
         </div>

@@ -36,8 +36,16 @@ import {
   customerWalletTransactions,
 } from '../../db/schema.ts';
 import crypto from 'crypto';
-import { and, desc, eq, inArray } from 'drizzle-orm';
-import { AuthedRequest, hashPassword, requireRoles } from '../../middleware/auth.ts';
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import { fireAutoBroadcastForTenant } from '../autoBroadcastService.ts';
+import {
+  AuthedRequest,
+  hashPassword,
+  requireAnyPermission,
+  requirePermission,
+  requireRoles,
+} from '../../middleware/auth.ts';
+import { findDuplicatePhoneAccount } from '../lib/phoneUniqueness.ts';
 import {
   calculateRecipeFoodCostPercent,
   isValidDishImageUrl,
@@ -46,29 +54,60 @@ import {
 } from '../../lib/restaurant-engine.ts';
 import { isWithinDateBounds, parseQueryDateBounds } from '../../lib/date-range.ts';
 import {
+  ALL_PERMISSION_KEYS,
   ASSIGNABLE_TEAM_ROLE_IDS,
   AssignableTeamRoleId,
   canEditOrRemoveTarget,
   getAssignableRoles,
+  getDefaultPermissionsForRole,
   getRoleDefaultJobTitle,
+  resolveEffectivePermissions,
+  sanitizePermissionList,
+  serializeCustomPermissions,
+  userHasPermission,
   validateTeamUpdateGuardrails,
 } from '../../lib/team-roles.ts';
 import { createNotification, recordAuditLog } from '../automation.ts';
 import { emitTenantEvent } from '../realtime.ts';
+import { getPlatformSettings } from '../platformSettingsStore.ts';
 import { computeWalletAdjustment } from '../../lib/qr-customer-auth.ts';
 import { summarizeCustomerDirectory } from '../../lib/customer-directory.ts';
 import QRCode from 'qrcode';
 import {
   extractGoogleVerificationCode,
   normalizeGoogleTagId,
+  validateWebsiteSlug,
 } from '../../lib/restaurant-website.ts';
+import dns from 'node:dns/promises';
 import {
+  DEFAULT_WHATSAPP_GATEWAY_REPO_URL,
+  WHATSAPP_AUTOMATION_DEFINITIONS,
+  buildDefaultQrAccounts,
+  buildDefaultWhatsAppAutomations,
   buildDefaultWhatsAppGreeting,
   buildWhatsAppChatUrl,
   extractWhatsAppAccountFromSocialJson,
+  isPrivateOrReservedIp,
+  maskSecret,
+  normalizeQrAccountsList,
+  normalizeWhatsAppAutomations,
   normalizeWhatsAppInput,
+  sanitizeTenantSocialLinksJson,
+  syncLegacyFlagsFromAutomations,
+  validateGatewayPin,
+  validateWhatsAppGatewayUrl,
   type WhatsAppAccountConfig,
+  type WhatsAppAutomationsMap,
+  type WhatsAppQrLinkedAccount,
+  type WhatsAppQrSlotNumber,
 } from '../../lib/whatsapp-account.ts';
+
+function sanitizeTenantForClient<T extends { socialLinksJson?: unknown }>(tenant: T): T {
+  return {
+    ...tenant,
+    socialLinksJson: sanitizeTenantSocialLinksJson(tenant.socialLinksJson),
+  };
+}
 
 export const managementRouter = Router();
 
@@ -77,7 +116,7 @@ export const managementRouter = Router();
 managementRouter.get('/bootstrap', async (req: AuthedRequest, res) => {
   try {
     const auth = req.auth!;
-    const [allTenants, allPlans, tenantBranches, announcements, unreadNotifs] = await Promise.all([
+    const [allTenants, allPlans, tenantBranches, announcements, unreadNotifs, ownerRows, platform] = await Promise.all([
       db.select().from(tenants).orderBy(tenants.id),
       db.select().from(subscriptionPlans).orderBy(subscriptionPlans.monthlyPriceInr),
       db.select().from(branches).where(eq(branches.tenantId, auth.tenantId)).orderBy(branches.id),
@@ -88,20 +127,43 @@ managementRouter.get('/bootstrap', async (req: AuthedRequest, res) => {
         .where(and(eq(notifications.tenantId, auth.tenantId), eq(notifications.isRead, false)))
         .orderBy(desc(notifications.createdAt))
         .limit(25),
+      db
+        .select({
+          id: users.id,
+          fullName: users.fullName,
+          email: users.email,
+          phone: users.phone,
+          avatarUrl: users.avatarUrl,
+          status: users.status,
+        })
+        .from(users)
+        .where(and(eq(users.tenantId, auth.tenantId), eq(users.role, 'owner')))
+        .limit(1),
+      getPlatformSettings(),
     ]);
 
     const currentTenant = allTenants.find((t) => t.id === auth.tenantId) || allTenants[0];
     const currentPlan = allPlans.find((p) => p.id === currentTenant?.planId) || allPlans[0];
+    const ownerProfile = ownerRows[0] || null;
 
     res.json({
       auth,
-      tenant: currentTenant,
+      owner: ownerProfile,
+      tenant: currentTenant ? sanitizeTenantForClient(currentTenant) : currentTenant,
       plan: currentPlan,
       tenants: allTenants.map((t) => ({ id: t.id, name: t.name, slug: t.slug, status: t.status })),
       branches: tenantBranches,
       plans: allPlans,
       announcements,
       unreadNotificationsCount: unreadNotifs.length,
+      platform: {
+        maintenanceMode: platform.maintenanceMode,
+        maintenanceMessage: platform.maintenanceMessage,
+        publicBannerEnabled: platform.publicBannerEnabled,
+        publicBannerText: platform.publicBannerText,
+        publicBannerTone: platform.publicBannerTone,
+        featureFlags: platform.featureFlagsJson,
+      },
     });
   } catch (error) {
     console.error('Bootstrap error:', error);
@@ -367,7 +429,7 @@ managementRouter.get('/menu', async (req: AuthedRequest, res) => {
   }
 });
 
-managementRouter.post('/menu/categories', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.post('/menu/categories', requirePermission('menu:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -484,7 +546,7 @@ function validateAndNormalizeAddons(
   return { ok: true, value: normalized };
 }
 
-managementRouter.post('/menu/items', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.post('/menu/items', requirePermission('menu:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -496,7 +558,8 @@ managementRouter.post('/menu/items', requireRoles(['manager']), async (req: Auth
       dietaryType: z.enum(['veg', 'non_veg', 'vegan', 'egg']).default('veg'),
       allergensJson: z.array(z.string()).optional(),
       ingredientsSummary: z.string().trim().max(300).optional(),
-      prepTimeMins: z.number().int().min(1).max(180).default(15),
+      prepTimeMins: z.number().int().min(0).max(180).default(15),
+      requiresCooking: z.boolean().default(true),
       isFeatured: z.boolean().default(false),
       isBestseller: z.boolean().default(false),
       variantsJson: z.array(menuVariantSchema).max(20).optional(),
@@ -548,7 +611,7 @@ managementRouter.post('/menu/items', requireRoles(['manager']), async (req: Auth
     let normalizedVariants: Array<{ name: string; priceDelta: number; offerPrice?: number | null }> = [];
     if (parsed.data.variantsJson && parsed.data.variantsJson.length > 0) {
       const variantCheck = validateAndNormalizeVariants(normalizedPrice, parsed.data.variantsJson);
-      if (!variantCheck.ok) {
+      if ('error' in variantCheck) {
         return res.status(400).json({ error: variantCheck.error });
       }
       normalizedVariants = variantCheck.value;
@@ -557,7 +620,7 @@ managementRouter.post('/menu/items', requireRoles(['manager']), async (req: Auth
     let normalizedAddons: Array<{ name: string; price: number }> = [];
     if (parsed.data.addonsJson && parsed.data.addonsJson.length > 0) {
       const addonCheck = validateAndNormalizeAddons(parsed.data.addonsJson);
-      if (!addonCheck.ok) {
+      if ('error' in addonCheck) {
         return res.status(400).json({ error: addonCheck.error });
       }
       normalizedAddons = addonCheck.value;
@@ -575,7 +638,8 @@ managementRouter.post('/menu/items', requireRoles(['manager']), async (req: Auth
         dietaryType: parsed.data.dietaryType,
         allergensJson: parsed.data.allergensJson || [],
         ingredientsSummary: parsed.data.ingredientsSummary || '',
-        prepTimeMins: parsed.data.prepTimeMins,
+        prepTimeMins: parsed.data.requiresCooking ? Math.max(1, parsed.data.prepTimeMins) : 0,
+        requiresCooking: parsed.data.requiresCooking,
         isFeatured: parsed.data.isFeatured,
         isBestseller: parsed.data.isBestseller,
         variantsJson: normalizedVariants,
@@ -594,7 +658,10 @@ managementRouter.post('/menu/items', requireRoles(['manager']), async (req: Auth
 });
 
 // Live Edit, Availability, Photo & Price Update (broadcasts immediately to Customer QR Menu & POS!)
-managementRouter.patch('/menu/items/:id', requireRoles(['manager', 'chef']), async (req: AuthedRequest, res) => {
+managementRouter.patch(
+  '/menu/items/:id',
+  requireAnyPermission(['menu:manage', 'menu:availability']),
+  async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const id = Number(req.params.id);
@@ -607,7 +674,8 @@ managementRouter.patch('/menu/items/:id', requireRoles(['manager', 'chef']), asy
       name: z.string().trim().min(1, 'Dish name is required').max(120).optional(),
       description: z.string().trim().max(500).optional(),
       dietaryType: z.enum(['veg', 'non_veg', 'vegan', 'egg']).optional(),
-      prepTimeMins: z.number().int().min(1).max(180).optional(),
+      prepTimeMins: z.number().int().min(0).max(180).optional(),
+      requiresCooking: z.boolean().optional(),
       availabilityStatus: z
         .enum(['available', 'temporarily_unavailable', 'out_of_stock', 'available_soon', 'hidden'])
         .optional(),
@@ -630,6 +698,18 @@ managementRouter.patch('/menu/items/:id', requireRoles(['manager', 'chef']), asy
     if (!parsed.success) {
       return res.status(400).json({
         error: parsed.error.issues[0]?.message || 'Invalid menu update.',
+      });
+    }
+
+    const nonAvailabilityKeys = Object.keys(parsed.data).filter(
+      (k) => k !== 'availabilityStatus' && parsed.data[k as keyof typeof parsed.data] !== undefined
+    );
+    if (
+      nonAvailabilityKeys.length > 0 &&
+      !userHasPermission(req.auth!.role, req.auth!.permissions, 'menu:manage')
+    ) {
+      return res.status(403).json({
+        error: 'You can only update dish availability. Editing dish details requires Manage menu permission.',
       });
     }
 
@@ -689,7 +769,7 @@ managementRouter.patch('/menu/items/:id', requireRoles(['manager', 'chef']), asy
       | undefined;
     if (parsed.data.variantsJson !== undefined) {
       const variantCheck = validateAndNormalizeVariants(effectiveBasePrice, parsed.data.variantsJson);
-      if (!variantCheck.ok) {
+      if ('error' in variantCheck) {
         return res.status(400).json({ error: variantCheck.error });
       }
       normalizedVariants = variantCheck.value;
@@ -698,7 +778,7 @@ managementRouter.patch('/menu/items/:id', requireRoles(['manager', 'chef']), asy
     let normalizedAddons: Array<{ name: string; price: number }> | undefined;
     if (parsed.data.addonsJson !== undefined) {
       const addonCheck = validateAndNormalizeAddons(parsed.data.addonsJson);
-      if (!addonCheck.ok) {
+      if ('error' in addonCheck) {
         return res.status(400).json({ error: addonCheck.error });
       }
       normalizedAddons = addonCheck.value;
@@ -706,11 +786,22 @@ managementRouter.patch('/menu/items/:id', requireRoles(['manager', 'chef']), asy
 
     const updatePayload = {
       ...parsed.data,
+      ...(parsed.data.requiresCooking === false
+        ? { prepTimeMins: 0 }
+        : parsed.data.requiresCooking === true && parsed.data.prepTimeMins === 0
+        ? { prepTimeMins: 15 }
+        : {}),
       ...(parsed.data.priceInr !== undefined ? { priceInr: roundInr(parsed.data.priceInr) } : {}),
       ...(normalizedOfferPrice !== undefined ? { offerPriceInr: normalizedOfferPrice } : {}),
       ...(normalizedVariants !== undefined ? { variantsJson: normalizedVariants } : {}),
       ...(normalizedAddons !== undefined ? { addonsJson: normalizedAddons } : {}),
     };
+
+    const [beforeItem] = await db
+      .select({ name: menuItems.name, priceInr: menuItems.priceInr, offerPriceInr: menuItems.offerPriceInr })
+      .from(menuItems)
+      .where(and(eq(menuItems.id, id), eq(menuItems.tenantId, tenantId)))
+      .limit(1);
 
     const [updated] = await db
       .update(menuItems)
@@ -719,6 +810,39 @@ managementRouter.patch('/menu/items/:id', requireRoles(['manager', 'chef']), asy
       .returning();
 
     if (!updated) return res.status(404).json({ error: 'Menu item not found.' });
+
+    if (
+      beforeItem &&
+      (beforeItem.priceInr !== updated.priceInr || (beforeItem.offerPriceInr ?? null) !== (updated.offerPriceInr ?? null))
+    ) {
+      const priceParts: string[] = [];
+      if (beforeItem.priceInr !== updated.priceInr) {
+        priceParts.push(`price ₹${beforeItem.priceInr} → ₹${updated.priceInr}`);
+      }
+      if ((beforeItem.offerPriceInr ?? null) !== (updated.offerPriceInr ?? null)) {
+        priceParts.push(`offer ${beforeItem.offerPriceInr != null ? `₹${beforeItem.offerPriceInr}` : 'none'} → ${updated.offerPriceInr != null ? `₹${updated.offerPriceInr}` : 'none'}`);
+      }
+      void recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'MENU_ITEM_PRICE_CHANGED',
+        entityType: 'menu_item',
+        entityId: updated.id,
+        amountInr: roundInr(updated.priceInr - beforeItem.priceInr),
+        req,
+        meta: {
+          itemName: updated.name,
+          beforePrice: beforeItem.priceInr,
+          afterPrice: updated.priceInr,
+          beforeOfferPrice: beforeItem.offerPriceInr ?? null,
+          afterOfferPrice: updated.offerPriceInr ?? null,
+        },
+        details: `Changed ${updated.name}: ${priceParts.join(' · ')}`,
+      });
+    }
 
     emitTenantEvent(tenantId, 'menu:availability_updated', updated);
     res.json(updated);
@@ -729,7 +853,7 @@ managementRouter.patch('/menu/items/:id', requireRoles(['manager', 'chef']), asy
 });
 
 // Delete a Menu Item cleanly (preserving historical order line items via set null)
-managementRouter.delete('/menu/items/:id', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.delete('/menu/items/:id', requirePermission('menu:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const id = Number(req.params.id);
@@ -746,6 +870,21 @@ managementRouter.delete('/menu/items/:id', requireRoles(['manager']), async (req
       return res.status(404).json({ error: 'Menu item not found.' });
     }
 
+    void recordAuditLog({
+      tenantId,
+      actorUserId: req.auth!.userId,
+      actorName: req.auth!.fullName,
+      actorEmail: req.auth!.email,
+      actorRole: req.auth!.role,
+      action: 'MENU_ITEM_DELETED',
+      entityType: 'menu_item',
+      entityId: deleted.id,
+      amountInr: deleted.priceInr,
+      req,
+      meta: { itemName: deleted.name, priceInr: deleted.priceInr },
+      details: `Deleted menu item "${deleted.name}" (₹${deleted.priceInr})`,
+    });
+
     emitTenantEvent(tenantId, 'menu:availability_updated', { id: deleted.id, deleted: true });
     res.json({ ok: true, id: deleted.id });
   } catch (error) {
@@ -755,7 +894,7 @@ managementRouter.delete('/menu/items/:id', requireRoles(['manager']), async (req
 });
 
 // Rename or Enable/Disable an entire Menu Category (broadcasts live to POS & Guest QR Menu)
-managementRouter.patch('/menu/categories/:id', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.patch('/menu/categories/:id', requirePermission('menu:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const id = Number(req.params.id);
@@ -801,7 +940,7 @@ managementRouter.patch('/menu/categories/:id', requireRoles(['manager']), async 
 });
 
 // Delete a Menu Category and cascade-delete all dishes belonging to it
-managementRouter.delete('/menu/categories/:id', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.delete('/menu/categories/:id', requirePermission('menu:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const id = Number(req.params.id);
@@ -1029,6 +1168,32 @@ managementRouter.post(
         referenceNote: parsed.data.referenceNote,
         performedByName: req.auth!.fullName,
       });
+
+      if (parsed.data.type !== 'purchase') {
+        const valueImpact = roundInr(Math.abs(signedDelta) * (existing.unitCostInr || 0));
+        void recordAuditLog({
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorName: req.auth!.fullName,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: parsed.data.type === 'wastage' ? 'STOCK_WASTAGE_LOGGED' : 'STOCK_ADJUSTED',
+          entityType: 'inventory',
+          entityId: existing.id,
+          amountInr: valueImpact > 0 ? valueImpact : null,
+          req,
+          meta: {
+            itemName: existing.name,
+            type: parsed.data.type,
+            unit: existing.unit,
+            beforeStock: existing.currentStock,
+            afterStock: nextStock,
+            delta: signedDelta,
+            reason: parsed.data.referenceNote,
+          },
+          details: `${parsed.data.type.replace(/_/g, ' ')} on ${existing.name}: ${existing.currentStock} → ${nextStock} ${existing.unit}${valueImpact > 0 ? ` (~₹${valueImpact})` : ''} — ${parsed.data.referenceNote}`,
+        });
+      }
 
       emitTenantEvent(tenantId, 'inventory:updated', updated);
       res.json(updated);
@@ -2013,11 +2178,22 @@ managementRouter.post(
 
       await recordAuditLog({
         tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
         actorEmail: req.auth!.email,
         actorRole: req.auth!.role,
         action: `wallet_${parsed.data.type}`,
         entityType: 'customer',
         entityId: String(customerId),
+        amountInr: roundInr(parsed.data.amountInr),
+        req,
+        meta: {
+          customerName: existing.fullName,
+          txType: parsed.data.type,
+          amountInr: roundInr(parsed.data.amountInr),
+          balanceAfterInr: adjustment.nextBalanceInr,
+          reason: parsed.data.description,
+        },
         details: `${parsed.data.type.toUpperCase()} ₹${roundInr(parsed.data.amountInr)} for ${existing.fullName} (New balance: ₹${adjustment.nextBalanceInr}) — ${parsed.data.description}`,
       });
 
@@ -2046,35 +2222,103 @@ managementRouter.post('/crm/coupons', requireRoles(['manager']), async (req: Aut
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
-      code: z.string().trim().min(3).max(30),
-      title: z.string().trim().min(3).max(120),
+      code: z
+        .string()
+        .trim()
+        .min(2, 'Coupon code must be at least 2 characters.')
+        .max(30, 'Coupon code must be 30 characters or less.'),
+      title: z
+        .string()
+        .trim()
+        .min(2, 'Campaign title must be at least 2 characters.')
+        .max(120, 'Campaign title must be 120 characters or less.'),
       discountType: z.enum(['percentage', 'fixed']),
-      discountValue: z.number().positive(),
-      minOrderInr: z.number().min(0).default(0),
-      maxDiscountInr: z.number().min(0).default(500),
-      usageLimit: z.number().int().min(1).default(500),
+      discountValue: z.coerce.number().positive('Discount value must be greater than 0.'),
+      minOrderInr: z.coerce.number().min(0, 'Min order cannot be negative.').default(0),
+      maxOrderInr: z.coerce.number().min(0).nullable().optional(),
+      maxDiscountInr: z.coerce.number().min(0).default(0),
+      usageLimit: z.coerce.number().int().min(1).default(500),
+      perUserLimit: z.coerce.number().int().min(0).max(1000).default(0),
+      rewardMode: z.enum(['direct_discount', 'wallet_cashback']).default('direct_discount'),
       branchId: z.number().int().positive().nullable().optional(),
-      expiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      expiresAt: z
+        .string()
+        .trim()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, 'Please pick a valid expiry date.'),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Invalid coupon details.' });
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid coupon details.',
+      });
+    }
+
+    const codeUpper = parsed.data.code.replace(/\s+/g, '').toUpperCase();
+    if (codeUpper.length < 2) {
+      return res.status(400).json({ error: 'Coupon code must be at least 2 characters.' });
+    }
+
+    if (parsed.data.discountType === 'percentage' && parsed.data.discountValue > 100) {
+      return res.status(400).json({ error: 'Percentage discount cannot exceed 100%.' });
+    }
+
+    const [duplicate] = await db
+      .select({ id: coupons.id })
+      .from(coupons)
+      .where(and(eq(coupons.tenantId, tenantId), eq(coupons.code, codeUpper)))
+      .limit(1);
+    if (duplicate) {
+      return res.status(400).json({
+        error: `Coupon code "${codeUpper}" already exists. Please use a different code.`,
+      });
+    }
+
+    const normalizedMaxOrder =
+      parsed.data.maxOrderInr != null && parsed.data.maxOrderInr > 0
+        ? roundInr(parsed.data.maxOrderInr)
+        : null;
+    if (normalizedMaxOrder !== null && normalizedMaxOrder < parsed.data.minOrderInr) {
+      return res.status(400).json({
+        error: 'Max Order (₹) must be greater than or equal to Min Order (₹).',
+      });
+    }
 
     const [created] = await db
       .insert(coupons)
       .values({
         tenantId,
-        code: parsed.data.code.toUpperCase(),
+        code: codeUpper,
         title: parsed.data.title,
         discountType: parsed.data.discountType,
-        discountValue: parsed.data.discountValue,
-        minOrderInr: parsed.data.minOrderInr,
-        maxDiscountInr: parsed.data.maxDiscountInr,
+        discountValue: roundInr(parsed.data.discountValue),
+        minOrderInr: roundInr(parsed.data.minOrderInr),
+        maxOrderInr: normalizedMaxOrder,
+        maxDiscountInr:
+          parsed.data.discountType === 'percentage'
+            ? roundInr(parsed.data.maxDiscountInr || 0)
+            : 0,
         usageLimit: parsed.data.usageLimit,
+        perUserLimit: parsed.data.perUserLimit,
+        rewardMode: parsed.data.rewardMode,
         branchId: parsed.data.branchId ?? null,
         expiresAt: parsed.data.expiresAt,
         isActive: true,
       })
       .returning();
+    void recordAuditLog({
+      tenantId,
+      actorUserId: req.auth!.userId,
+      actorName: req.auth!.fullName,
+      actorEmail: req.auth!.email,
+      actorRole: req.auth!.role,
+      action: 'COUPON_CREATED',
+      entityType: 'coupon',
+      entityId: created.id,
+      amountInr: created.discountValue,
+      req,
+      meta: { code: created.code, discountType: created.discountType, discountValue: created.discountValue },
+      details: `Created coupon ${created.code} (${created.discountType === 'percentage' ? `${created.discountValue}%` : `₹${created.discountValue}`} off)`,
+    });
     res.status(201).json(created);
   } catch (error) {
     console.error('Create coupon failed:', error);
@@ -2097,6 +2341,19 @@ managementRouter.patch('/crm/coupons/:id/toggle', requireRoles(['manager']), asy
       .set({ isActive: !existing.isActive })
       .where(eq(coupons.id, id))
       .returning();
+    void recordAuditLog({
+      tenantId,
+      actorUserId: req.auth!.userId,
+      actorName: req.auth!.fullName,
+      actorEmail: req.auth!.email,
+      actorRole: req.auth!.role,
+      action: 'COUPON_TOGGLED',
+      entityType: 'coupon',
+      entityId: updated.id,
+      req,
+      meta: { code: updated.code, isActive: updated.isActive },
+      details: `${updated.isActive ? 'Enabled' : 'Disabled'} coupon ${updated.code}`,
+    });
     res.json(updated);
   } catch (error) {
     console.error('Toggle coupon failed:', error);
@@ -2168,12 +2425,29 @@ const safeTeamColumns = {
   branchId: users.branchId,
   role: users.role,
   jobTitle: users.jobTitle,
+  permissionsJson: users.permissionsJson,
   status: users.status,
   joiningDate: users.joiningDate,
   createdAt: users.createdAt,
 };
 
-managementRouter.get('/team', requireRoles(['owner', 'manager']), async (req: AuthedRequest, res) => {
+function sanitizeAssignablePermissionsForActor(
+  actorRole: string,
+  actorPermissions: string[],
+  requested: string[] | undefined,
+  fallbackRole: string
+): string[] {
+  const base =
+    requested !== undefined ? sanitizePermissionList(requested) : getDefaultPermissionsForRole(fallbackRole);
+  const actorLower = actorRole.trim().toLowerCase();
+  if (actorLower === 'owner' || actorLower === 'super_admin') {
+    return base;
+  }
+  const allowed = new Set(resolveEffectivePermissions(actorRole, actorPermissions));
+  return base.filter((perm) => allowed.has(perm));
+}
+
+managementRouter.get('/team', requirePermission('team:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const [memberRows, inviteRows, tenantRows] = await Promise.all([
@@ -2189,6 +2463,7 @@ managementRouter.get('/team', requireRoles(['owner', 'manager']), async (req: Au
           email: teamInvitations.email,
           phone: teamInvitations.phone,
           role: teamInvitations.role,
+          permissionsJson: teamInvitations.permissionsJson,
           status: teamInvitations.status,
           expiresAt: teamInvitations.expiresAt,
           createdAt: teamInvitations.createdAt,
@@ -2213,8 +2488,18 @@ managementRouter.get('/team', requireRoles(['owner', 'manager']), async (req: Au
     }
 
     const now = Date.now();
-    const activePendingInvites = inviteRows.filter((inv) => new Date(inv.expiresAt).getTime() > now);
-    const filteredMembers = memberRows.filter((m) => m.role !== 'customer');
+    const activePendingInvites = inviteRows
+      .filter((inv) => new Date(inv.expiresAt).getTime() > now)
+      .map((inv) => ({
+        ...inv,
+        effectivePermissions: resolveEffectivePermissions(inv.role, inv.permissionsJson),
+      }));
+    const filteredMembers = memberRows
+      .filter((m) => m.role !== 'customer')
+      .map((m) => ({
+        ...m,
+        effectivePermissions: resolveEffectivePermissions(m.role, m.permissionsJson),
+      }));
 
     res.json({
       members: filteredMembers,
@@ -2222,6 +2507,7 @@ managementRouter.get('/team', requireRoles(['owner', 'manager']), async (req: Au
       maxStaff,
       currentUserId: req.auth!.userId,
       currentUserRole: req.auth!.role,
+      currentUserPermissions: req.auth!.permissions,
     });
   } catch (error) {
     console.error('Team load failed:', error);
@@ -2229,7 +2515,7 @@ managementRouter.get('/team', requireRoles(['owner', 'manager']), async (req: Au
   }
 });
 
-managementRouter.post('/team/invites', requireRoles(['owner', 'manager']), async (req: AuthedRequest, res) => {
+managementRouter.post('/team/invites', requirePermission('team:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const actor = req.auth!;
@@ -2242,6 +2528,7 @@ managementRouter.post('/team/invites', requireRoles(['owner', 'manager']), async
         .min(7, 'Enter a valid mobile number')
         .max(30)
         .refine((val) => val.replace(/\D/g, '').length >= 7, 'Enter a valid mobile number with at least 7 digits'),
+      permissions: z.array(z.string().max(60)).max(ALL_PERMISSION_KEYS.length).optional(),
     });
 
     const parsed = schema.safeParse(req.body);
@@ -2265,6 +2552,16 @@ managementRouter.post('/team/invites', requireRoles(['owner', 'manager']), async
     if (existingEmail.length > 0) {
       return res.status(409).json({
         error: 'An account with this email is already registered.',
+      });
+    }
+
+    const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone);
+    if (duplicatePhone.duplicate) {
+      return res.status(409).json({
+        error:
+          duplicatePhone.source === 'invite'
+            ? 'A pending invitation already exists for this mobile number. One mobile number cannot be used twice.'
+            : 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
       });
     }
 
@@ -2304,6 +2601,13 @@ managementRouter.post('/team/invites', requireRoles(['owner', 'manager']), async
 
     const token = crypto.randomBytes(24).toString('base64url');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const chosenPermissions = sanitizeAssignablePermissionsForActor(
+      actor.role,
+      actor.permissions,
+      parsed.data.permissions,
+      parsed.data.role
+    );
+    const storedPermissions = serializeCustomPermissions(chosenPermissions);
 
     const [createdInvite] = await db
       .insert(teamInvitations)
@@ -2314,6 +2618,7 @@ managementRouter.post('/team/invites', requireRoles(['owner', 'manager']), async
         email: normalizedEmail,
         phone: parsed.data.phone,
         role: parsed.data.role,
+        permissionsJson: storedPermissions,
         status: 'pending',
         invitedByUserId: actor.userId,
         expiresAt,
@@ -2324,6 +2629,7 @@ managementRouter.post('/team/invites', requireRoles(['owner', 'manager']), async
         email: teamInvitations.email,
         phone: teamInvitations.phone,
         role: teamInvitations.role,
+        permissionsJson: teamInvitations.permissionsJson,
         status: teamInvitations.status,
         expiresAt: teamInvitations.expiresAt,
         createdAt: teamInvitations.createdAt,
@@ -2336,17 +2642,20 @@ managementRouter.post('/team/invites', requireRoles(['owner', 'manager']), async
       action: 'team.invite_created',
       entityType: 'team_invitation',
       entityId: String(createdInvite.id),
-      details: `Invited ${createdInvite.email} (${createdInvite.phone}) as ${createdInvite.role}`,
+      details: `Invited ${createdInvite.email} (${createdInvite.phone}) as ${createdInvite.role} with ${chosenPermissions.length} permission(s)`,
     });
 
-    res.status(201).json(createdInvite);
+    res.status(201).json({
+      ...createdInvite,
+      effectivePermissions: chosenPermissions,
+    });
   } catch (error) {
     console.error('Create team invite failed:', error);
     res.status(500).json({ error: 'Failed to generate invitation link.' });
   }
 });
 
-managementRouter.delete('/team/invites/:id', requireRoles(['owner', 'manager']), async (req: AuthedRequest, res) => {
+managementRouter.delete('/team/invites/:id', requirePermission('team:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const actor = req.auth!;
@@ -2391,13 +2700,13 @@ managementRouter.delete('/team/invites/:id', requireRoles(['owner', 'manager']),
   }
 });
 
-managementRouter.post('/team', requireRoles(['owner', 'manager']), async (_req: AuthedRequest, res) => {
+managementRouter.post('/team', requirePermission('team:manage'), async (_req: AuthedRequest, res) => {
   return res.status(400).json({
     error: 'Please generate a team invitation link via /api/team/invites so staff can complete registration securely.',
   });
 });
 
-managementRouter.patch('/team/:id', requireRoles(['owner', 'manager']), async (req: AuthedRequest, res) => {
+managementRouter.patch('/team/:id', requirePermission('team:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const actor = req.auth!;
@@ -2411,6 +2720,7 @@ managementRouter.patch('/team/:id', requireRoles(['owner', 'manager']), async (r
       phone: z.string().trim().max(30).optional(),
       role: z.enum(ASSIGNABLE_TEAM_ROLE_IDS as [AssignableTeamRoleId, ...AssignableTeamRoleId[]]).optional(),
       status: z.enum(['active', 'inactive']).optional(),
+      permissions: z.array(z.string().max(60)).max(ALL_PERMISSION_KEYS.length).optional(),
       newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128).optional().or(z.literal('')),
     });
 
@@ -2449,13 +2759,39 @@ managementRouter.patch('/team/:id', requireRoles(['owner', 'manager']), async (r
 
     const updatePayload: Partial<typeof users.$inferInsert> = {};
     if (parsed.data.fullName !== undefined) updatePayload.fullName = parsed.data.fullName;
-    if (parsed.data.phone !== undefined) updatePayload.phone = parsed.data.phone;
+    if (parsed.data.phone !== undefined) {
+      if (parsed.data.phone.trim() !== '') {
+        const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone, {
+          excludeUserId: id,
+        });
+        if (duplicatePhone.duplicate) {
+          return res.status(409).json({
+            error: 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
+          });
+        }
+      }
+      updatePayload.phone = parsed.data.phone;
+    }
     if (parsed.data.status !== undefined) updatePayload.status = parsed.data.status;
     if (parsed.data.role !== undefined) {
       updatePayload.role = parsed.data.role;
       updatePayload.jobTitle = getRoleDefaultJobTitle(parsed.data.role);
       updatePayload.responsibilitiesJson = [parsed.data.role];
-      updatePayload.permissionsJson = [`${parsed.data.role}:operate`];
+      if (parsed.data.permissions === undefined) {
+        updatePayload.permissionsJson = serializeCustomPermissions(
+          getDefaultPermissionsForRole(parsed.data.role)
+        );
+      }
+    }
+    if (parsed.data.permissions !== undefined && target.id !== actor.userId) {
+      const nextRole = parsed.data.role || target.role;
+      const sanitized = sanitizeAssignablePermissionsForActor(
+        actor.role,
+        actor.permissions,
+        parsed.data.permissions,
+        nextRole
+      );
+      updatePayload.permissionsJson = serializeCustomPermissions(sanitized);
     }
     if (parsed.data.newPassword && parsed.data.newPassword.length >= 8) {
       updatePayload.passwordHash = hashPassword(parsed.data.newPassword);
@@ -2469,22 +2805,37 @@ managementRouter.patch('/team/:id', requireRoles(['owner', 'manager']), async (r
 
     await recordAuditLog({
       tenantId,
+      actorUserId: actor.userId,
+      actorName: actor.fullName,
       actorEmail: actor.email,
       actorRole: actor.role,
       action: 'team.member_updated',
       entityType: 'user',
       entityId: String(updated.id),
-      details: `Updated ${updated.fullName} (role: ${updated.role}, status: ${updated.status})`,
+      req,
+      meta: {
+        targetName: updated.fullName,
+        beforeRole: target.role,
+        afterRole: updated.role,
+        beforeStatus: target.status,
+        afterStatus: updated.status,
+        permissionsChanged: parsed.data.permissions !== undefined,
+        passwordReset: Boolean(parsed.data.newPassword && parsed.data.newPassword.length >= 8),
+      },
+      details: `Updated ${updated.fullName}: role ${target.role} → ${updated.role}, status ${target.status} → ${updated.status}${parsed.data.permissions !== undefined ? ' · permissions edited' : ''}${parsed.data.newPassword ? ' · password reset' : ''}`,
     });
 
-    res.json(updated);
+    res.json({
+      ...updated,
+      effectivePermissions: resolveEffectivePermissions(updated.role, updated.permissionsJson),
+    });
   } catch (error) {
     console.error('Update team member failed:', error);
     res.status(500).json({ error: 'Failed to update team member.' });
   }
 });
 
-managementRouter.delete('/team/:id', requireRoles(['owner', 'manager']), async (req: AuthedRequest, res) => {
+managementRouter.delete('/team/:id', requirePermission('team:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const actor = req.auth!;
@@ -2550,6 +2901,22 @@ managementRouter.post('/staff/members', requireRoles(['manager']), async (req: A
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid staff details.' });
+
+    const existingEmail = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, parsed.data.email.toLowerCase()))
+      .limit(1);
+    if (existingEmail.length > 0) {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
+
+    const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone);
+    if (duplicatePhone.duplicate) {
+      return res.status(409).json({
+        error: 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
+      });
+    }
 
     const [created] = await db
       .insert(users)
@@ -2789,11 +3156,12 @@ managementRouter.post('/branches', requireRoles(['owner']), async (req: AuthedRe
   }
 });
 
-managementRouter.patch('/settings', requireRoles(['owner', 'manager']), async (req: AuthedRequest, res) => {
+managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'team:manage']), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
       name: z.string().trim().min(2).max(120).optional(),
+      slug: z.string().trim().max(80).optional(),
       tagline: z.string().trim().max(180).optional(),
       description: z.string().trim().max(500).optional(),
       logoUrl: z
@@ -2813,17 +3181,22 @@ managementRouter.patch('/settings', requireRoles(['owner', 'manager']), async (r
         )
         .optional(),
       brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+      email: z.string().trim().email('Enter a valid business email').max(140).optional().or(z.literal('')),
       phone: z.string().trim().max(30).optional(),
       address: z.string().trim().max(260).optional(),
+      state: z.string().trim().max(80).optional(),
+      city: z.string().trim().max(80).optional(),
       gstin: z.string().trim().max(30).optional(),
       businessHours: z.string().trim().max(80).optional(),
       taxRatePercent: z.number().min(0).max(28).optional(),
+      taxInclusive: z.boolean().optional(),
       serviceChargePercent: z.number().min(0).max(20).optional(),
       deliveryChargeInr: z.number().int().min(0).max(500).optional(),
       onlineOrderingEnabled: z.boolean().optional(),
       loyaltyPointsPer100Inr: z.number().int().min(0).max(100).optional(),
       planId: z.number().int().positive().optional(),
       billingCycle: z.enum(['monthly', 'yearly']).optional(),
+      instagram: z.string().trim().max(160).optional(),
       websiteGallery: z
         .array(
           z.object({
@@ -2847,6 +3220,15 @@ managementRouter.patch('/settings', requireRoles(['owner', 'manager']), async (r
           googleSiteVerification: z.string().trim().max(320).optional().default(''),
         })
         .optional(),
+      upiId: z
+        .string()
+        .trim()
+        .max(120)
+        .refine(
+          (val) => val === '' || /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/.test(val),
+          'Enter a valid UPI ID (for example: restaurant@okaxis or 9876543210@ybl).'
+        )
+        .optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -2855,18 +3237,54 @@ managementRouter.patch('/settings', requireRoles(['owner', 'manager']), async (r
       });
     }
 
-    if (
-      (parsed.data.planId !== undefined || parsed.data.billingCycle !== undefined) &&
-      req.auth!.role !== 'owner' &&
-      req.auth!.role !== 'super_admin'
-    ) {
-      return res.status(403).json({ error: 'Only the restaurant owner can change the subscription plan.' });
+    const isOwner = req.auth!.role === 'owner' || req.auth!.role === 'super_admin';
+    const websiteOnlyKeys = new Set(['slug', 'coverImageUrl', 'websiteGallery', 'seo']);
+    const submittedKeys = Object.keys(parsed.data).filter(
+      (k) => parsed.data[k as keyof typeof parsed.data] !== undefined
+    );
+    const hasBusinessKey = submittedKeys.some((k) => !websiteOnlyKeys.has(k));
+
+    if (!isOwner) {
+      if (hasBusinessKey) {
+        return res.status(403).json({
+          error: 'Only the restaurant owner can update business details, billing settings, or subscription plans.',
+        });
+      }
+      if (!userHasPermission(req.auth!.role, req.auth!.permissions, 'website:manage')) {
+        return res.status(403).json({
+          error: 'You do not have permission to update website settings.',
+        });
+      }
     }
 
-    const { websiteGallery, seo, ...directFields } = parsed.data;
+    const { websiteGallery, seo, upiId, taxInclusive, instagram, slug, state, city, ...directFields } = parsed.data;
     const updatePayload: Record<string, unknown> = { ...directFields };
 
-    if (websiteGallery !== undefined || seo !== undefined) {
+    if (slug !== undefined) {
+      const slugCheck = validateWebsiteSlug(slug);
+      if (!slugCheck.ok) {
+        return res.status(400).json({ error: slugCheck.error || 'Invalid website link slug.' });
+      }
+      const conflict = await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(and(eq(tenants.slug, slugCheck.slug), ne(tenants.id, tenantId)))
+        .limit(1);
+      if (conflict.length > 0) {
+        return res.status(409).json({
+          error: `The shop link "/shop/${slugCheck.slug}" is already used by another restaurant. Please choose a different link.`,
+        });
+      }
+      updatePayload.slug = slugCheck.slug;
+    }
+
+    if (
+      websiteGallery !== undefined ||
+      seo !== undefined ||
+      upiId !== undefined ||
+      taxInclusive !== undefined ||
+      instagram !== undefined
+    ) {
       const [existingTenant] = await db
         .select({ socialLinksJson: tenants.socialLinksJson })
         .from(tenants)
@@ -2875,7 +3293,24 @@ managementRouter.patch('/settings', requireRoles(['owner', 'manager']), async (r
 
       const currentSocial = {
         ...(existingTenant?.socialLinksJson || {}),
-      };
+      } as Record<string, unknown>;
+
+      if (upiId !== undefined) {
+        currentSocial.upiId = upiId.trim().toLowerCase();
+      }
+
+      if (taxInclusive !== undefined) {
+        currentSocial.taxInclusive = taxInclusive;
+      }
+
+      if (instagram !== undefined) {
+        const cleanIg = instagram.trim();
+        if (cleanIg) {
+          currentSocial.instagram = cleanIg;
+        } else {
+          delete currentSocial.instagram;
+        }
+      }
 
       if (websiteGallery !== undefined) {
         currentSocial.websiteGallery = websiteGallery.map((img) => ({
@@ -2911,13 +3346,88 @@ managementRouter.patch('/settings', requireRoles(['owner', 'manager']), async (r
       updatePayload.socialLinksJson = currentSocial;
     }
 
-    const [updated] = await db
-      .update(tenants)
-      .set(updatePayload)
-      .where(eq(tenants.id, tenantId))
-      .returning();
+    if (
+      upiId !== undefined ||
+      directFields.taxRatePercent !== undefined ||
+      directFields.serviceChargePercent !== undefined ||
+      directFields.deliveryChargeInr !== undefined ||
+      taxInclusive !== undefined
+    ) {
+      const changed: string[] = [];
+      if (upiId !== undefined) changed.push(`UPI → ${upiId.trim().toLowerCase() || 'cleared'}`);
+      if (directFields.taxRatePercent !== undefined) changed.push(`tax → ${directFields.taxRatePercent}%`);
+      if (directFields.serviceChargePercent !== undefined) changed.push(`service → ${directFields.serviceChargePercent}%`);
+      if (directFields.deliveryChargeInr !== undefined) changed.push(`delivery → ₹${directFields.deliveryChargeInr}`);
+      if (taxInclusive !== undefined) changed.push(`taxInclusive → ${taxInclusive ? 'yes' : 'no'}`);
+      void recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: upiId !== undefined ? 'UPI_ID_CHANGED' : 'SHOP_SETTINGS_UPDATED',
+        entityType: 'tenant_settings',
+        entityId: tenantId,
+        req,
+        meta: {
+          upiChanged: upiId !== undefined,
+          taxRatePercent: directFields.taxRatePercent,
+          serviceChargePercent: directFields.serviceChargePercent,
+          deliveryChargeInr: directFields.deliveryChargeInr,
+        },
+        details: `Updated billing settings: ${changed.join(' · ')}`,
+      });
+    }
 
-    res.json(updated);
+    const isLightResponse = req.query.light === '1' || req.query.light === 'true';
+
+    let updated: typeof tenants.$inferSelect | undefined;
+    if (isLightResponse) {
+      await db
+        .update(tenants)
+        .set(updatePayload)
+        .where(eq(tenants.id, tenantId));
+    } else {
+      const [row] = await db
+        .update(tenants)
+        .set(updatePayload)
+        .where(eq(tenants.id, tenantId))
+        .returning();
+      updated = row;
+    }
+
+    if (state !== undefined || city !== undefined || directFields.address !== undefined || directFields.phone !== undefined || directFields.businessHours !== undefined) {
+      const branchPatch: Record<string, unknown> = {};
+      if (city?.trim()) {
+        branchPatch.city = city.trim();
+        branchPatch.name = `${city.trim()} Main Outlet`;
+      } else if (state?.trim()) {
+        branchPatch.city = state.trim();
+        branchPatch.name = `${state.trim()} Main Outlet`;
+      }
+      if (directFields.address !== undefined) branchPatch.address = directFields.address;
+      if (directFields.phone !== undefined) branchPatch.phone = directFields.phone;
+      if (directFields.businessHours !== undefined) branchPatch.openingHours = directFields.businessHours;
+      if (Object.keys(branchPatch).length > 0) {
+        await db
+          .update(branches)
+          .set(branchPatch)
+          .where(and(eq(branches.tenantId, tenantId), eq(branches.slug, 'main-outlet')))
+          .catch(() => {});
+      }
+    }
+
+    if (parsed.data.planId !== undefined) {
+      void fireAutoBroadcastForTenant({
+        triggerKey: 'new_plan_subscribed',
+        tenantId,
+      }).catch((err) => console.error('Auto broadcast (new_plan_subscribed) failed:', err));
+    }
+
+    if (isLightResponse) {
+      return res.json({ ok: true, id: tenantId, slug: updatePayload.slug });
+    }
+    res.json(updated ? sanitizeTenantForClient(updated) : updated);
   } catch (error) {
     console.error('Settings update failed:', error);
     res.status(500).json({ error: 'Failed to save settings.' });
@@ -3088,8 +3598,8 @@ managementRouter.get('/export/:report', async (req: AuthedRequest, res) => {
         .from(customers)
         .where(eq(customers.tenantId, tenantId));
       const csv = rowsToCsv(
-        ['Name', 'Phone', 'Email', 'Tier', 'Loyalty Points', 'Orders', 'Total Spent (INR)', 'Marketing Consent'],
-        rows.map((c) => [c.fullName, c.phone, c.email, c.membershipTier, c.loyaltyPoints, c.orderCount, c.totalSpentInr, c.marketingConsent ? 'Yes' : 'No'])
+        ['Name', 'Phone', 'Email', 'Orders', 'Total Spent (INR)', 'Wallet Balance (INR)', 'Marketing Consent'],
+        rows.map((c) => [c.fullName, c.phone, c.email, c.orderCount, c.totalSpentInr, c.walletBalanceInr, c.marketingConsent ? 'Yes' : 'No'])
       );
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="restocraft-customers-report.csv"');
@@ -3103,30 +3613,73 @@ managementRouter.get('/export/:report', async (req: AuthedRequest, res) => {
   }
 });
 
+function parseTicketId(raw: string): number | null {
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num <= 0) return null;
+  return num;
+}
+
 managementRouter.get('/support', async (req: AuthedRequest, res) => {
   try {
     const rows = await db
       .select()
       .from(supportTickets)
       .where(eq(supportTickets.tenantId, req.auth!.tenantId))
-      .orderBy(desc(supportTickets.createdAt));
+      .orderBy(desc(supportTickets.updatedAt), desc(supportTickets.createdAt));
     res.json(rows);
   } catch (error) {
+    console.error('Support tickets fetch failed:', error);
     res.status(500).json({ error: 'Failed to load support tickets.' });
+  }
+});
+
+managementRouter.get('/support/:id', async (req: AuthedRequest, res) => {
+  try {
+    const id = parseTicketId(String(req.params.id || ''));
+    if (!id) return res.status(400).json({ error: 'Invalid ticket ID.' });
+
+    const [ticket] = await db
+      .select()
+      .from(supportTickets)
+      .where(
+        and(eq(supportTickets.id, id), eq(supportTickets.tenantId, req.auth!.tenantId))
+      )
+      .limit(1);
+
+    if (!ticket) return res.status(404).json({ error: 'Support ticket not found.' });
+    res.json(ticket);
+  } catch (error) {
+    console.error('Support ticket fetch failed:', error);
+    res.status(500).json({ error: 'Failed to load support ticket.' });
   }
 });
 
 managementRouter.post('/support', async (req: AuthedRequest, res) => {
   try {
     const schema = z.object({
-      subject: z.string().trim().min(4).max(160),
-      category: z.enum(['Billing', 'Technical', 'POS Hardware', 'Menu Setup', 'Feature Request']).default('Technical'),
+      subject: z
+        .string()
+        .trim()
+        .min(4, 'Subject must be at least 4 characters.')
+        .max(160, 'Subject cannot exceed 160 characters.'),
+      category: z
+        .enum(['Billing', 'Technical', 'POS Hardware', 'Menu Setup', 'Feature Request'])
+        .default('Technical'),
       priority: z.enum(['low', 'medium', 'high', 'urgent']).default('medium'),
-      message: z.string().trim().min(4).max(1000),
+      message: z
+        .string()
+        .trim()
+        .min(4, 'Please describe your issue in at least 4 characters.')
+        .max(2000, 'Description cannot exceed 2000 characters.'),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Please provide ticket subject and description.' });
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Please provide ticket subject and description.',
+      });
+    }
 
+    const now = new Date();
     const [created] = await db
       .insert(supportTickets)
       .values({
@@ -3141,176 +3694,70 @@ managementRouter.post('/support', async (req: AuthedRequest, res) => {
             sender: req.auth!.fullName,
             role: req.auth!.role,
             text: parsed.data.message,
-            at: new Date().toISOString(),
+            at: now.toISOString(),
           },
         ],
+        createdAt: now,
+        updatedAt: now,
       })
       .returning();
+
+    await recordAuditLog({
+      tenantId: req.auth!.tenantId,
+      actorEmail: req.auth!.email,
+      actorRole: req.auth!.role,
+      action: 'SUPPORT_TICKET_CREATED',
+      entityType: 'support_ticket',
+      entityId: created.id,
+      details: `Created ticket #${created.id}: ${created.subject} (${created.category}, ${created.priority})`,
+    });
+
+    emitTenantEvent(req.auth!.tenantId, 'support:updated', { ticketId: created.id, action: 'created' });
     res.status(201).json(created);
   } catch (error) {
+    console.error('Support ticket create failed:', error);
     res.status(500).json({ error: 'Failed to create support ticket.' });
   }
 });
 
-// ---------- SUPER ADMIN SAAS CONTROL PANEL ----------
-
-managementRouter.get('/super-admin/overview', requireRoles(['super_admin', 'owner']), async (_req: AuthedRequest, res) => {
-  try {
-    const [allTenants, allPlans, allBranches, allOrders, allTickets, allAnnouncements, logs] =
-      await Promise.all([
-        db.select().from(tenants).orderBy(tenants.id),
-        db.select().from(subscriptionPlans).orderBy(subscriptionPlans.monthlyPriceInr),
-        db.select().from(branches),
-        db.select().from(orders),
-        db.select().from(supportTickets).orderBy(desc(supportTickets.createdAt)),
-        db.select().from(platformAnnouncements).orderBy(desc(platformAnnouncements.createdAt)),
-        db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(40),
-      ]);
-
-    const planMap = new Map(allPlans.map((p) => [p.id, p]));
-    const tenantMetrics = allTenants.map((t) => {
-      const plan = t.planId ? planMap.get(t.planId) : undefined;
-      const tBranches = allBranches.filter((b) => b.tenantId === t.id);
-      const tOrders = allOrders.filter((o) => o.tenantId === t.id);
-      const mrrInr =
-        t.status === 'active' && plan
-          ? t.billingCycle === 'yearly'
-            ? Math.round(plan.yearlyPriceInr / 12)
-            : plan.monthlyPriceInr
-          : 0;
-      return {
-        ...t,
-        planName: plan?.name || 'Starter',
-        mrrInr,
-        branchCount: tBranches.length,
-        orderCount: tOrders.length,
-      };
-    });
-
-    const totalMrrInr = tenantMetrics.reduce((s, t) => s + t.mrrInr, 0);
-
-    res.json({
-      summary: {
-        totalRestaurants: allTenants.length,
-        activeRestaurants: allTenants.filter((t) => t.status === 'active').length,
-        trialAccounts: allTenants.filter((t) => t.status === 'trial').length,
-        suspendedAccounts: allTenants.filter((t) => t.status === 'suspended' || t.status === 'expired').length,
-        totalMrrInr,
-        totalPlatformOrders: allOrders.length,
-        openSupportTickets: allTickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length,
-      },
-      tenants: tenantMetrics,
-      plans: allPlans,
-      tickets: allTickets,
-      announcements: allAnnouncements,
-      auditLogs: logs,
-    });
-  } catch (error) {
-    console.error('Super Admin overview failed:', error);
-    res.status(500).json({ error: 'Failed to load platform control panel.' });
-  }
-});
-
-managementRouter.patch(
-  '/super-admin/tenants/:id/status',
-  requireRoles(['super_admin', 'owner']),
+managementRouter.delete(
+  '/support/:id',
+  requireRoles(['owner', 'manager']),
   async (req: AuthedRequest, res) => {
     try {
-      const id = Number(req.params.id);
-      const schema = z.object({
-        status: z.enum(['active', 'trial', 'suspended', 'expired']),
-      });
-      const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ error: 'Invalid tenant status.' });
+      const id = parseTicketId(String(req.params.id || ''));
+      if (!id) return res.status(400).json({ error: 'Invalid ticket ID.' });
 
-      const [updated] = await db
-        .update(tenants)
-        .set({ status: parsed.data.status })
-        .where(eq(tenants.id, id))
+      const [deleted] = await db
+        .delete(supportTickets)
+        .where(
+          and(eq(supportTickets.id, id), eq(supportTickets.tenantId, req.auth!.tenantId))
+        )
         .returning();
+
+      if (!deleted) return res.status(404).json({ error: 'Support ticket not found.' });
 
       await recordAuditLog({
-        tenantId: id,
+        tenantId: req.auth!.tenantId,
         actorEmail: req.auth!.email,
-        actorRole: 'super_admin',
-        action: 'TENANT_STATUS_CHANGED',
-        entityType: 'tenant',
-        entityId: id,
-        details: `Changed tenant status to ${parsed.data.status}`,
+        actorRole: req.auth!.role,
+        action: 'SUPPORT_TICKET_DELETED',
+        entityType: 'support_ticket',
+        entityId: deleted.id,
+        details: `Deleted ticket #${deleted.id}: ${deleted.subject}`,
       });
 
-      res.json(updated);
+      emitTenantEvent(req.auth!.tenantId, 'support:updated', { ticketId: deleted.id, action: 'deleted' });
+      res.json({ ok: true, id: deleted.id });
     } catch (error) {
-      res.status(500).json({ error: 'Failed to update tenant status.' });
+      console.error('Support ticket delete failed:', error);
+      res.status(500).json({ error: 'Failed to delete support ticket.' });
     }
   }
 );
 
-managementRouter.post(
-  '/super-admin/announcements',
-  requireRoles(['super_admin', 'owner']),
-  async (req: AuthedRequest, res) => {
-    try {
-      const schema = z.object({
-        title: z.string().trim().min(3).max(160),
-        body: z.string().trim().min(4).max(600),
-        severity: z.enum(['info', 'maintenance', 'feature']).default('info'),
-      });
-      const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ error: 'Invalid announcement.' });
+// Platform Admin routes are mounted via src/server/routes/superAdmin.ts (strictly requirePlatformAdmin).
 
-      const [created] = await db
-        .insert(platformAnnouncements)
-        .values({ ...parsed.data, isActive: true })
-        .returning();
-      res.status(201).json(created);
-    } catch (error) {
-      res.status(500).json({ error: 'Failed to publish announcement.' });
-    }
-  }
-);
-
-managementRouter.patch(
-  '/super-admin/tickets/:id/reply',
-  requireRoles(['super_admin', 'owner']),
-  async (req: AuthedRequest, res) => {
-    try {
-      const id = Number(req.params.id);
-      const schema = z.object({
-        reply: z.string().trim().min(2).max(1000),
-        status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
-      });
-      const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ error: 'Invalid ticket reply.' });
-
-      const [existing] = await db.select().from(supportTickets).where(eq(supportTickets.id, id));
-      if (!existing) return res.status(404).json({ error: 'Ticket not found.' });
-
-      const nextMessages = [
-        ...(existing.messagesJson || []),
-        {
-          sender: req.auth!.fullName,
-          role: 'super_admin',
-          text: parsed.data.reply,
-          at: new Date().toISOString(),
-        },
-      ];
-
-      const [updated] = await db
-        .update(supportTickets)
-        .set({
-          messagesJson: nextMessages,
-          status: parsed.data.status || existing.status,
-          updatedAt: new Date(),
-        })
-        .where(eq(supportTickets.id, id))
-        .returning();
-      res.json(updated);
-    } catch (error) {
-      res.status(500).json({ error: 'Failed to reply to ticket.' });
-    }
-  }
-);
 
 // ---------- AI BUSINESS INTELLIGENCE ASSISTANT (SERVER-SIDE GEMINI 4 HYDROGEN) ----------
 
@@ -3438,6 +3885,102 @@ managementRouter.post('/ai/assistant', async (req: AuthedRequest, res) => {
 
 // ---------- WHATSAPP ACCOUNT LINKING & INTEGRATION ----------
 
+function getTenantWhatsAppSecrets(socialJson: unknown): {
+  officialAccessToken: string;
+  officialWebhookVerifyToken: string;
+  qrGatewayPin: string;
+} {
+  const raw =
+    socialJson && typeof socialJson === 'object'
+      ? ((socialJson as Record<string, unknown>).whatsappSecrets as Record<string, unknown> | undefined)
+      : undefined;
+  return {
+    officialAccessToken:
+      typeof raw?.officialAccessToken === 'string' ? raw.officialAccessToken.trim() : '',
+    officialWebhookVerifyToken:
+      typeof raw?.officialWebhookVerifyToken === 'string'
+        ? raw.officialWebhookVerifyToken.trim()
+        : '',
+    qrGatewayPin: typeof raw?.qrGatewayPin === 'string' ? raw.qrGatewayPin.trim() : '',
+  };
+}
+
+function parseQrSlot(raw: string): WhatsAppQrSlotNumber | null {
+  if (raw === '1') return 1;
+  if (raw === '2') return 2;
+  return null;
+}
+
+async function assertGatewayHostIsPublic(rawUrl: string): Promise<{
+  ok: boolean;
+  url: string;
+  error?: string;
+}> {
+  const parsed = validateWhatsAppGatewayUrl(rawUrl);
+  if (!parsed.ok || !parsed.hostname) {
+    return { ok: false, url: '', error: parsed.error || 'Invalid gateway URL.' };
+  }
+
+  try {
+    const records = await dns.lookup(parsed.hostname, { all: true });
+    if (!records.length) {
+      return { ok: false, url: '', error: 'Gateway hostname could not be resolved.' };
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        return {
+          ok: false,
+          url: '',
+          error: 'Gateway hostname resolves to a private or reserved IP address, which is blocked.',
+        };
+      }
+    }
+  } catch {
+    return {
+      ok: false,
+      url: '',
+      error: 'Could not reach the gateway hostname. Verify the URL and DNS setup.',
+    };
+  }
+
+  return { ok: true, url: parsed.url };
+}
+
+async function checkGatewayHostIfResolvable(rawUrl: string): Promise<{
+  ok: boolean;
+  url: string;
+  error?: string;
+}> {
+  const parsed = validateWhatsAppGatewayUrl(rawUrl);
+  if (!parsed.ok || !parsed.hostname) {
+    return { ok: false, url: '', error: parsed.error || 'Invalid gateway URL.' };
+  }
+
+  try {
+    const records = await dns.lookup(parsed.hostname, { all: true });
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        return {
+          ok: false,
+          url: '',
+          error: 'Gateway hostname resolves to a private or reserved IP address, which is blocked.',
+        };
+      }
+    }
+  } catch {
+    // Allow saving a valid public hostname before DNS propagation completes; outbound proxy checks strictly.
+  }
+
+  return { ok: true, url: parsed.url };
+}
+
+function isSafeDataImageUrl(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,[a-zA-Z0-9+/=\s]+$/.test(value.trim())
+  );
+}
+
 async function buildWhatsAppApiResponse(req: AuthedRequest, tenantId: number) {
   const [tenant] = await db
     .select()
@@ -3484,7 +4027,7 @@ async function buildWhatsAppApiResponse(req: AuthedRequest, tenantId: number) {
       : req.protocol || 'https';
   const host = req.get('host') || 'localhost:3000';
   const origin = `${proto}://${host}`;
-  const publicWebsiteUrl = `${origin}/site/${encodeURIComponent(tenant.slug)}`;
+  const publicWebsiteUrl = `${origin}/shop/${encodeURIComponent(tenant.slug)}`;
   const digitalMenuUrl = firstTable?.qrToken
     ? `${origin}/qr/${encodeURIComponent(firstTable.qrToken)}`
     : `${publicWebsiteUrl}/menu`;
@@ -3493,11 +4036,36 @@ async function buildWhatsAppApiResponse(req: AuthedRequest, tenantId: number) {
     account,
     chatUrl,
     qrCodeDataUrl,
+    gatewayRepoUrl:
+      process.env.WHATSAPP_GATEWAY_REPO_URL?.trim() || DEFAULT_WHATSAPP_GATEWAY_REPO_URL,
     restaurantName: tenant.name,
     restaurantSlug: tenant.slug,
     restaurantPhone: tenant.phone || '',
     publicWebsiteUrl,
     digitalMenuUrl,
+  };
+}
+
+function buildUpdatedWhatsAppSocialJson(params: {
+  existingSocial: unknown;
+  account: WhatsAppAccountConfig;
+  secrets: {
+    officialAccessToken: string;
+    officialWebhookVerifyToken: string;
+    qrGatewayPin: string;
+  };
+  whatsappString?: string;
+}) {
+  const base =
+    params.existingSocial && typeof params.existingSocial === 'object'
+      ? { ...(params.existingSocial as Record<string, unknown>) }
+      : {};
+
+  return {
+    ...base,
+    ...(params.whatsappString !== undefined ? { whatsapp: params.whatsappString } : {}),
+    whatsappAccount: params.account,
+    whatsappSecrets: params.secrets,
   };
 }
 
@@ -3516,7 +4084,7 @@ managementRouter.get('/whatsapp', async (req: AuthedRequest, res) => {
 
 managementRouter.put(
   '/whatsapp',
-  requireRoles(['super_admin', 'owner', 'manager']),
+  requirePermission('whatsapp:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -3525,10 +4093,11 @@ managementRouter.put(
         phoneNumber: z.string().trim().min(1, 'Enter your WhatsApp phone number.').max(25),
         businessName: z.string().trim().max(80).optional().default(''),
         greetingMessage: z.string().trim().max(400).optional().default(''),
-        showOnWebsite: z.boolean().optional().default(true),
-        enableOrderUpdates: z.boolean().optional().default(true),
-        enableTableBooking: z.boolean().optional().default(true),
-        enableMenuSharing: z.boolean().optional().default(true),
+        connectionMode: z.enum(['official_api', 'qr_gateway']).optional(),
+        showOnWebsite: z.boolean().optional(),
+        enableOrderUpdates: z.boolean().optional(),
+        enableTableBooking: z.boolean().optional(),
+        enableMenuSharing: z.boolean().optional(),
       });
 
       const parsed = schema.safeParse(req.body);
@@ -3561,12 +4130,34 @@ managementRouter.put(
         existingTenant.socialLinksJson,
         existingTenant.name
       );
+      const secrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
       const nowIso = new Date().toISOString();
       const businessName = parsed.data.businessName.trim() || existingTenant.name;
       const greetingMessage =
         parsed.data.greetingMessage.trim() || buildDefaultWhatsAppGreeting(businessName);
 
+      const automations = normalizeWhatsAppAutomations(previousAccount.automations, {
+        showOnWebsite:
+          parsed.data.showOnWebsite !== undefined
+            ? parsed.data.showOnWebsite
+            : previousAccount.showOnWebsite,
+        enableOrderUpdates:
+          parsed.data.enableOrderUpdates !== undefined
+            ? parsed.data.enableOrderUpdates
+            : previousAccount.enableOrderUpdates,
+        enableTableBooking:
+          parsed.data.enableTableBooking !== undefined
+            ? parsed.data.enableTableBooking
+            : previousAccount.enableTableBooking,
+        enableMenuSharing:
+          parsed.data.enableMenuSharing !== undefined
+            ? parsed.data.enableMenuSharing
+            : previousAccount.enableMenuSharing,
+      });
+      const legacyFlags = syncLegacyFlagsFromAutomations(automations);
+
       const nextAccount: WhatsAppAccountConfig = {
+        ...previousAccount,
         connected: true,
         countryCode: normalized.countryCode,
         phoneNumber: normalized.localNumber,
@@ -3574,25 +4165,24 @@ managementRouter.put(
         displayNumber: normalized.displayNumber,
         businessName,
         greetingMessage,
-        showOnWebsite: parsed.data.showOnWebsite,
-        enableOrderUpdates: parsed.data.enableOrderUpdates,
-        enableTableBooking: parsed.data.enableTableBooking,
-        enableMenuSharing: parsed.data.enableMenuSharing,
+        ...legacyFlags,
+        connectionMode: parsed.data.connectionMode || previousAccount.connectionMode || 'official_api',
+        automations,
         linkedAt: previousAccount.connected && previousAccount.linkedAt ? previousAccount.linkedAt : nowIso,
         updatedAt: nowIso,
       };
 
-      const nextSocialLinks = {
-        ...(existingTenant.socialLinksJson || {}),
-        whatsapp: `+${normalized.e164Digits}`,
-        whatsappAccount: nextAccount,
-      };
+      const nextSocialLinks = buildUpdatedWhatsAppSocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        account: nextAccount,
+        secrets,
+        whatsappString: `+${normalized.e164Digits}`,
+      });
 
       const updateFields: Record<string, unknown> = {
         socialLinksJson: nextSocialLinks,
       };
 
-      // If tenant has no contact phone saved yet, hydrate it cleanly from the linked WhatsApp number
       if (!existingTenant.phone || !existingTenant.phone.trim()) {
         updateFields.phone = normalized.displayNumber;
       }
@@ -3618,9 +4208,713 @@ managementRouter.put(
   }
 );
 
+managementRouter.put(
+  '/whatsapp/official-api',
+  requirePermission('whatsapp:manage'),
+  async (_req: AuthedRequest, res) => {
+    return res.status(403).json({
+      error: 'Official WhatsApp API Key setup is currently disabled.',
+    });
+  }
+);
+
+managementRouter.delete(
+  '/whatsapp/official-api',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const previousAccount = extractWhatsAppAccountFromSocialJson(
+        existingTenant.socialLinksJson,
+        existingTenant.name
+      );
+      const existingSecrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
+      const nowIso = new Date().toISOString();
+
+      const nextAccount: WhatsAppAccountConfig = {
+        ...previousAccount,
+        updatedAt: nowIso,
+        officialApi: {
+          enabled: false,
+          phoneNumberId: '',
+          wabaId: '',
+          displayNumber: '',
+          hasAccessToken: false,
+          accessTokenMasked: '',
+          hasWebhookVerifyToken: false,
+          webhookVerifyTokenMasked: '',
+          updatedAt: nowIso,
+        },
+      };
+
+      const nextSocialLinks = buildUpdatedWhatsAppSocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        account: nextAccount,
+        secrets: {
+          ...existingSecrets,
+          officialAccessToken: '',
+          officialWebhookVerifyToken: '',
+        },
+      });
+
+      await db.update(tenants).set({ socialLinksJson: nextSocialLinks }).where(eq(tenants.id, tenantId));
+
+      await recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'whatsapp_official_api_removed',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: 'Cleared Official WhatsApp API credentials',
+      });
+
+      const payload = await buildWhatsAppApiResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('Official WhatsApp API remove failed:', error);
+      res.status(500).json({ error: 'Failed to remove Official WhatsApp API credentials.' });
+    }
+  }
+);
+
+managementRouter.put(
+  '/whatsapp/qr-gateway',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const schema = z.object({
+        gatewayUrl: z.string().trim().min(1, 'Enter your hosted WhatsApp gateway URL.').max(300),
+        pin: z.string().trim().max(12).optional().default(''),
+      });
+
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid QR gateway details.',
+        });
+      }
+
+      const urlCheck = await checkGatewayHostIfResolvable(parsed.data.gatewayUrl);
+      if (!urlCheck.ok) {
+        return res.status(400).json({ error: urlCheck.error || 'Invalid gateway URL.' });
+      }
+
+      const [existingTenant] = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const previousAccount = extractWhatsAppAccountFromSocialJson(
+        existingTenant.socialLinksJson,
+        existingTenant.name
+      );
+      const existingSecrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
+
+      let nextPin = existingSecrets.qrGatewayPin;
+      if (parsed.data.pin) {
+        const pinCheck = validateGatewayPin(parsed.data.pin);
+        if (!pinCheck.ok) {
+          return res.status(400).json({ error: pinCheck.error });
+        }
+        nextPin = pinCheck.pin;
+      }
+
+      if (!nextPin) {
+        return res.status(400).json({
+          error: 'Enter an exact 6-digit numeric PIN for your hosted QR gateway.',
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const nextAccount: WhatsAppAccountConfig = {
+        ...previousAccount,
+        connectionMode: 'qr_gateway',
+        updatedAt: nowIso,
+        qrGateway: {
+          configured: true,
+          gatewayUrl: urlCheck.url,
+          hasPin: true,
+          pinMasked: maskSecret(nextPin, 2),
+          updatedAt: nowIso,
+        },
+        qrAccounts: normalizeQrAccountsList(previousAccount.qrAccounts),
+      };
+
+      const nextSocialLinks = buildUpdatedWhatsAppSocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        account: nextAccount,
+        secrets: {
+          ...existingSecrets,
+          qrGatewayPin: nextPin,
+        },
+      });
+
+      await db.update(tenants).set({ socialLinksJson: nextSocialLinks }).where(eq(tenants.id, tenantId));
+
+      await recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'whatsapp_qr_gateway_saved',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: `Configured QR gateway ${urlCheck.url}`,
+      });
+
+      const payload = await buildWhatsAppApiResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('WhatsApp QR gateway save failed:', error);
+      res.status(500).json({ error: 'Failed to save QR gateway settings.' });
+    }
+  }
+);
+
+managementRouter.delete(
+  '/whatsapp/qr-gateway',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const previousAccount = extractWhatsAppAccountFromSocialJson(
+        existingTenant.socialLinksJson,
+        existingTenant.name
+      );
+      const existingSecrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
+      const nowIso = new Date().toISOString();
+
+      const nextAccount: WhatsAppAccountConfig = {
+        ...previousAccount,
+        updatedAt: nowIso,
+        qrGateway: {
+          configured: false,
+          gatewayUrl: '',
+          hasPin: false,
+          pinMasked: '',
+          updatedAt: nowIso,
+        },
+        qrAccounts: buildDefaultQrAccounts(),
+      };
+
+      const nextSocialLinks = buildUpdatedWhatsAppSocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        account: nextAccount,
+        secrets: {
+          ...existingSecrets,
+          qrGatewayPin: '',
+        },
+      });
+
+      await db.update(tenants).set({ socialLinksJson: nextSocialLinks }).where(eq(tenants.id, tenantId));
+
+      await recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'whatsapp_qr_gateway_removed',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: 'Cleared self-hosted WhatsApp QR gateway settings',
+      });
+
+      const payload = await buildWhatsAppApiResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('WhatsApp QR gateway remove failed:', error);
+      res.status(500).json({ error: 'Failed to remove QR gateway settings.' });
+    }
+  }
+);
+
+managementRouter.post(
+  '/whatsapp/qr-gateway/accounts/:slot/connect',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const slot = parseQrSlot(String(req.params.slot || ''));
+      if (!slot) {
+        return res.status(400).json({ error: 'Only 2 WhatsApp QR accounts are allowed (slot 1 or 2).' });
+      }
+
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const previousAccount = extractWhatsAppAccountFromSocialJson(
+        existingTenant.socialLinksJson,
+        existingTenant.name
+      );
+      const existingSecrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
+
+      const gatewayUrl = previousAccount.qrGateway?.gatewayUrl || '';
+      const gatewayPin = existingSecrets.qrGatewayPin || '';
+      if (!gatewayUrl || !gatewayPin) {
+        return res.status(400).json({
+          error: 'Save your hosted QR gateway URL and 6-digit PIN first.',
+        });
+      }
+
+      const hostCheck = await assertGatewayHostIsPublic(gatewayUrl);
+      if (!hostCheck.ok) {
+        return res.status(400).json({ error: hostCheck.error });
+      }
+
+      const labelInput =
+        typeof req.body?.label === 'string' && req.body.label.trim()
+          ? req.body.label.trim().slice(0, 40)
+          : undefined;
+
+      const targetUrl = `${hostCheck.url}/api/sessions/slot-${slot}/qr`;
+      const nowIso = new Date().toISOString();
+      const accounts = normalizeQrAccountsList(previousAccount.qrAccounts);
+
+      const updateSlot = (patch: Partial<WhatsAppQrLinkedAccount>) =>
+        accounts.map((acc) =>
+          acc.slot === slot
+            ? {
+                ...acc,
+                ...(labelInput ? { label: labelInput } : {}),
+                ...patch,
+                lastCheckedAt: nowIso,
+              }
+            : acc
+        );
+
+      let gatewayRes: Response;
+      try {
+        gatewayRes = await fetch(targetUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-gateway-pin': gatewayPin,
+            Authorization: `Bearer ${gatewayPin}`,
+          },
+          body: JSON.stringify({
+            slot,
+            sessionId: `slot-${slot}`,
+            tenantSlug: existingTenant.slug,
+          }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        });
+      } catch {
+        const nextAccounts = updateSlot({
+          status: 'error',
+          lastError: 'Unable to reach your hosted WhatsApp gateway server. Check that it is running and accessible.',
+        });
+        await db
+          .update(tenants)
+          .set({
+            socialLinksJson: buildUpdatedWhatsAppSocialJson({
+              existingSocial: existingTenant.socialLinksJson,
+              account: { ...previousAccount, qrAccounts: nextAccounts, updatedAt: nowIso },
+              secrets: existingSecrets,
+            }),
+          })
+          .where(eq(tenants.id, tenantId));
+        return res.status(502).json({
+          error:
+            'Could not reach your hosted WhatsApp gateway server. Confirm the server URL is online and allows HTTPS requests.',
+        });
+      }
+
+      const data = (await gatewayRes.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!gatewayRes.ok) {
+        const remoteErr =
+          typeof data.error === 'string' && data.error.trim()
+            ? data.error.trim().slice(0, 180)
+            : `Gateway returned HTTP ${gatewayRes.status}. Check your 6-digit PIN and gateway logs.`;
+        const nextAccounts = updateSlot({ status: 'error', lastError: remoteErr });
+        await db
+          .update(tenants)
+          .set({
+            socialLinksJson: buildUpdatedWhatsAppSocialJson({
+              existingSocial: existingTenant.socialLinksJson,
+              account: { ...previousAccount, qrAccounts: nextAccounts, updatedAt: nowIso },
+              secrets: existingSecrets,
+            }),
+          })
+          .where(eq(tenants.id, tenantId));
+        return res.status(gatewayRes.status === 401 || gatewayRes.status === 403 ? 401 : 502).json({
+          error: remoteErr,
+        });
+      }
+
+      const remoteStatus = typeof data.status === 'string' ? data.status.toLowerCase() : '';
+      let qrImageUrl = '';
+      if (isSafeDataImageUrl(data.qrDataUrl)) {
+        qrImageUrl = data.qrDataUrl;
+      } else if (isSafeDataImageUrl(data.qrCode)) {
+        qrImageUrl = data.qrCode;
+      } else if (typeof data.qr === 'string' && data.qr.trim()) {
+        qrImageUrl = await QRCode.toDataURL(data.qr.trim(), { width: 320, margin: 2 });
+      }
+
+      const isNowConnected = remoteStatus === 'connected' || remoteStatus === 'open';
+      const phoneNumber = typeof data.phoneNumber === 'string' ? data.phoneNumber.trim().slice(0, 32) : '';
+      const displayName = typeof data.displayName === 'string' ? data.displayName.trim().slice(0, 64) : '';
+
+      const nextAccounts = updateSlot({
+        status: isNowConnected ? 'connected' : 'qr_pending',
+        phoneNumber: isNowConnected ? phoneNumber : '',
+        displayName: isNowConnected ? displayName : '',
+        connectedAt: isNowConnected ? nowIso : null,
+        lastError: '',
+      });
+
+      await db
+        .update(tenants)
+        .set({
+          socialLinksJson: buildUpdatedWhatsAppSocialJson({
+            existingSocial: existingTenant.socialLinksJson,
+            account: {
+              ...previousAccount,
+              connectionMode: 'qr_gateway',
+              qrAccounts: nextAccounts,
+              updatedAt: nowIso,
+            },
+            secrets: existingSecrets,
+          }),
+        })
+        .where(eq(tenants.id, tenantId));
+
+      res.json({
+        slot,
+        status: isNowConnected ? 'connected' : 'qr_pending',
+        qrDataUrl: qrImageUrl,
+        phoneNumber,
+        displayName,
+        qrAccounts: nextAccounts,
+      });
+    } catch (error) {
+      console.error('WhatsApp QR slot connect failed:', error);
+      res.status(500).json({ error: 'Failed to request QR code from gateway.' });
+    }
+  }
+);
+
+managementRouter.get(
+  '/whatsapp/qr-gateway/accounts/:slot/status',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const slot = parseQrSlot(String(req.params.slot || ''));
+      if (!slot) {
+        return res.status(400).json({ error: 'Only 2 WhatsApp QR accounts are allowed (slot 1 or 2).' });
+      }
+
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const previousAccount = extractWhatsAppAccountFromSocialJson(
+        existingTenant.socialLinksJson,
+        existingTenant.name
+      );
+      const existingSecrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
+
+      const gatewayUrl = previousAccount.qrGateway?.gatewayUrl || '';
+      const gatewayPin = existingSecrets.qrGatewayPin || '';
+      if (!gatewayUrl || !gatewayPin) {
+        return res.status(400).json({ error: 'QR gateway URL and 6-digit PIN are not configured.' });
+      }
+
+      const hostCheck = await assertGatewayHostIsPublic(gatewayUrl);
+      if (!hostCheck.ok) {
+        return res.status(400).json({ error: hostCheck.error });
+      }
+
+      const nowIso = new Date().toISOString();
+      const targetUrl = `${hostCheck.url}/api/sessions/slot-${slot}/status`;
+      let gatewayRes: Response;
+      try {
+        gatewayRes = await fetch(targetUrl, {
+          method: 'GET',
+          headers: {
+            'x-gateway-pin': gatewayPin,
+            Authorization: `Bearer ${gatewayPin}`,
+          },
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        });
+      } catch {
+        return res.status(502).json({
+          error: 'Could not reach your hosted WhatsApp gateway server.',
+        });
+      }
+
+      const data = (await gatewayRes.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!gatewayRes.ok) {
+        const remoteErr =
+          typeof data.error === 'string' && data.error.trim()
+            ? data.error.trim().slice(0, 180)
+            : `Gateway returned HTTP ${gatewayRes.status}.`;
+        return res.status(502).json({ error: remoteErr });
+      }
+
+      const remoteStatus = typeof data.status === 'string' ? data.status.toLowerCase() : 'disconnected';
+      const mappedStatus: WhatsAppQrLinkedAccount['status'] =
+        remoteStatus === 'connected' || remoteStatus === 'open'
+          ? 'connected'
+          : remoteStatus === 'qr_pending' || remoteStatus === 'qr'
+          ? 'qr_pending'
+          : remoteStatus === 'error'
+          ? 'error'
+          : 'disconnected';
+
+      const accounts = normalizeQrAccountsList(previousAccount.qrAccounts);
+      const nextAccounts = accounts.map((acc) => {
+        if (acc.slot !== slot) return acc;
+        return {
+          ...acc,
+          status: mappedStatus,
+          phoneNumber:
+            typeof data.phoneNumber === 'string'
+              ? data.phoneNumber.trim().slice(0, 32)
+              : mappedStatus === 'connected'
+              ? acc.phoneNumber
+              : '',
+          displayName:
+            typeof data.displayName === 'string'
+              ? data.displayName.trim().slice(0, 64)
+              : mappedStatus === 'connected'
+              ? acc.displayName
+              : '',
+          connectedAt:
+            mappedStatus === 'connected' ? acc.connectedAt || nowIso : null,
+          lastCheckedAt: nowIso,
+          lastError: '',
+        };
+      });
+
+      await db
+        .update(tenants)
+        .set({
+          socialLinksJson: buildUpdatedWhatsAppSocialJson({
+            existingSocial: existingTenant.socialLinksJson,
+            account: { ...previousAccount, qrAccounts: nextAccounts, updatedAt: nowIso },
+            secrets: existingSecrets,
+          }),
+        })
+        .where(eq(tenants.id, tenantId));
+
+      res.json({
+        slot,
+        status: mappedStatus,
+        qrAccounts: nextAccounts,
+      });
+    } catch (error) {
+      console.error('WhatsApp QR status check failed:', error);
+      res.status(500).json({ error: 'Failed to check QR account status.' });
+    }
+  }
+);
+
+managementRouter.delete(
+  '/whatsapp/qr-gateway/accounts/:slot',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const slot = parseQrSlot(String(req.params.slot || ''));
+      if (!slot) {
+        return res.status(400).json({ error: 'Only 2 WhatsApp QR accounts are allowed (slot 1 or 2).' });
+      }
+
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const previousAccount = extractWhatsAppAccountFromSocialJson(
+        existingTenant.socialLinksJson,
+        existingTenant.name
+      );
+      const existingSecrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
+
+      const gatewayUrl = previousAccount.qrGateway?.gatewayUrl || '';
+      const gatewayPin = existingSecrets.qrGatewayPin || '';
+      if (gatewayUrl && gatewayPin) {
+        const hostCheck = await assertGatewayHostIsPublic(gatewayUrl);
+        if (hostCheck.ok) {
+          await fetch(`${hostCheck.url}/api/sessions/slot-${slot}/logout`, {
+            method: 'POST',
+            headers: {
+              'x-gateway-pin': gatewayPin,
+              Authorization: `Bearer ${gatewayPin}`,
+            },
+            redirect: 'error',
+            signal: AbortSignal.timeout(4000),
+          }).catch(() => {});
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const accounts = normalizeQrAccountsList(previousAccount.qrAccounts);
+      const nextAccounts = accounts.map((acc) =>
+        acc.slot === slot
+          ? {
+              ...acc,
+              status: 'disconnected' as const,
+              phoneNumber: '',
+              displayName: '',
+              connectedAt: null,
+              lastCheckedAt: nowIso,
+              lastError: '',
+            }
+          : acc
+      );
+
+      await db
+        .update(tenants)
+        .set({
+          socialLinksJson: buildUpdatedWhatsAppSocialJson({
+            existingSocial: existingTenant.socialLinksJson,
+            account: { ...previousAccount, qrAccounts: nextAccounts, updatedAt: nowIso },
+            secrets: existingSecrets,
+          }),
+        })
+        .where(eq(tenants.id, tenantId));
+
+      await recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'whatsapp_qr_account_unlinked',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: `Disconnected WhatsApp QR account slot ${slot}`,
+      });
+
+      const payload = await buildWhatsAppApiResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('WhatsApp QR slot disconnect failed:', error);
+      res.status(500).json({ error: 'Failed to disconnect QR WhatsApp account.' });
+    }
+  }
+);
+
+managementRouter.patch(
+  '/whatsapp/automations',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const incoming = req.body?.automations;
+      if (!incoming || typeof incoming !== 'object') {
+        return res.status(400).json({ error: 'Invalid automation toggle payload.' });
+      }
+
+      const [existingTenant] = await db
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const previousAccount = extractWhatsAppAccountFromSocialJson(
+        existingTenant.socialLinksJson,
+        existingTenant.name
+      );
+      const existingSecrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
+
+      const allowedKeys = new Set(WHATSAPP_AUTOMATION_DEFINITIONS.map((d) => d.key));
+      const baseAutomations: WhatsAppAutomationsMap = {
+        ...buildDefaultWhatsAppAutomations(),
+        ...(previousAccount.automations || {}),
+      };
+      for (const [k, v] of Object.entries(incoming as Record<string, unknown>)) {
+        if (allowedKeys.has(k as keyof WhatsAppAutomationsMap) && typeof v === 'boolean') {
+          baseAutomations[k as keyof WhatsAppAutomationsMap] = v;
+        }
+      }
+
+      const legacyFlags = syncLegacyFlagsFromAutomations(baseAutomations);
+      const nowIso = new Date().toISOString();
+
+      const nextAccount: WhatsAppAccountConfig = {
+        ...previousAccount,
+        ...legacyFlags,
+        automations: baseAutomations,
+        updatedAt: nowIso,
+      };
+
+      await db
+        .update(tenants)
+        .set({
+          socialLinksJson: buildUpdatedWhatsAppSocialJson({
+            existingSocial: existingTenant.socialLinksJson,
+            account: nextAccount,
+            secrets: existingSecrets,
+          }),
+        })
+        .where(eq(tenants.id, tenantId));
+
+      await recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'whatsapp_automations_updated',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: 'Updated WhatsApp message automation toggles',
+      });
+
+      const payload = await buildWhatsAppApiResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('WhatsApp automations update failed:', error);
+      res.status(500).json({ error: 'Failed to save WhatsApp automation toggles.' });
+    }
+  }
+);
+
 managementRouter.delete(
   '/whatsapp',
-  requireRoles(['super_admin', 'owner', 'manager']),
+  requirePermission('whatsapp:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -3638,27 +4932,28 @@ managementRouter.delete(
         existingTenant.socialLinksJson,
         existingTenant.name
       );
+      const existingSecrets = getTenantWhatsAppSecrets(existingTenant.socialLinksJson);
       const nowIso = new Date().toISOString();
 
-      const nextSocialLinks = {
-        ...(existingTenant.socialLinksJson || {}),
-        whatsapp: '',
-        whatsappAccount: {
-          connected: false,
-          countryCode: previousAccount.countryCode || '91',
-          phoneNumber: '',
-          e164Digits: '',
-          displayNumber: '',
-          businessName: existingTenant.name,
-          greetingMessage: buildDefaultWhatsAppGreeting(existingTenant.name),
-          showOnWebsite: true,
-          enableOrderUpdates: true,
-          enableTableBooking: true,
-          enableMenuSharing: true,
-          linkedAt: null,
-          updatedAt: nowIso,
-        },
+      const nextAccount: WhatsAppAccountConfig = {
+        ...previousAccount,
+        connected: false,
+        countryCode: previousAccount.countryCode || '91',
+        phoneNumber: '',
+        e164Digits: '',
+        displayNumber: '',
+        businessName: existingTenant.name,
+        greetingMessage: buildDefaultWhatsAppGreeting(existingTenant.name),
+        linkedAt: null,
+        updatedAt: nowIso,
       };
+
+      const nextSocialLinks = buildUpdatedWhatsAppSocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        account: nextAccount,
+        secrets: existingSecrets,
+        whatsappString: '',
+      });
 
       await db
         .update(tenants)
@@ -3683,4 +4978,5 @@ managementRouter.delete(
     }
   }
 );
+
 

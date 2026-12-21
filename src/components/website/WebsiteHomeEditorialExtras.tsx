@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -39,7 +39,7 @@ const DINING_JOURNEY_STEPS = [
   {
     number: '04.',
     title: 'Transparent Billing & Guest Rewards',
-    body: 'Receive clear, itemized receipts with applicable taxes and earn automatic guest privileges whenever loyalty rewards or offers are active.',
+    body: 'Receive clear, itemized receipts with applicable taxes and apply active promo codes whenever dining offers are available.',
   },
 ] as const;
 
@@ -158,10 +158,9 @@ export function WebsiteHomePrivilegesAndRewards({
   const accentText = getReadableTextOnHex(accent);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  const hasLoyalty = restaurant.loyaltyPointsPer100Inr > 0;
   const hasCoupons = activeCoupons.length > 0;
 
-  if (!hasCoupons && !hasLoyalty && !restaurant.primaryQrToken) {
+  if (!hasCoupons && !restaurant.primaryQrToken) {
     return null;
   }
 
@@ -186,17 +185,17 @@ export function WebsiteHomePrivilegesAndRewards({
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-stone-200/90 pb-6">
           <div className="space-y-2 max-w-2xl">
             <div className="font-editorial italic text-sm text-stone-500">
-              {hasCoupons ? 'Direct dining privileges' : 'Guest loyalty & digital dining'}
+              {hasCoupons ? 'Direct dining privileges' : 'Digital dining experience'}
             </div>
             <h2 className="font-editorial text-3xl sm:text-4xl font-semibold text-stone-950 leading-tight">
               {hasCoupons
-                ? 'Active Offers & Guest Rewards'
-                : 'Rewards & Seamless Direct Ordering'}
+                ? 'Active Dining Offers'
+                : 'Seamless Direct Ordering'}
             </h2>
             <p className="text-sm text-stone-600 leading-relaxed">
               {hasCoupons
                 ? `Published directly by ${restaurant.name}. Copy any active code below and apply it when ordering from our Digital QR Menu.`
-                : `Dine directly with ${restaurant.name} to enjoy transparent everyday pricing, real-time menu updates, and built-in guest rewards.`}
+                : `Dine directly with ${restaurant.name} to enjoy transparent everyday pricing and real-time menu updates.`}
             </p>
           </div>
           {restaurant.primaryQrToken && (
@@ -284,27 +283,8 @@ export function WebsiteHomePrivilegesAndRewards({
           </div>
         )}
 
-        {/* Real Loyalty & Direct Ordering Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 lg:gap-6">
-          {hasLoyalty && (
-            <div className="bg-white rounded-2xl border border-stone-200/80 p-6 sm:p-7 flex items-start gap-4">
-              <div className="w-10 h-10 rounded-xl bg-[#F2EDE4] flex items-center justify-center shrink-0 text-stone-800">
-                <Gift className="w-5 h-5" />
-              </div>
-              <div className="space-y-1.5">
-                <div className="text-xs font-medium text-stone-500">Loyalty Program</div>
-                <h3 className="font-editorial text-xl font-semibold text-stone-950">
-                  Earn {restaurant.loyaltyPointsPer100Inr} points on every ₹100
-                </h3>
-                <p className="text-sm text-stone-600 leading-relaxed">
-                  Every qualifying order at {restaurant.name} earns automatic guest rewards worth ₹
-                  {restaurant.loyaltyRedeemValueInr} per point—redeemable on your next table visit
-                  or digital order.
-                </p>
-              </div>
-            </div>
-          )}
-
+        {/* Direct Ordering Strip */}
+        <div className="grid grid-cols-1 gap-5 lg:gap-6">
           <div className="bg-white rounded-2xl border border-stone-200/80 p-6 sm:p-7 flex items-start gap-4">
             <div className="w-10 h-10 rounded-xl bg-[#F2EDE4] flex items-center justify-center shrink-0 text-stone-800">
               <Sparkles className="w-5 h-5" />

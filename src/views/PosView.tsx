@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
   Minus,
-  Trash2,
   Printer,
   PauseCircle,
   PlayCircle,
@@ -19,6 +19,7 @@ import {
   resolveVariantSellingPricing,
 } from '../lib/menu-variants';
 import { calculateOrderTotals, formatInr } from '../lib/restaurant-engine';
+import { canCollectOrderPayment, formatPaymentStatusLabel } from '../lib/orders-helpers';
 import { useAppStore } from '../store/useAppStore';
 import {
   DataPanel,
@@ -29,6 +30,7 @@ import {
   PageHeader,
   SkeletonBlock,
 } from '../components/ui/Primitives';
+import { CustomSelect } from '../components/ui/CustomSelect';
 import type {
   Branch,
   CouponRecord,
@@ -51,11 +53,19 @@ interface CartLine {
 }
 
 export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branch[] }) {
+  const navigate = useNavigate();
+  const { tab: routeTab } = useParams<{ tab?: string }>();
   const queryClient = useQueryClient();
   const { activeTenantId, activeBranchId, addToast } = useAppStore();
   const effectiveBranchId = activeBranchId || branches[0]?.id || 1;
 
-  const [tab, setTab] = useState<'terminal' | 'active_orders'>('terminal');
+  const tab: 'terminal' | 'active_orders' =
+    routeTab === 'orders' || routeTab === 'active_orders' ? 'active_orders' : 'terminal';
+
+  function setTab(next: 'terminal' | 'active_orders') {
+    if (next === tab) return;
+    navigate(next === 'active_orders' ? '/pos/orders' : '/pos');
+  }
   const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>('dine_in');
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null);
@@ -167,6 +177,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
       })),
       orderType,
       taxRatePercent: tenant?.taxRatePercent ?? 5,
+      taxInclusive: Boolean(tenant?.socialLinksJson?.taxInclusive),
       serviceChargePercent: tenant?.serviceChargePercent ?? 5,
       deliveryChargeInr: tenant?.deliveryChargeInr ?? 45,
       coupon: matchedCoupon
@@ -174,14 +185,17 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
             discountType: matchedCoupon.discountType,
             discountValue: matchedCoupon.discountValue,
             minOrderInr: matchedCoupon.minOrderInr,
+            maxOrderInr: matchedCoupon.maxOrderInr ?? null,
             maxDiscountInr: matchedCoupon.maxDiscountInr,
             isActive: matchedCoupon.isActive,
             usageLimit: matchedCoupon.usageLimit,
             usageCount: matchedCoupon.usageCount,
+            perUserLimit: matchedCoupon.perUserLimit ?? 0,
+            rewardMode: matchedCoupon.rewardMode ?? 'direct_discount',
             expiresAt: matchedCoupon.expiresAt,
           }
         : null,
-      loyaltyPointsToRedeem: selectedCustomer ? Math.min(loyaltyPts, selectedCustomer.loyaltyPoints) : 0,
+      loyaltyPointsToRedeem: 0,
       loyaltyRedeemValueInr: tenant?.loyaltyRedeemValueInr ?? 1,
       manualDiscountInr: manualDiscount,
     });
@@ -258,7 +272,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
           customerPhone: customerPhone.trim() || selectedCustomer?.phone || '',
           deliveryAddress: deliveryAddress.trim(),
           couponCode: couponCode.trim() || undefined,
-          loyaltyPointsToRedeem: loyaltyPts,
+          loyaltyPointsToRedeem: 0,
           manualDiscountInr: manualDiscount,
           notes: orderNotes.trim(),
           holdOrder,
@@ -316,7 +330,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
         body: JSON.stringify({
           method: settleMethod,
           amountInr: amt,
-          completeOrder: true,
+          completeOrder: false,
         }),
       });
       queryClient.invalidateQueries({ queryKey: ['orders'] });
@@ -330,8 +344,8 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
         type: 'success',
         title: `Payment of ${formatInr(amt)} recorded`,
         description:
-          updated.status === 'completed' && updated.tableNumber
-            ? `Order completed · Table ${updated.tableNumber} queued for cleaning.`
+          updated.balanceDueInr <= 0
+            ? `Order marked Paid · status remains ${updated.status}.`
             : `Balance remaining: ${formatInr(updated.balanceDueInr)}`,
       });
     } catch (err: unknown) {
@@ -549,7 +563,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
           {/* Right 5 cols: Active Ticket & Settlement */}
           <DataPanel
             title="Current Ticket"
-            subtitle={`GST ${tenant?.taxRatePercent ?? 5}% · Service Charge ${tenant?.serviceChargePercent ?? 5}%`}
+            subtitle={`GST ${tenant?.taxRatePercent ?? 5}%${tenant?.socialLinksJson?.taxInclusive ? ' (Included)' : ''} · Service Charge ${tenant?.serviceChargePercent ?? 5}%`}
             className="xl:col-span-5 xl:sticky xl:top-20"
           >
             <div className="space-y-4">
@@ -584,19 +598,21 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                     <label htmlFor="pos-table" className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
                       Dining Table
                     </label>
-                    <select
+                    <CustomSelect
                       id="pos-table"
-                      value={selectedTableId ?? ''}
-                      onChange={(e) => setSelectedTableId(e.target.value ? Number(e.target.value) : null)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
-                    >
-                      <option value="">Select Table...</option>
-                      {tables.map((tbl) => (
-                        <option key={tbl.id} value={tbl.id}>
-                          {tbl.tableNumber} ({tbl.zone} · {tbl.status.replace(/_/g, ' ')})
-                        </option>
-                      ))}
-                    </select>
+                      ariaLabel="Dining Table"
+                      size="sm"
+                      value={selectedTableId ? String(selectedTableId) : ''}
+                      onChange={(val) => setSelectedTableId(val ? Number(val) : null)}
+                      placeholder="Select Table..."
+                      options={[
+                        { value: '', label: 'Select Table...' },
+                        ...tables.map((tbl) => ({
+                          value: String(tbl.id),
+                          label: `${tbl.tableNumber} (${tbl.zone} · ${tbl.status.replace(/_/g, ' ')})`,
+                        })),
+                      ]}
+                    />
                   </div>
                 )}
 
@@ -604,11 +620,13 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                   <label htmlFor="pos-customer" className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
                     CRM Customer (Optional)
                   </label>
-                  <select
+                  <CustomSelect
                     id="pos-customer"
-                    value={selectedCustomerId ?? ''}
-                    onChange={(e) => {
-                      const id = e.target.value ? Number(e.target.value) : null;
+                    ariaLabel="CRM Customer"
+                    size="sm"
+                    value={selectedCustomerId ? String(selectedCustomerId) : ''}
+                    onChange={(val) => {
+                      const id = val ? Number(val) : null;
                       setSelectedCustomerId(id);
                       const found = (crmData?.customers || []).find((c) => c.id === id);
                       if (found) {
@@ -616,15 +634,15 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                         setCustomerPhone(found.phone);
                       }
                     }}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
-                  >
-                    <option value="">Walk-in Guest</option>
-                    {(crmData?.customers || []).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.fullName} ({c.loyaltyPoints} pts)
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Walk-in Guest"
+                    options={[
+                      { value: '', label: 'Walk-in Guest' },
+                      ...(crmData?.customers || []).map((c) => ({
+                        value: String(c.id),
+                        label: c.phone ? `${c.fullName} · ${c.phone}` : c.fullName,
+                      })),
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -730,7 +748,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                 )}
               </div>
 
-              {/* Coupon, Loyalty, Discount & Notes */}
+              {/* Coupon, Discount & Notes */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label htmlFor="pos-coupon" className="block text-[11px] font-medium text-stone-500 mb-1">
@@ -760,27 +778,6 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                 </div>
               </div>
 
-              {selectedCustomer && selectedCustomer.loyaltyPoints > 0 && (
-                <div className="flex items-center justify-between text-xs bg-stone-50 dark:bg-stone-900/60 p-2.5 rounded-lg">
-                  <span>
-                    Redeem Loyalty ({selectedCustomer.loyaltyPoints} pts available)
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={selectedCustomer.loyaltyPoints}
-                    value={loyaltyPts}
-                    onChange={(e) =>
-                      setLoyaltyPts(
-                        Math.min(selectedCustomer.loyaltyPoints, Math.max(0, Number(e.target.value) || 0))
-                      )
-                    }
-                    aria-label="Loyalty points to redeem"
-                    className="w-20 px-2 py-1 text-right font-mono-num rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
-                  />
-                </div>
-              )}
-
               <input
                 type="text"
                 value={orderNotes}
@@ -801,6 +798,12 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                     <span className="font-mono-num">−{formatInr(pricing.totalDiscountInr)}</span>
                   </div>
                 )}
+                {(pricing.couponCashbackInr || 0) > 0 && (
+                  <div className="flex justify-between text-sky-700 dark:text-sky-400 font-medium">
+                    <span>Wallet Cashback {matchedCoupon ? `(${matchedCoupon.code})` : ''}</span>
+                    <span className="font-mono-num">+{formatInr(pricing.couponCashbackInr || 0)}</span>
+                  </div>
+                )}
                 {pricing.serviceChargeInr > 0 && (
                   <div className="flex justify-between text-stone-600 dark:text-stone-400">
                     <span>Service Charge ({tenant?.serviceChargePercent ?? 5}%)</span>
@@ -814,7 +817,9 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                   </div>
                 )}
                 <div className="flex justify-between text-stone-600 dark:text-stone-400">
-                  <span>GST ({tenant?.taxRatePercent ?? 5}%)</span>
+                  <span>
+                    {tenant?.socialLinksJson?.taxInclusive ? 'Included GST' : 'GST'} ({tenant?.taxRatePercent ?? 5}%)
+                  </span>
                   <span className="font-mono-num">{formatInr(pricing.taxInr)}</span>
                 </div>
                 <div className="flex justify-between text-base font-bold text-stone-900 dark:text-stone-100 pt-2 border-t border-stone-200 dark:border-stone-800">
@@ -933,7 +938,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                               : 'text-amber-700 dark:text-amber-400'
                           }
                         >
-                          {ord.paymentStatus}
+                          {formatPaymentStatusLabel(ord.paymentStatus)}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 align-top text-right font-mono-num">
@@ -956,7 +961,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                               Resume
                             </button>
                           )}
-                          {ord.balanceDueInr > 0 && ord.status !== 'cancelled' && ord.status !== 'held' && (
+                          {canCollectOrderPayment(ord) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1226,21 +1231,18 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
         subtitle="Move active order to another dining table (previous table will auto-queue for cleaning)"
       >
         <form onSubmit={handleTransferTable} className="space-y-4">
-          <select
-            required
-            value={transferTargetTableId}
-            onChange={(e) => setTransferTargetTableId(e.target.value ? Number(e.target.value) : '')}
-            className="w-full px-3 py-2.5 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
-          >
-            <option value="">Select destination table...</option>
-            {tables
+          <CustomSelect
+            ariaLabel="Destination dining table"
+            value={transferTargetTableId === '' ? '' : String(transferTargetTableId)}
+            onChange={(val) => setTransferTargetTableId(val ? Number(val) : '')}
+            placeholder="Select destination table..."
+            options={tables
               .filter((t) => t.id !== transferOrder?.tableId)
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.tableNumber} ({t.zone} · {t.status.replace(/_/g, ' ')})
-                </option>
-              ))}
-          </select>
+              .map((t) => ({
+                value: String(t.id),
+                label: `${t.tableNumber} (${t.zone} · ${t.status.replace(/_/g, ' ')})`,
+              }))}
+          />
           <button
             type="submit"
             className="w-full py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold"
@@ -1317,7 +1319,9 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                 </div>
               )}
               <div className="flex justify-between">
-                <span>CGST + SGST</span>
+                <span>
+                  {tenant?.socialLinksJson?.taxInclusive ? 'Included CGST + SGST' : 'CGST + SGST'}
+                </span>
                 <span className="font-mono-num">{formatInr(receiptOrder.taxInr)}</span>
               </div>
               <div className="flex justify-between text-base font-bold pt-2 border-t border-stone-200 dark:border-stone-700">

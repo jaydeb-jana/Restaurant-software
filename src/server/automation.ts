@@ -12,7 +12,6 @@ import {
   customers,
   loyaltyTransactions,
   tenants,
-  auditLogs,
 } from '../db/schema.ts';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -22,29 +21,9 @@ import {
 } from '../lib/restaurant-engine.ts';
 import { emitTenantEvent } from './realtime.ts';
 
-export async function recordAuditLog(params: {
-  tenantId: number | null;
-  actorEmail: string;
-  actorRole: string;
-  action: string;
-  entityType: string;
-  entityId?: string | number;
-  details?: string;
-}) {
-  try {
-    await db.insert(auditLogs).values({
-      tenantId: params.tenantId,
-      actorEmail: params.actorEmail,
-      actorRole: params.actorRole,
-      action: params.action,
-      entityType: params.entityType,
-      entityId: params.entityId !== undefined ? String(params.entityId) : '',
-      details: params.details || '',
-    });
-  } catch (err) {
-    console.error('Audit log insert failed:', err);
-  }
-}
+import { recordAuditLog } from './auditLog.ts';
+
+export { recordAuditLog };
 
 export async function createNotification(params: {
   tenantId: number;
@@ -250,7 +229,7 @@ export async function triggerTableCleaningAutomation(
     await createNotification({
       tenantId,
       branchId,
-      targetRole: 'cleaner',
+      targetRole: 'waiter',
       title: `Cleaning Required: Table ${table.tableNumber}`,
       message: `${reasonNote}. Assigned to ${createdTask.assignedToName}.`,
       type: 'cleaning',
@@ -264,66 +243,35 @@ export async function triggerTableCleaningAutomation(
 }
 
 /**
- * Credits loyalty points once per completed/paid order and recalculates customer membership tier.
+ * Updates customer lifetime spend and order count once per completed/paid order.
+ * (Loyalty points and membership tiers are disabled platform-wide.)
  */
 export async function creditCustomerLoyalty(
   tenantId: number,
   customerId: number | null,
-  orderId: number,
-  orderNumber: string,
+  _orderId: number,
+  _orderNumber: string,
   paidAmountInr: number
 ) {
   if (!customerId || paidAmountInr <= 0) return null;
 
-  const existingTx = await db
-    .select()
-    .from(loyaltyTransactions)
-    .where(
-      and(
-        eq(loyaltyTransactions.tenantId, tenantId),
-        eq(loyaltyTransactions.orderId, orderId),
-        eq(loyaltyTransactions.type, 'earned')
-      )
-    );
-
-  if (existingTx.length > 0) return null;
-
-  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
   const [customer] = await db
     .select()
     .from(customers)
     .where(and(eq(customers.id, customerId), eq(customers.tenantId, tenantId)));
 
-  if (!tenant || !customer) return null;
+  if (!customer) return null;
 
-  const earnedPoints = calculateLoyaltyPointsEarned(
-    paidAmountInr,
-    tenant.loyaltyPointsPer100Inr
-  );
   const newSpent = roundInr(customer.totalSpentInr + paidAmountInr);
-  const newTier = determineMembershipTier(newSpent);
 
   const [updatedCustomer] = await db
     .update(customers)
     .set({
-      loyaltyPoints: customer.loyaltyPoints + earnedPoints,
       totalSpentInr: newSpent,
       orderCount: customer.orderCount + 1,
-      membershipTier: newTier,
     })
     .where(eq(customers.id, customer.id))
     .returning();
-
-  if (earnedPoints > 0) {
-    await db.insert(loyaltyTransactions).values({
-      tenantId,
-      customerId: customer.id,
-      orderId,
-      type: 'earned',
-      points: earnedPoints,
-      description: `Earned ${earnedPoints} pts on order ${orderNumber}`,
-    });
-  }
 
   return updatedCustomer;
 }

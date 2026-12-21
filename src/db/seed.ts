@@ -30,7 +30,6 @@ import {
   platformAnnouncements,
   auditLogs,
 } from './schema.ts';
-import { eq } from 'drizzle-orm';
 
 let seedPromise: Promise<void> | null = null;
 

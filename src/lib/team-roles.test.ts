@@ -7,8 +7,13 @@ import {
   canEditOrRemoveTarget,
   formatWhatsAppPhone,
   getAssignableRoles,
+  getDefaultPermissionsForRole,
   getDefaultRouteForRole,
   getRoleMeta,
+  hasCustomPermissionsOverride,
+  resolveEffectivePermissions,
+  serializeCustomPermissions,
+  userHasPermission,
   validateTeamUpdateGuardrails,
 } from './team-roles';
 
@@ -25,20 +30,26 @@ test('assignable roles exclude owner and respect owner vs manager hierarchy', ()
 });
 
 test('route access aligns with each operational role', () => {
+  assert.equal(canAccessRoute('owner', '/website'), true);
   assert.equal(canAccessRoute('owner', '/settings'), true);
   assert.equal(canAccessRoute('owner', '/plan'), true);
+  assert.equal(canAccessRoute('manager', '/website'), true);
   assert.equal(canAccessRoute('manager', '/settings'), true);
-  assert.equal(canAccessRoute('manager', '/plan'), true);
+  assert.equal(canAccessRoute('manager', '/plan'), false);
   assert.equal(canAccessRoute('cashier', '/pos'), true);
+  assert.equal(canAccessRoute('cashier', '/website'), false);
   assert.equal(canAccessRoute('cashier', '/settings'), false);
   assert.equal(canAccessRoute('cashier', '/plan'), false);
   assert.equal(canAccessRoute('chef', '/kds'), true);
   assert.equal(canAccessRoute('chef', '/menu'), true);
   assert.equal(canAccessRoute('chef', '/pos'), false);
+  assert.equal(canAccessRoute('chef', '/website'), false);
   assert.equal(canAccessRoute('chef', '/settings'), false);
   assert.equal(canAccessRoute('chef', '/plan'), false);
   assert.equal(getDefaultRouteForRole('chef'), '/kds');
-  assert.equal(getDefaultRouteForRole('waiter'), '/tables');
+  assert.equal(getDefaultRouteForRole('waiter'), '/waiter');
+  assert.equal(canAccessRoute('waiter', '/waiter'), true);
+  assert.equal(canAccessRoute('waiter', '/tables'), true);
   assert.equal(getRoleMeta('unknown_role').id, 'staff');
 });
 
@@ -134,4 +145,49 @@ test('invite URL and WhatsApp share URL builders format links and Indian phone n
   assert.ok(decodeURIComponent(waUrl).includes('Spice Garden'));
   assert.ok(decodeURIComponent(waUrl).includes('Manager'));
   assert.ok(decodeURIComponent(waUrl).includes(url));
+});
+
+test('all 6 role defaults and custom grant/revoke permission overrides work accurately', () => {
+  // Verify exact default operational duties
+  assert.equal(userHasPermission('waiter', [], 'orders:place'), true);
+  assert.equal(userHasPermission('waiter', [], 'waiter:serve'), true);
+  assert.equal(userHasPermission('waiter', [], 'payments:collect'), true);
+  assert.equal(userHasPermission('waiter', [], 'kitchen:cook'), false);
+
+  assert.equal(userHasPermission('cashier', [], 'orders:place'), true);
+  assert.equal(userHasPermission('cashier', [], 'orders:accept'), true);
+  assert.equal(userHasPermission('cashier', [], 'payments:collect'), true);
+  assert.equal(userHasPermission('cashier', [], 'kitchen:cook'), false);
+
+  assert.equal(userHasPermission('chef', [], 'kitchen:cook'), true);
+  assert.equal(userHasPermission('chef', [], 'menu:availability'), true);
+  assert.equal(userHasPermission('chef', [], 'payments:collect'), false);
+
+  assert.equal(userHasPermission('staff', [], 'tables:clean'), true);
+  assert.equal(userHasPermission('staff', [], 'guest:calls'), true);
+  assert.equal(userHasPermission('staff', [], 'kitchen:cook'), false);
+
+  // Grant extra permission: Staff gets Kitchen cooking (KDS)
+  const staffWithKds = serializeCustomPermissions(['tables:clean', 'guest:calls', 'kitchen:cook']);
+  assert.equal(hasCustomPermissionsOverride('staff', staffWithKds), true);
+  assert.equal(userHasPermission('staff', staffWithKds, 'kitchen:cook'), true);
+  assert.equal(canAccessRoute('staff', '/kds', staffWithKds), true);
+
+  // Revoke default permission: Waiter loses Collect payments
+  const waiterNoPay = serializeCustomPermissions(
+    getDefaultPermissionsForRole('waiter').filter((p) => p !== 'payments:collect')
+  );
+  assert.equal(hasCustomPermissionsOverride('waiter', waiterNoPay), true);
+  assert.equal(userHasPermission('waiter', waiterNoPay, 'payments:collect'), false);
+  assert.equal(userHasPermission('waiter', waiterNoPay, 'waiter:serve'), true);
+
+  // Intentionally empty permission list stays empty via __custom__ sentinel
+  const emptyCustom = serializeCustomPermissions([]);
+  assert.deepEqual(resolveEffectivePermissions('waiter', emptyCustom), []);
+  assert.equal(hasCustomPermissionsOverride('waiter', emptyCustom), true);
+  assert.equal(userHasPermission('waiter', emptyCustom, 'orders:place'), false);
+
+  // Legacy empty array falls back to defaults and is not marked custom
+  assert.equal(hasCustomPermissionsOverride('staff', []), false);
+  assert.deepEqual(resolveEffectivePermissions('staff', []), ['tables:clean', 'guest:calls']);
 });

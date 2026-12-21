@@ -167,7 +167,7 @@ export function ModalDialog({
   if (!open) return null;
   const dialogNode = (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-[2px] no-print"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -281,7 +281,7 @@ export function ToastStack() {
 
   return (
     <div
-      className="fixed top-4 lg:top-auto lg:bottom-5 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
+      className="fixed top-4 lg:top-auto lg:bottom-5 right-4 z-[90] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
       aria-live="polite"
     >
       {toasts.map((t) => (

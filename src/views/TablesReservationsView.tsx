@@ -38,6 +38,7 @@ import {
   parseTableShapeSpec,
   type TableSeatSides,
 } from '../lib/table-geometry';
+import { CustomSelect } from '../components/ui/CustomSelect';
 import {
   TableSeatingSidesPicker,
   TableShapePicker,
@@ -1452,23 +1453,20 @@ export function TablesReservationsView({
                 </button>
               </div>
             ) : (
-              <select
+              <CustomSelect
                 id="table-zone-select"
-                required
+                ariaLabel="Table area"
                 value={tableZone}
-                onChange={(e) => {
-                  setTableZone(e.target.value);
+                onChange={(val) => {
+                  setTableZone(val);
                   setTableFormError('');
                 }}
-                className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
-              >
-                <option value="">Select location...</option>
-                {allGroupedZones.map((g) => (
-                  <option key={g.zone?.id ?? g.name} value={g.name}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
+                placeholder="Select location..."
+                options={allGroupedZones.map((g) => ({
+                  value: g.name,
+                  label: g.name,
+                }))}
+              />
             )}
           </div>
 

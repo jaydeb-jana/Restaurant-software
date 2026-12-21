@@ -1,4 +1,3 @@
-import React from 'react';
 import { Tag } from 'lucide-react';
 import { resolveOfferPricing } from '../../lib/menu-variants';
 import { formatInr, roundInr } from '../../lib/restaurant-engine';
@@ -36,54 +35,70 @@ export function SpecialOfferEditor({
     numericOffer >= roundInr(basePriceInr);
 
   return (
-    <div className="space-y-3">
-      {/* Native Checkbox Toggle */}
-      <label
-        htmlFor="dish-special-offer-toggle"
-        className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors select-none ${
-          enabled
-            ? 'border-emerald-700/50 bg-emerald-50/60 dark:bg-emerald-950/25 dark:border-emerald-700/50'
-            : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-900/40 hover:border-stone-300 dark:hover:border-stone-600'
-        }`}
+    <div className="transition-colors">
+      <button
+        id="dish-special-offer-toggle"
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        onClick={() => onToggle(!enabled)}
+        className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-stone-50/80 dark:hover:bg-stone-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-600"
       >
-        <input
-          id="dish-special-offer-toggle"
-          type="checkbox"
-          checked={enabled}
-          onChange={(e) => onToggle(e.target.checked)}
-          className="mt-0.5 h-4 w-4 rounded border-stone-300 dark:border-stone-600 accent-emerald-700 shrink-0 cursor-pointer"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-900 dark:text-stone-100">
-              <Tag className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-              Special Offer
-            </span>
-            {offerPreview?.hasOffer && (
-              <span className="text-[11px] font-semibold font-mono-num text-emerald-700 dark:text-emerald-400 shrink-0">
-                {offerPreview.discountPercent}% OFF
-              </span>
-            )}
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+              enabled
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
+                : 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400'
+            }`}
+          >
+            <Tag className="w-4 h-4" />
           </div>
-          <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
-            {multiPriceEnabled
-              ? 'Cross out original portion prices and enter discounted Offer Prices in the rows below.'
-              : 'Cross out the original Base Price and highlight a lower Offer Price to customers.'}
-          </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-semibold text-stone-900 dark:text-stone-100 truncate">
+                Special Offer
+              </span>
+              {offerPreview?.hasOffer && (
+                <span className="text-[11px] font-semibold font-mono-num text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                  · {offerPreview.discountPercent}% OFF
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+              {multiPriceEnabled
+                ? 'Offer prices per portion below'
+                : 'Cross out price & show offer'}
+            </p>
+          </div>
         </div>
-      </label>
+
+        {/* Sleek Switch Control */}
+        <span
+          aria-hidden="true"
+          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+            enabled ? 'bg-emerald-600' : 'bg-stone-200 dark:bg-stone-700'
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+              enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
+            }`}
+          />
+        </span>
+      </button>
 
       {/* Single-Price Offer Input & Live Strikethrough Preview */}
       {enabled && !multiPriceEnabled && (
         <div
           data-testid="special-offer-panel"
-          className="p-3.5 rounded-xl border border-emerald-700/30 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/15 space-y-2.5"
+          className="px-3.5 py-3 border-t border-stone-100 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-950/35"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div>
               <label
                 htmlFor="dish-offer-price"
-                className="block text-[11px] font-semibold text-stone-700 dark:text-stone-300 mb-1"
+                className="block text-[11px] font-medium text-stone-600 dark:text-stone-400 mb-1"
               >
                 Offer Price (₹)
               </label>
@@ -110,7 +125,7 @@ export function SpecialOfferEditor({
             </div>
 
             {/* Live Price Preview */}
-            <div className="px-3 py-2 rounded-lg bg-white dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-700/80 min-h-[38px] flex items-center justify-between gap-2">
+            <div className="px-3 py-2 rounded-lg bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-700/80 min-h-[38px] flex items-center justify-between gap-2">
               {offerPreview?.hasOffer ? (
                 <>
                   <div className="flex items-baseline gap-2 min-w-0">

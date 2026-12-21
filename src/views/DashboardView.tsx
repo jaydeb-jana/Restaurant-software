@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -13,6 +13,7 @@ import {
 import { Plus, ArrowUpRight, Users } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatInr } from '../lib/restaurant-engine';
+import { formatPaymentStatusLabel } from '../lib/orders-helpers';
 import {
   buildDashboardQueryParams,
   formatDateRangeLabel,
@@ -422,7 +423,7 @@ export function DashboardView() {
                               : 'text-amber-700 dark:text-amber-400 font-medium'
                           }
                         >
-                          {ord.paymentStatus}
+                          {formatPaymentStatusLabel(ord.paymentStatus)}
                         </span>
                       </td>
                       <td className="py-3 px-5 text-right font-mono-num font-semibold text-stone-900 dark:text-stone-100">

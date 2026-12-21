@@ -9,20 +9,25 @@ export interface CouponInput {
   discountType: 'percentage' | 'fixed';
   discountValue: number;
   minOrderInr: number;
+  maxOrderInr?: number | null;
   maxDiscountInr: number;
   isActive: boolean;
   usageLimit: number;
   usageCount: number;
+  perUserLimit?: number;
+  rewardMode?: 'direct_discount' | 'wallet_cashback';
   expiresAt?: string;
 }
 
 export interface OrderPricingBreakdown {
   subtotalInr: number;
   couponDiscountInr: number;
+  couponCashbackInr?: number;
   loyaltyDiscountInr: number;
   totalDiscountInr: number;
   taxableAmountInr: number;
   taxInr: number;
+  taxInclusive?: boolean;
   serviceChargeInr: number;
   deliveryChargeInr: number;
   totalInr: number;
@@ -66,11 +71,23 @@ export function calculateCouponDiscount(
       reason: `Minimum order of ${formatInr(coupon.minOrderInr)} required.`,
     };
   }
+  if (
+    typeof coupon.maxOrderInr === 'number' &&
+    Number.isFinite(coupon.maxOrderInr) &&
+    coupon.maxOrderInr > 0 &&
+    subtotalInr > coupon.maxOrderInr
+  ) {
+    return {
+      valid: false,
+      discountInr: 0,
+      reason: `Maximum order of ${formatInr(coupon.maxOrderInr)} allowed for this coupon.`,
+    };
+  }
   let rawDiscount =
     coupon.discountType === 'percentage'
       ? (subtotalInr * coupon.discountValue) / 100
       : coupon.discountValue;
-  if (coupon.maxDiscountInr > 0) {
+  if (coupon.discountType === 'percentage' && coupon.maxDiscountInr > 0) {
     rawDiscount = Math.min(rawDiscount, coupon.maxDiscountInr);
   }
   rawDiscount = Math.min(rawDiscount, subtotalInr);
@@ -81,6 +98,7 @@ export function calculateOrderTotals(params: {
   items: OrderLineInput[];
   orderType: string;
   taxRatePercent: number;
+  taxInclusive?: boolean;
   serviceChargePercent: number;
   deliveryChargeInr: number;
   coupon?: CouponInput | null;
@@ -97,7 +115,11 @@ export function calculateOrderTotals(params: {
   );
 
   const couponEval = calculateCouponDiscount(subtotalInr, params.coupon);
-  const couponDiscountInr = couponEval.valid ? couponEval.discountInr : 0;
+  const isWalletCashback = params.coupon?.rewardMode === 'wallet_cashback';
+  const couponDiscountInr =
+    couponEval.valid && !isWalletCashback ? couponEval.discountInr : 0;
+  const couponCashbackInr =
+    couponEval.valid && isWalletCashback ? couponEval.discountInr : 0;
 
   const pointsValue = roundInr(
     Math.max(0, params.loyaltyPointsToRedeem || 0) * (params.loyaltyRedeemValueInr ?? 1)
@@ -125,16 +147,27 @@ export function calculateOrderTotals(params: {
   const deliveryChargeInr =
     params.orderType === 'delivery' ? roundInr(Math.max(0, params.deliveryChargeInr)) : 0;
 
-  const taxInr = roundInr((taxableAmountInr * Math.max(0, params.taxRatePercent)) / 100);
-  const totalInr = roundInr(taxableAmountInr + serviceChargeInr + deliveryChargeInr + taxInr);
+  const safeTaxRate = Math.max(0, params.taxRatePercent);
+  const isTaxInclusive = Boolean(params.taxInclusive);
+  const taxInr =
+    safeTaxRate <= 0
+      ? 0
+      : isTaxInclusive
+      ? roundInr(taxableAmountInr - taxableAmountInr / (1 + safeTaxRate / 100))
+      : roundInr((taxableAmountInr * safeTaxRate) / 100);
+  const totalInr = isTaxInclusive
+    ? roundInr(taxableAmountInr + serviceChargeInr + deliveryChargeInr)
+    : roundInr(taxableAmountInr + serviceChargeInr + deliveryChargeInr + taxInr);
 
   return {
     subtotalInr,
     couponDiscountInr,
+    couponCashbackInr,
     loyaltyDiscountInr,
     totalDiscountInr,
     taxableAmountInr,
     taxInr,
+    taxInclusive: isTaxInclusive,
     serviceChargeInr,
     deliveryChargeInr,
     totalInr,

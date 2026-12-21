@@ -1,9 +1,10 @@
-import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Globe, Moon, Sun } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { ShopSubdomainStudio } from '../components/subdomain/ShopSubdomainStudio';
 import { RestoCraftLogo } from '../components/brand/RestoCraftBrand';
+
+import { BrandedImage, RESTOCRAFT_IMAGES } from '../components/public/BrandedImage';
 
 export function ShopSubdomainCreatorView() {
   const { theme, toggleTheme, firebaseUser } = useAppStore();
@@ -60,21 +61,52 @@ export function ShopSubdomainCreatorView() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-6">
-        <div className="max-w-2xl space-y-2">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
-            <Globe className="w-3.5 h-3.5" />
-            <span>Website Subdomain &amp; QR</span>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-6 space-y-3">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <Globe className="w-3.5 h-3.5" />
+              <span>Website Subdomain &amp; QR</span>
+            </div>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-50">
+              Launch your restaurant website subdomain in seconds.
+            </h1>
+            <p className="text-sm sm:text-base text-stone-600 dark:text-stone-300 leading-relaxed">
+              Claim your dedicated address on{' '}
+              <span className="font-mono-num font-semibold">arventaventures.online</span>, add your
+              restaurant details, and download a print-ready scannable QR code that opens directly on
+              any mobile camera.
+            </p>
+            <div className="grid grid-cols-3 gap-4 pt-3 border-t border-stone-200 dark:border-stone-800">
+              <div>
+                <div className="font-mono-num text-sm sm:text-base font-bold text-[#0D1B2A] dark:text-stone-100">
+                  5-Page Site
+                </div>
+                <div className="text-[11px] text-stone-500">Menu, Story &amp; Bookings</div>
+              </div>
+              <div>
+                <div className="font-mono-num text-sm sm:text-base font-bold text-[#0D1B2A] dark:text-stone-100">
+                  0% Fees
+                </div>
+                <div className="text-[11px] text-stone-500">Direct guest orders</div>
+              </div>
+              <div>
+                <div className="font-mono-num text-sm sm:text-base font-bold text-[#0D1B2A] dark:text-stone-100">
+                  Print QR
+                </div>
+                <div className="text-[11px] text-stone-500">Instant vector export</div>
+              </div>
+            </div>
           </div>
-          <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-stone-900 dark:text-stone-50">
-            Launch your restaurant website subdomain in seconds.
-          </h1>
-          <p className="text-sm sm:text-base text-stone-600 dark:text-stone-300 leading-relaxed">
-            Claim your dedicated address on{' '}
-            <span className="font-mono-num font-semibold">arventaventures.online</span>, add your
-            restaurant details, and download a print-ready scannable QR code that opens directly on
-            any mobile camera.
-          </p>
+
+          <div className="lg:col-span-6">
+            <BrandedImage
+              src={RESTOCRAFT_IMAGES.websiteSubdomain}
+              alt="Laptop and phone previewing custom RestoCraft restaurant storefront website and reservations"
+              caption="Instant Branded Subdomain & Mobile Storefront"
+              aspectClassName="aspect-[16/10]"
+            />
+          </div>
         </div>
 
         <ShopSubdomainStudio mode="public" />

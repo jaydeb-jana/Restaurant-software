@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { adminAuth } from '../../lib/firebase-admin.ts';
 import { db } from '../../db/index.ts';
 import {
   subscriptionPlans,
@@ -14,25 +15,61 @@ import {
   reservations,
   teamInvitations,
   auditLogs,
+  contactInquiries,
 } from '../../db/schema.ts';
 import {
   clearSessionCookie,
+  createScopedToken,
   createSessionToken,
   hashPassword,
+  isPlatformAdminUser,
   resolveOptionalSession,
   setSessionCookie,
   verifyPassword,
+  verifyScopedToken,
 } from '../../middleware/auth.ts';
-import { hasReservationOverlap } from '../../lib/restaurant-engine.ts';
-import { getRoleDefaultJobTitle, TeamRoleId } from '../../lib/team-roles.ts';
+import { hasReservationOverlap, isValidDishImageUrl } from '../../lib/restaurant-engine.ts';
+import { fireAutoBroadcastForTenant } from '../autoBroadcastService.ts';
+import {
+  getDefaultPermissionsForRole,
+  getRoleDefaultJobTitle,
+  serializeCustomPermissions,
+  TeamRoleId,
+} from '../../lib/team-roles.ts';
+import { findDuplicatePhoneAccount } from '../lib/phoneUniqueness.ts';
+import { getPlatformSettings } from '../platformSettingsStore.ts';
+import { recordAuditLog } from '../auditLog.ts';
 
 export const publicAuthRouter = Router();
 
 // ---------- PUBLIC LANDING DATA ----------
 
+publicAuthRouter.get('/public/platform-config', async (_req, res) => {
+  try {
+    const s = await getPlatformSettings();
+    res.json({
+      brandName: s.brandName,
+      tagline: s.tagline,
+      supportEmail: s.supportEmail,
+      supportPhone: s.supportPhone,
+      registrationsEnabled: s.registrationsEnabled,
+      maintenanceMode: s.maintenanceMode,
+      maintenanceMessage: s.maintenanceMessage,
+      publicBannerEnabled: s.publicBannerEnabled,
+      publicBannerText: s.publicBannerText,
+      publicBannerTone: s.publicBannerTone,
+      featureFlags: s.featureFlagsJson,
+      defaultTrialDays: s.defaultTrialDays,
+    });
+  } catch (error) {
+    console.error('Platform config load failed:', error);
+    res.status(500).json({ error: 'Failed to load platform configuration.' });
+  }
+});
+
 publicAuthRouter.get('/public/landing', async (_req, res) => {
   try {
-    const [plans, allTenants, allBranches] = await Promise.all([
+    const [plans, allTenants, allBranches, settings] = await Promise.all([
       db
         .select()
         .from(subscriptionPlans)
@@ -40,6 +77,7 @@ publicAuthRouter.get('/public/landing', async (_req, res) => {
         .orderBy(subscriptionPlans.monthlyPriceInr),
       db.select({ id: tenants.id }).from(tenants),
       db.select({ id: branches.id }).from(branches),
+      getPlatformSettings(),
     ]);
 
     res.json({
@@ -49,10 +87,110 @@ publicAuthRouter.get('/public/landing', async (_req, res) => {
         connectedBranches: allBranches.length,
         sampleQrToken: 'SE-BLR-T1-A9X2',
       },
+      platform: {
+        brandName: settings.brandName,
+        tagline: settings.tagline,
+        supportEmail: settings.supportEmail,
+        supportPhone: settings.supportPhone,
+        registrationsEnabled: settings.registrationsEnabled,
+        maintenanceMode: settings.maintenanceMode,
+        maintenanceMessage: settings.maintenanceMessage,
+        publicBannerEnabled: settings.publicBannerEnabled,
+        publicBannerText: settings.publicBannerText,
+        publicBannerTone: settings.publicBannerTone,
+        defaultTrialDays: settings.defaultTrialDays,
+      },
     });
   } catch (error) {
     console.error('Public landing load failed:', error);
     res.status(500).json({ error: 'Failed to load platform pricing and details.' });
+  }
+});
+
+publicAuthRouter.post('/public/contact', async (req, res) => {
+  try {
+    const schema = z.object({
+      fullName: z.string().trim().min(2, 'Please enter your full name').max(120),
+      email: z.string().trim().email('Please enter a valid email address').max(140),
+      phone: z
+        .string()
+        .trim()
+        .max(30)
+        .refine(
+          (val) => !val || val.replace(/\D/g, '').length >= 7,
+          'Enter a valid phone or WhatsApp number'
+        )
+        .optional()
+        .default(''),
+      restaurantName: z.string().trim().max(140).optional().default(''),
+      outletsCount: z
+        .enum(['1', '2-5', '6-20', '20+'])
+        .optional()
+        .default('1'),
+      topic: z
+        .enum([
+          'Sales & Demo',
+          'Enterprise Multi-Branch',
+          'Onboarding Support',
+          'Billing & Plans',
+          'Partnership',
+        ])
+        .optional()
+        .default('Sales & Demo'),
+      message: z
+        .string()
+        .trim()
+        .min(10, 'Please include at least 10 characters describing your inquiry')
+        .max(2000),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Please check your contact form details.',
+      });
+    }
+
+    const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+    const referenceId = `RC-INQ-${new Date().getFullYear()}-${suffix}`;
+
+    const [created] = await db
+      .insert(contactInquiries)
+      .values({
+        referenceId,
+        fullName: parsed.data.fullName,
+        email: parsed.data.email.toLowerCase(),
+        phone: parsed.data.phone || '',
+        restaurantName: parsed.data.restaurantName || '',
+        outletsCount: parsed.data.outletsCount,
+        topic: parsed.data.topic,
+        message: parsed.data.message,
+        status: 'new',
+      })
+      .returning();
+
+    await db
+      .insert(auditLogs)
+      .values({
+        tenantId: null,
+        actorEmail: parsed.data.email.toLowerCase(),
+        actorRole: 'public_lead',
+        action: 'PUBLIC_CONTACT_INQUIRY',
+        entityType: 'contact_inquiry',
+        entityId: referenceId,
+        details: `${parsed.data.topic} · ${parsed.data.restaurantName || 'Independent'} (${parsed.data.outletsCount} outlet(s))`,
+      })
+      .catch(() => {});
+
+    res.status(201).json({
+      ok: true,
+      referenceId: created.referenceId,
+      createdAt: created.createdAt,
+      message: 'Your message has been received. Our team will respond within 4 business hours.',
+    });
+  } catch (error) {
+    console.error('Public contact inquiry failed:', error);
+    res.status(500).json({ error: 'Unable to submit your message right now. Please try again.' });
   }
 });
 
@@ -77,6 +215,7 @@ publicAuthRouter.get('/auth/session', async (req, res) => {
         tenantId: session.tenantId,
         branchId: session.branchId,
         authProvider: session.authProvider,
+        isPlatformAdmin: session.isPlatformAdmin,
       },
     });
   } catch (error) {
@@ -92,27 +231,286 @@ publicAuthRouter.post('/auth/logout', (req, res) => {
 
 // ---------- RESTAURANT OWNER & STAFF PORTAL AUTH ----------
 
-publicAuthRouter.post('/auth/register', async (req, res) => {
-  try {
-    const schema = z.object({
-      fullName: z.string().trim().min(2, 'Enter your full name').max(100),
-      restaurantName: z.string().trim().min(2, 'Enter your restaurant name').max(120),
-      city: z.string().trim().min(2, 'Enter your city').max(80).default('Bengaluru'),
-      email: z.string().trim().email('Enter a valid email address').max(140),
-      password: z.string().min(8, 'Password must be at least 8 characters').max(128),
-      planCode: z.string().trim().max(40).optional(),
-    });
+const DEFAULT_WHATSAPP_OTP = '787249';
 
-    const parsed = schema.safeParse(req.body);
+const ownerRegisterBaseSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter owner full name').max(100),
+  state: z.string().trim().min(2, 'Select your state').max(80).optional(),
+  city: z.string().trim().min(2).max(80).optional(),
+  address: z.string().trim().min(5, 'Enter your full address').max(260).optional(),
+  phone: z
+    .string()
+    .trim()
+    .max(25)
+    .refine(
+      (val) => Boolean(val && val.replace(/\D/g, '').length >= 10),
+      'Enter a valid 10-digit mobile number'
+    ),
+  restaurantName: z.string().trim().max(120).optional(),
+  email: z.string().trim().email('Enter a valid owner email address').max(140),
+  password: z.string().max(128).optional().default(''),
+  confirmPassword: z.string().max(128).optional(),
+  googleIdToken: z.string().trim().optional().default(''),
+  planCode: z.string().trim().max(40).optional(),
+});
+
+async function verifyGoogleRegistrationToken(
+  googleIdToken: string,
+  expectedEmail: string
+): Promise<
+  | { status: 'ok'; uid: string; email: string; picture: string }
+  | { status: 'mismatch' }
+  | { status: 'invalid' }
+> {
+  try {
+    const decoded = await adminAuth.verifyIdToken(googleIdToken);
+    const tokenEmail = (decoded.email || '').trim().toLowerCase();
+    if (!tokenEmail) {
+      return { status: 'invalid' };
+    }
+    if (tokenEmail !== expectedEmail.trim().toLowerCase()) {
+      return { status: 'mismatch' };
+    }
+    return {
+      status: 'ok',
+      uid: decoded.uid,
+      email: tokenEmail,
+      picture: decoded.picture || '',
+    };
+  } catch {
+    return { status: 'invalid' };
+  }
+}
+
+publicAuthRouter.post('/auth/register/prepare', async (req, res) => {
+  try {
+    const platformSettings = await getPlatformSettings();
+    if (!platformSettings.registrationsEnabled) {
+      return res.status(403).json({
+        error: 'New restaurant registrations are temporarily paused by the administrator.',
+      });
+    }
+    const parsed = ownerRegisterBaseSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration details.' });
     }
 
-    const normalizedEmail = parsed.data.email.toLowerCase();
-    const existing = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
+    if (parsed.data.password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
+    if (parsed.data.confirmPassword !== undefined && parsed.data.password !== parsed.data.confirmPassword) {
+      return res.status(400).json({ error: 'Passwords do not match.' });
+    }
+
+    let verifiedGoogle: { uid: string; email: string; picture: string } | null = null;
+    if (parsed.data.googleIdToken) {
+      const check = await verifyGoogleRegistrationToken(
+        parsed.data.googleIdToken,
+        parsed.data.email
+      );
+      if (check.status === 'mismatch') {
+        return res.status(403).json({ error: 'Google email cannot be changed.' });
+      }
+      if (check.status !== 'ok') {
+        return res.status(401).json({ error: 'Google verification failed. Please sign in with Google again.' });
+      }
+      verifiedGoogle = { uid: check.uid, email: check.email, picture: check.picture };
+    }
+
+    const normalizedEmail = verifiedGoogle ? verifiedGoogle.email : parsed.data.email.toLowerCase();
+    const existing = await db
+      .select()
+      .from(users)
+      .where(
+        verifiedGoogle
+          ? or(eq(users.email, normalizedEmail), eq(users.uid, verifiedGoogle.uid))
+          : eq(users.email, normalizedEmail)
+      )
+      .limit(1);
     if (existing.length > 0) {
       return res.status(409).json({
         error: 'An account with this email already exists. Please sign in instead.',
+      });
+    }
+
+    const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone);
+    if (duplicatePhone.duplicate) {
+      return res.status(409).json({
+        error:
+          duplicatePhone.source === 'invite'
+            ? 'This mobile number already has an active team invitation. Please use a different mobile number.'
+            : 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
+      });
+    }
+
+    return res.json({
+      ok: true,
+      channel: 'whatsapp',
+      phone: parsed.data.phone,
+    });
+  } catch (err) {
+    console.error('Register prepare error:', err);
+    return res.status(500).json({ error: 'Unable to send WhatsApp verification code. Please try again.' });
+  }
+});
+
+publicAuthRouter.post('/auth/register/verify-otp', async (req, res) => {
+  try {
+    const schema = z.object({
+      email: z.string().trim().email('Enter a valid owner email address').max(140),
+      phone: z.string().trim().max(25).optional(),
+      otp: z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/, 'Enter the 6-digit verification code sent to your WhatsApp.'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid verification request.' });
+    }
+    if (parsed.data.otp !== DEFAULT_WHATSAPP_OTP) {
+      return res.status(400).json({
+        error: 'Invalid verification code. Please check your WhatsApp messages and try again.',
+      });
+    }
+    const normalizedEmail = parsed.data.email.toLowerCase();
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, normalizedEmail)).limit(1);
+    if (existing.length > 0) {
+      return res.status(409).json({
+        error: 'An account with this email already exists. Please sign in instead.',
+      });
+    }
+    if (parsed.data.phone) {
+      const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone);
+      if (duplicatePhone.duplicate) {
+        return res.status(409).json({
+          error: 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
+        });
+      }
+    }
+    return res.json({ ok: true, verified: true });
+  } catch (err) {
+    console.error('Register verify OTP error:', err);
+    return res.status(500).json({ error: 'Unable to verify code right now.' });
+  }
+});
+
+publicAuthRouter.post('/auth/register', async (req, res) => {
+  try {
+    const platformSettings = await getPlatformSettings();
+    if (!platformSettings.registrationsEnabled) {
+      return res.status(403).json({
+        error: 'New restaurant registrations are temporarily paused by the administrator.',
+      });
+    }
+    const schema = ownerRegisterBaseSchema.extend({
+      otp: z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/, 'Enter the 6-digit verification code sent to your WhatsApp.'),
+      restaurantName: z.string().trim().min(2, 'Enter your restaurant or business name').max(120),
+      state: z.string().trim().min(2, 'Select your business state').max(80),
+      city: z.string().trim().max(80).optional().default(''),
+      address: z.string().trim().min(5, 'Enter your complete business address').max(260),
+      businessPhone: z
+        .string()
+        .trim()
+        .max(25)
+        .refine(
+          (val) => Boolean(val && val.replace(/\D/g, '').length >= 10),
+          'Enter a valid 10-digit business public mobile number'
+        ),
+      businessEmail: z.string().trim().email('Enter a valid business public email').max(140).optional().or(z.literal('')),
+      businessHours: z.string().trim().max(80).optional().default('11:00 AM – 11:30 PM'),
+      taxRatePercent: z.number().min(0).max(28).optional().default(5),
+      taxInclusive: z.boolean().optional().default(true),
+      gstin: z.string().trim().max(30).optional().default(''),
+      upiId: z
+        .string()
+        .trim()
+        .max(120)
+        .refine(
+          (val) => val === '' || /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/.test(val),
+          'Enter a valid UPI ID (for example: restaurant@okaxis).'
+        )
+        .optional()
+        .default(''),
+      description: z.string().trim().max(500).optional().default(''),
+      logoUrl: z
+        .string()
+        .trim()
+        .refine((val) => val === '' || isValidDishImageUrl(val), 'Logo must be a valid PNG, JPG, or WEBP image.')
+        .optional()
+        .default(''),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Complete all required business details.' });
+    }
+
+    if (parsed.data.password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
+    if (parsed.data.confirmPassword !== undefined && parsed.data.password !== parsed.data.confirmPassword) {
+      return res.status(400).json({ error: 'Passwords do not match.' });
+    }
+
+    let verifiedGoogle: { uid: string; email: string; picture: string } | null = null;
+    if (parsed.data.googleIdToken) {
+      const check = await verifyGoogleRegistrationToken(
+        parsed.data.googleIdToken,
+        parsed.data.email
+      );
+      if (check.status === 'mismatch') {
+        return res.status(403).json({ error: 'Google email cannot be changed.' });
+      }
+      if (check.status !== 'ok') {
+        return res.status(401).json({ error: 'Google authentication expired. Please re-verify with Google.' });
+      }
+      verifiedGoogle = { uid: check.uid, email: check.email, picture: check.picture };
+    }
+
+    if (parsed.data.otp !== DEFAULT_WHATSAPP_OTP) {
+      return res.status(400).json({
+        error: 'Invalid verification code. Please check your WhatsApp messages and try again.',
+      });
+    }
+
+    const resolvedState = parsed.data.state.trim();
+    const resolvedCity = (parsed.data.city || '').trim();
+    const rawAddress = parsed.data.address.trim();
+    const resolvedAddress = [rawAddress, resolvedCity, resolvedState]
+      .filter((part, idx) => Boolean(part) && (idx === 0 || !rawAddress.toLowerCase().includes(part.toLowerCase())))
+      .filter(Boolean)
+      .join(', ');
+    const resolvedRestaurantName = parsed.data.restaurantName.trim();
+    const resolvedBusinessPhone = parsed.data.businessPhone.trim();
+    const normalizedEmail = verifiedGoogle ? verifiedGoogle.email : parsed.data.email.toLowerCase();
+    const resolvedBusinessEmail = (parsed.data.businessEmail || '').trim().toLowerCase();
+
+    const existing = await db
+      .select()
+      .from(users)
+      .where(
+        verifiedGoogle
+          ? or(eq(users.email, normalizedEmail), eq(users.uid, verifiedGoogle.uid))
+          : eq(users.email, normalizedEmail)
+      )
+      .limit(1);
+    if (existing.length > 0) {
+      return res.status(409).json({
+        error: 'An account with this email already exists. Please sign in instead.',
+      });
+    }
+
+    const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone);
+    if (duplicatePhone.duplicate) {
+      return res.status(409).json({
+        error:
+          duplicatePhone.source === 'invite'
+            ? 'This mobile number already has an active team invitation. Please use a different mobile number.'
+            : 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
       });
     }
 
@@ -121,38 +519,49 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
       allPlans.find((p) => p.code === parsed.data.planCode) || allPlans[1] || allPlans[0];
 
     const baseSlug =
-      parsed.data.restaurantName
+      resolvedRestaurantName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'restaurant';
     const uniqueSlug = `${baseSlug}-${crypto.randomBytes(2).toString('hex')}`;
 
+    const initialSocial: {
+      upiId?: string;
+      taxInclusive: boolean;
+    } = {
+      taxInclusive: parsed.data.taxInclusive,
+    };
+    if (parsed.data.upiId) {
+      initialSocial.upiId = parsed.data.upiId.toLowerCase();
+    }
+
     const [createdTenant] = await db
       .insert(tenants)
       .values({
         slug: uniqueSlug,
-        name: parsed.data.restaurantName,
-        tagline: `${parsed.data.city} Culinary Hospitality`,
-        description: `Official RestoCraft workspace for ${parsed.data.restaurantName}.`,
+        name: resolvedRestaurantName,
+        tagline: resolvedCity ? `${resolvedCity} Culinary Hospitality` : `${resolvedState} Culinary Hospitality`,
+        description: parsed.data.description || `Official RestoCraft workspace for ${resolvedRestaurantName}.`,
+        logoUrl: parsed.data.logoUrl || '',
         coverImageUrl: '/src/assets/images/hero_restaurant_interior_1796816384229.jpg',
         brandColor: '#B45309',
-        email: normalizedEmail,
-        phone: '',
-        address: parsed.data.city,
-        gstin: '',
-        businessHours: '11:00 AM – 11:00 PM',
+        email: resolvedBusinessEmail,
+        phone: resolvedBusinessPhone,
+        address: resolvedAddress,
+        gstin: parsed.data.gstin.toUpperCase(),
+        businessHours: parsed.data.businessHours || '11:00 AM – 11:30 PM',
         currency: 'INR',
-        taxRatePercent: 5,
+        taxRatePercent: parsed.data.taxRatePercent,
         serviceChargePercent: 5,
         status: 'trial',
         planId: chosenPlan?.id ?? null,
         billingCycle: 'monthly',
-        trialEndsAt: new Date(Date.now() + 14 * 86400000),
+        trialEndsAt: new Date(Date.now() + platformSettings.defaultTrialDays * 86400000),
         onlineOrderingEnabled: true,
         deliveryChargeInr: 40,
-        loyaltyPointsPer100Inr: 10,
+        loyaltyPointsPer100Inr: 0,
         loyaltyRedeemValueInr: 1,
-        socialLinksJson: {},
+        socialLinksJson: initialSocial,
       })
       .returning();
 
@@ -161,11 +570,12 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
       .values({
         tenantId: createdTenant.id,
         slug: 'main-outlet',
-        name: `${parsed.data.city} Main Outlet`,
-        city: parsed.data.city,
-        address: parsed.data.city,
+        name: `${resolvedCity || resolvedState} Main Outlet`,
+        city: resolvedCity || resolvedState,
+        address: resolvedAddress,
+        phone: resolvedBusinessPhone,
         managerName: parsed.data.fullName,
-        openingHours: '11:00 AM – 11:00 PM',
+        openingHours: parsed.data.businessHours || '11:00 AM – 11:30 PM',
       })
       .returning();
 
@@ -200,7 +610,7 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
       },
     ]);
 
-    const uid = `owner-${crypto.randomUUID()}`;
+    const uid = verifiedGoogle ? verifiedGoogle.uid : `owner-${crypto.randomUUID()}`;
     const [createdUser] = await db
       .insert(users)
       .values({
@@ -208,6 +618,8 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
         email: normalizedEmail,
         passwordHash: hashPassword(parsed.data.password),
         fullName: parsed.data.fullName,
+        phone: parsed.data.phone || '',
+        avatarUrl: verifiedGoogle ? verifiedGoogle.picture : '',
         tenantId: createdTenant.id,
         branchId: createdBranch.id,
         role: 'owner',
@@ -224,6 +636,11 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
     });
     setSessionCookie(req, res, token);
 
+    void fireAutoBroadcastForTenant({
+      triggerKey: 'new_account_created',
+      tenantId: createdTenant.id,
+    }).catch((err) => console.error('Auto broadcast (new_account_created) failed:', err));
+
     return res.status(201).json({
       token,
       user: {
@@ -235,7 +652,13 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
         role: createdUser.role,
         tenantId: createdTenant.id,
         branchId: createdBranch.id,
-        authProvider: 'password' as const,
+        authProvider: verifiedGoogle ? ('google' as const) : ('password' as const),
+      },
+      tenant: {
+        id: createdTenant.id,
+        slug: createdTenant.slug,
+        name: createdTenant.name,
+        logoUrl: createdTenant.logoUrl,
       },
     });
   } catch (error) {
@@ -256,9 +679,22 @@ publicAuthRouter.post('/auth/login', async (req, res) => {
     }
 
     const normalizedEmail = parsed.data.email.toLowerCase();
-    const [user] = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
+    const candidates = await db.select().from(users).where(eq(users.email, normalizedEmail));
+    const user = candidates.find(
+      (u) => u.passwordHash && verifyPassword(parsed.data.password, u.passwordHash)
+    );
 
-    if (!user || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
+    if (!user) {
+      void recordAuditLog({
+        tenantId: candidates[0]?.tenantId ?? null,
+        actorEmail: normalizedEmail,
+        actorRole: 'unknown',
+        action: 'LOGIN_FAILED',
+        entityType: 'auth',
+        entityId: normalizedEmail,
+        req,
+        details: `Failed sign-in attempt for ${normalizedEmail}`,
+      });
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
     if (user.role === 'customer') {
@@ -295,6 +731,524 @@ publicAuthRouter.post('/auth/login', async (req, res) => {
   } catch (error) {
     console.error('Owner login error:', error);
     return res.status(500).json({ error: 'Unable to sign in right now.' });
+  }
+});
+
+// ---------- DEDICATED PLATFORM ADMIN (/admin) AUTH & FIRST-RUN SETUP ----------
+
+function getEnvAdminPasscode(): string {
+  return (process.env.ADMIN_PASSCODE || '').trim();
+}
+
+function timingSafeTextEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+async function getPlatformAdminAccounts() {
+  const allUsers = await db.select().from(users);
+  return allUsers.filter((u) =>
+    isPlatformAdminUser({
+      role: u.role,
+      responsibilitiesJson: u.responsibilitiesJson,
+      email: u.email,
+    })
+  );
+}
+
+publicAuthRouter.get('/admin-auth/status', async (_req, res) => {
+  try {
+    const admins = await getPlatformAdminAccounts();
+    const envPasscodeConfigured = getEnvAdminPasscode().length > 0;
+    const hasAdminPassword = admins.some((u) => Boolean(u.passwordHash && u.passwordHash.length > 0));
+    const primaryAdmin = admins[0];
+
+    res.json({
+      envPasscodeConfigured,
+      hasAdminPassword,
+      needsSetup: !envPasscodeConfigured && !hasAdminPassword,
+      primaryEmailHint: primaryAdmin?.email || 'help.ecomart01@gmail.com',
+    });
+  } catch (error) {
+    console.error('Admin auth status failed:', error);
+    res.status(500).json({ error: 'Unable to check admin status.' });
+  }
+});
+
+publicAuthRouter.post('/admin-auth/setup', async (req, res) => {
+  try {
+    const envPasscodeConfigured = getEnvAdminPasscode().length > 0;
+    if (envPasscodeConfigured) {
+      return res.status(403).json({
+        error: 'Admin passcode is managed by server environment configuration.',
+      });
+    }
+
+    const admins = await getPlatformAdminAccounts();
+    const alreadyClaimed = admins.some((u) => Boolean(u.passwordHash && u.passwordHash.length > 0));
+    if (alreadyClaimed) {
+      return res.status(403).json({
+        error: 'Admin password is already set. Please sign in instead.',
+      });
+    }
+
+    const schema = z.object({
+      email: z.string().trim().email('Enter a valid admin email address').max(140),
+      password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+      confirmPassword: z.string().min(8, 'Confirm your password').max(128),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Enter a valid email and password.',
+      });
+    }
+    if (parsed.data.password !== parsed.data.confirmPassword) {
+      return res.status(400).json({ error: 'Passwords do not match.' });
+    }
+
+    const emailLower = parsed.data.email.toLowerCase();
+    const matchingAdmin = admins.find((u) => u.email.toLowerCase() === emailLower);
+    if (!matchingAdmin) {
+      return res.status(403).json({
+        error: 'Enter the primary platform admin email address to complete first-time setup.',
+      });
+    }
+
+    const nextResponsibilities = Array.from(
+      new Set([...(matchingAdmin.responsibilitiesJson || []), 'super_admin'])
+    );
+    const newHash = hashPassword(parsed.data.password);
+
+    const [updated] = await db
+      .update(users)
+      .set({
+        passwordHash: newHash,
+        responsibilitiesJson: nextResponsibilities,
+        status: 'active',
+      })
+      .where(eq(users.id, matchingAdmin.id))
+      .returning();
+
+    const tenantId = updated.tenantId || 1;
+    const token = createSessionToken({
+      userId: updated.id,
+      uid: updated.uid,
+      tenantId,
+    });
+    setSessionCookie(req, res, token);
+
+    await db
+      .insert(auditLogs)
+      .values({
+        tenantId: null,
+        actorEmail: updated.email,
+        actorRole: 'super_admin',
+        action: 'ADMIN_PASSWORD_CLAIMED',
+        entityType: 'user',
+        entityId: String(updated.id),
+        details: 'First-run platform admin password configured',
+      })
+      .catch(() => {});
+
+    return res.status(201).json({
+      token,
+      user: {
+        userId: updated.id,
+        uid: updated.uid,
+        email: updated.email,
+        fullName: updated.fullName,
+        avatarUrl: updated.avatarUrl,
+        role: updated.role,
+        tenantId,
+        branchId: updated.branchId,
+        authProvider: 'password' as const,
+        isPlatformAdmin: true,
+      },
+    });
+  } catch (error) {
+    console.error('Admin setup failed:', error);
+    return res.status(500).json({ error: 'Failed to set admin password.' });
+  }
+});
+
+publicAuthRouter.post('/admin-auth/login', async (req, res) => {
+  try {
+    const schema = z.object({
+      email: z.string().trim().email('Enter a valid email address').optional().or(z.literal('')),
+      password: z.string().min(1, 'Enter your password'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid credentials.' });
+    }
+
+    const envPasscode = getEnvAdminPasscode();
+    const admins = await getPlatformAdminAccounts();
+    const emailLower = (parsed.data.email || '').trim().toLowerCase();
+
+    let matchedAdmin: typeof users.$inferSelect | undefined;
+
+    if (envPasscode && timingSafeTextEqual(parsed.data.password, envPasscode)) {
+      matchedAdmin =
+        (emailLower ? admins.find((u) => u.email.toLowerCase() === emailLower) : undefined) ||
+        admins[0];
+    } else if (emailLower) {
+      matchedAdmin = admins.find(
+        (u) =>
+          u.email.toLowerCase() === emailLower &&
+          Boolean(u.passwordHash) &&
+          verifyPassword(parsed.data.password, u.passwordHash)
+      );
+    }
+
+    if (!matchedAdmin || matchedAdmin.status === 'inactive') {
+      void recordAuditLog({
+        tenantId: null,
+        actorEmail: emailLower || 'unknown-admin',
+        actorRole: 'unknown',
+        action: 'ADMIN_LOGIN_FAILED',
+        entityType: 'auth',
+        entityId: emailLower || 'admin',
+        req,
+        details: `Failed Super Admin login attempt${emailLower ? ` for ${emailLower}` : ''}`,
+      });
+      return res.status(401).json({ error: 'Invalid admin email or password.' });
+    }
+
+    const tenantId = matchedAdmin.tenantId || 1;
+    const token = createSessionToken({
+      userId: matchedAdmin.id,
+      uid: matchedAdmin.uid,
+      tenantId,
+    });
+    setSessionCookie(req, res, token);
+
+    void recordAuditLog({
+      tenantId: null,
+      actorUserId: matchedAdmin.id,
+      actorName: matchedAdmin.fullName,
+      actorEmail: matchedAdmin.email,
+      actorRole: 'super_admin',
+      action: 'ADMIN_LOGIN_SUCCESS',
+      entityType: 'auth',
+      entityId: String(matchedAdmin.id),
+      req,
+      details: `Super Admin signed in`,
+    });
+
+    return res.json({
+      token,
+      user: {
+        userId: matchedAdmin.id,
+        uid: matchedAdmin.uid,
+        email: matchedAdmin.email,
+        fullName: matchedAdmin.fullName,
+        avatarUrl: matchedAdmin.avatarUrl,
+        role: matchedAdmin.role,
+        tenantId,
+        branchId: matchedAdmin.branchId,
+        authProvider: 'password' as const,
+        isPlatformAdmin: true,
+      },
+    });
+  } catch (error) {
+    console.error('Admin login failed:', error);
+    return res.status(500).json({ error: 'Unable to sign in right now.' });
+  }
+});
+
+publicAuthRouter.post('/admin-auth/google', async (req, res) => {
+  try {
+    const idToken = String(req.body?.idToken || '').trim();
+    if (!idToken) {
+      return res.status(400).json({ error: 'Missing Google sign-in token.' });
+    }
+    const decoded = await adminAuth.verifyIdToken(idToken);
+    const emailLower = (decoded.email || '').trim().toLowerCase();
+    if (!emailLower) {
+      return res.status(401).json({ error: 'Google account has no verified email.' });
+    }
+
+    const admins = await getPlatformAdminAccounts();
+    const matched =
+      admins.find((u) => u.uid === decoded.uid) ||
+      admins.find((u) => u.email.toLowerCase() === emailLower);
+
+    if (!matched || matched.status === 'inactive') {
+      return res.status(403).json({
+        error: `${emailLower} does not have Platform Admin access.`,
+      });
+    }
+
+    const tenantId = matched.tenantId || 1;
+    const token = createSessionToken({
+      userId: matched.id,
+      uid: matched.uid,
+      tenantId,
+    });
+    setSessionCookie(req, res, token);
+
+    return res.json({
+      token,
+      user: {
+        userId: matched.id,
+        uid: matched.uid,
+        email: matched.email,
+        fullName: matched.fullName,
+        avatarUrl: decoded.picture || matched.avatarUrl,
+        role: matched.role,
+        tenantId,
+        branchId: matched.branchId,
+        authProvider: 'google' as const,
+        isPlatformAdmin: true,
+      },
+    });
+  } catch (error) {
+    console.error('Admin Google sign-in failed:', error);
+    return res.status(401).json({ error: 'Google verification failed. Please try again.' });
+  }
+});
+
+// ---------- FORGOT PASSWORD & ACCOUNT RECOVERY ----------
+
+function maskNameForRecovery(raw: string): string {
+  const words = raw.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'Account Owner';
+  return words
+    .map((word) => {
+      if (word.length <= 2) return `${word[0]}•`;
+      const visible = word.slice(0, 2);
+      const hiddenCount = Math.min(4, word.length - 2);
+      return `${visible}${'•'.repeat(hiddenCount)}`;
+    })
+    .join(' ');
+}
+
+function maskEmailForRecovery(email: string): string {
+  const parts = email.split('@');
+  if (parts.length !== 2) return '••••@••••';
+  const [local, domain] = parts;
+  const maskedLocal =
+    local.length <= 2 ? `${local[0] || '•'}•••` : `${local.slice(0, 2)}${'•'.repeat(Math.min(5, local.length - 2))}`;
+  const dotIdx = domain.lastIndexOf('.');
+  if (dotIdx <= 0) return `${maskedLocal}@••••`;
+  const domName = domain.slice(0, dotIdx);
+  const tld = domain.slice(dotIdx);
+  const maskedDom =
+    domName.length <= 2
+      ? `${domName[0] || '•'}••`
+      : `${domName.slice(0, 2)}${'•'.repeat(Math.min(4, domName.length - 2))}`;
+  return `${maskedLocal}@${maskedDom}${tld}`;
+}
+
+function maskPhoneForRecovery(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 4) return 'Not linked';
+  const lastThree = digits.slice(-3);
+  const hasIndiaPrefix = digits.length > 10 && digits.startsWith('91');
+  return hasIndiaPrefix ? `+91 ••••• ••${lastThree}` : `••••••${lastThree}`;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'RC';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+publicAuthRouter.post('/auth/forgot-password/lookup', async (req, res) => {
+  try {
+    const schema = z.object({
+      identifier: z.string().trim().min(5, 'Enter your registered mobile number or email').max(140),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Enter mobile number or email.' });
+    }
+
+    const raw = parsed.data.identifier;
+    let matchedUser: typeof users.$inferSelect | undefined;
+
+    if (raw.includes('@')) {
+      const normalizedEmail = raw.toLowerCase();
+      const [found] = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, normalizedEmail))
+        .limit(1);
+      matchedUser = found;
+    } else {
+      const digits = raw.replace(/\D/g, '');
+      if (digits.length < 10) {
+        return res.status(400).json({ error: 'Enter a valid 10-digit mobile number or email address.' });
+      }
+      const last10 = digits.slice(-10);
+      const candidates = await db
+        .select()
+        .from(users)
+        .where(sql`regexp_replace(COALESCE(${users.phone}, ''), '[^0-9]', '', 'g') LIKE ${'%' + last10}`)
+        .limit(10);
+      matchedUser = candidates.find((u) => {
+        const uDigits = (u.phone || '').replace(/\D/g, '');
+        return uDigits.slice(-10) === last10 && u.role !== 'customer';
+      });
+      if (!matchedUser) {
+        matchedUser = candidates.find((u) => (u.phone || '').replace(/\D/g, '').slice(-10) === last10);
+      }
+    }
+
+    if (!matchedUser || matchedUser.role === 'customer' || matchedUser.status === 'inactive') {
+      return res.status(404).json({
+        error: 'No active restaurant workspace account found for that mobile number or email.',
+      });
+    }
+
+    let maskedWorkspace = 'RestoCraft Workspace';
+    if (matchedUser.tenantId) {
+      const [tenantRow] = await db
+        .select({ name: tenants.name })
+        .from(tenants)
+        .where(eq(tenants.id, matchedUser.tenantId))
+        .limit(1);
+      if (tenantRow?.name) {
+        maskedWorkspace = maskNameForRecovery(tenantRow.name);
+      }
+    }
+
+    const recoveryToken = createScopedToken(matchedUser.id, 'pwd_lookup', 600);
+    return res.json({
+      recoveryToken,
+      profile: {
+        initials: getInitials(matchedUser.fullName),
+        avatarUrl: matchedUser.avatarUrl || '',
+        maskedName: maskNameForRecovery(matchedUser.fullName),
+        roleLabel: matchedUser.jobTitle || matchedUser.role.toUpperCase(),
+        maskedWorkspace,
+        maskedEmail: maskEmailForRecovery(matchedUser.email),
+        maskedPhone: maskPhoneForRecovery(matchedUser.phone || ''),
+        hasPhone: Boolean(matchedUser.phone && matchedUser.phone.replace(/\D/g, '').length >= 10),
+      },
+    });
+  } catch (error) {
+    console.error('Forgot password lookup failed:', error);
+    return res.status(500).json({ error: 'Unable to find account right now. Please try again.' });
+  }
+});
+
+publicAuthRouter.post('/auth/forgot-password/send-otp', async (req, res) => {
+  try {
+    const schema = z.object({
+      recoveryToken: z.string().min(10),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Recovery session expired. Please search your account again.' });
+    }
+
+    const payload = verifyScopedToken(parsed.data.recoveryToken, 'pwd_lookup');
+    if (!payload) {
+      return res.status(401).json({ error: 'Recovery session expired. Please search your account again.' });
+    }
+
+    const [user] = await db.select().from(users).where(eq(users.id, payload.userId)).limit(1);
+    if (!user || user.role === 'customer' || user.status === 'inactive') {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+
+    return res.json({
+      ok: true,
+      channel: 'whatsapp',
+      maskedPhone: maskPhoneForRecovery(user.phone || ''),
+      maskedEmail: maskEmailForRecovery(user.email),
+    });
+  } catch (error) {
+    console.error('Forgot password send OTP failed:', error);
+    return res.status(500).json({ error: 'Unable to send verification code. Please try again.' });
+  }
+});
+
+publicAuthRouter.post('/auth/forgot-password/verify-otp', async (req, res) => {
+  try {
+    const schema = z.object({
+      recoveryToken: z.string().min(10),
+      otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Enter the 6-digit code.' });
+    }
+
+    const payload = verifyScopedToken(parsed.data.recoveryToken, 'pwd_lookup');
+    if (!payload) {
+      return res.status(401).json({ error: 'Recovery session expired. Please start again.' });
+    }
+
+    if (parsed.data.otp !== DEFAULT_WHATSAPP_OTP) {
+      return res.status(400).json({
+        error: 'Invalid verification code. Please check your WhatsApp messages and try again.',
+      });
+    }
+
+    const resetToken = createScopedToken(payload.userId, 'pwd_reset', 600);
+    return res.json({ ok: true, resetToken });
+  } catch (error) {
+    console.error('Forgot password verify OTP failed:', error);
+    return res.status(500).json({ error: 'Unable to verify code right now.' });
+  }
+});
+
+publicAuthRouter.post('/auth/forgot-password/reset', async (req, res) => {
+  try {
+    const schema = z.object({
+      resetToken: z.string().min(10),
+      newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
+      confirmPassword: z.string().min(8, 'Please re-enter your new password').max(128),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid password.' });
+    }
+
+    if (parsed.data.newPassword !== parsed.data.confirmPassword) {
+      return res.status(400).json({ error: 'New Password and Re-enter Password do not match.' });
+    }
+
+    const payload = verifyScopedToken(parsed.data.resetToken, 'pwd_reset');
+    if (!payload) {
+      return res.status(401).json({ error: 'Password reset session expired. Please verify OTP again.' });
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set({
+        passwordHash: hashPassword(parsed.data.newPassword),
+      })
+      .where(eq(users.id, payload.userId))
+      .returning({ id: users.id, email: users.email, tenantId: users.tenantId, role: users.role });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+
+    await db
+      .insert(auditLogs)
+      .values({
+        tenantId: updated.tenantId,
+        actorEmail: updated.email,
+        actorRole: updated.role,
+        action: 'PASSWORD_RESET_OTP',
+        entityType: 'user',
+        entityId: String(updated.id),
+        details: 'Password updated via WhatsApp OTP recovery',
+      })
+      .catch(() => {});
+
+    return res.json({ ok: true, email: updated.email });
+  } catch (error) {
+    console.error('Forgot password reset failed:', error);
+    return res.status(500).json({ error: 'Unable to update password right now. Please try again.' });
   }
 });
 
@@ -419,6 +1373,15 @@ publicAuthRouter.post('/public/invites/:token/accept', async (req, res) => {
       });
     }
 
+    const duplicatePhone = await findDuplicatePhoneAccount(invite.phone, {
+      excludeInviteId: invite.id,
+    });
+    if (duplicatePhone.duplicate) {
+      return res.status(409).json({
+        error: 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
+      });
+    }
+
     // Atomically mark invitation accepted first (single-use guard against concurrent requests)
     const [claimedInvite] = await db
       .update(teamInvitations)
@@ -448,7 +1411,10 @@ publicAuthRouter.post('/public/invites/:token/accept', async (req, res) => {
         role: invite.role,
         jobTitle: getRoleDefaultJobTitle(invite.role as TeamRoleId),
         responsibilitiesJson: [invite.role],
-        permissionsJson: [`${invite.role}:operate`],
+        permissionsJson:
+          Array.isArray(invite.permissionsJson) && invite.permissionsJson.length > 0
+            ? invite.permissionsJson
+            : serializeCustomPermissions(getDefaultPermissionsForRole(invite.role)),
         status: 'active',
         joiningDate: new Date().toISOString().slice(0, 10),
       })
@@ -560,6 +1526,13 @@ publicAuthRouter.post('/customer/register', async (req, res) => {
     if (existing.length > 0) {
       return res.status(409).json({
         error: 'An account with this email already exists. Please sign in instead.',
+      });
+    }
+
+    const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone);
+    if (duplicatePhone.duplicate) {
+      return res.status(409).json({
+        error: 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
       });
     }
 

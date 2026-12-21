@@ -70,6 +70,22 @@ test('calculateOrderTotals applies delivery charge and skips service charge for 
   assert.equal(result.totalInr, 412.5);
 });
 
+test('calculateOrderTotals extracts inclusive GST without adding tax on top when taxInclusive is true', () => {
+  const result = calculateOrderTotals({
+    items: [{ unitPriceInr: 210, quantity: 1 }],
+    orderType: 'takeaway',
+    taxRatePercent: 5,
+    taxInclusive: true,
+    serviceChargePercent: 5,
+    deliveryChargeInr: 0,
+  });
+
+  assert.equal(result.subtotalInr, 210);
+  assert.equal(result.taxInr, 10);
+  assert.equal(result.taxInclusive, true);
+  assert.equal(result.totalInr, 210);
+});
+
 test('calculateCouponDiscount rejects expired or below-minimum coupons', () => {
   const expired = calculateCouponDiscount(
     1000,
@@ -98,6 +114,56 @@ test('calculateCouponDiscount rejects expired or below-minimum coupons', () => {
     expiresAt: '2027-12-31',
   });
   assert.equal(belowMin.valid, false);
+
+  const aboveMax = calculateCouponDiscount(2500, {
+    discountType: 'percentage',
+    discountValue: 10,
+    minOrderInr: 200,
+    maxOrderInr: 2000,
+    maxDiscountInr: 300,
+    isActive: true,
+    usageLimit: 10,
+    usageCount: 0,
+    expiresAt: '2027-12-31',
+  });
+  assert.equal(aboveMax.valid, false);
+
+  const fixedUncapped = calculateCouponDiscount(1000, {
+    discountType: 'fixed',
+    discountValue: 150,
+    minOrderInr: 500,
+    maxOrderInr: 1500,
+    maxDiscountInr: 0,
+    isActive: true,
+    usageLimit: 10,
+    usageCount: 0,
+    expiresAt: '2027-12-31',
+  });
+  assert.equal(fixedUncapped.valid, true);
+  assert.equal(fixedUncapped.discountInr, 150);
+
+  const cashbackTotals = calculateOrderTotals({
+    items: [{ unitPriceInr: 1000, quantity: 1 }],
+    orderType: 'takeaway',
+    taxRatePercent: 0,
+    serviceChargePercent: 0,
+    deliveryChargeInr: 0,
+    coupon: {
+      discountType: 'percentage',
+      discountValue: 10,
+      minOrderInr: 500,
+      maxOrderInr: 2000,
+      maxDiscountInr: 150,
+      isActive: true,
+      usageLimit: 10,
+      usageCount: 0,
+      rewardMode: 'wallet_cashback',
+      expiresAt: '2027-12-31',
+    },
+  });
+  assert.equal(cashbackTotals.couponDiscountInr, 0);
+  assert.equal(cashbackTotals.couponCashbackInr, 100);
+  assert.equal(cashbackTotals.totalInr, 1000);
 });
 
 test('hasReservationOverlap blocks overlapping slots on same table and allows non-overlapping or cancelled', () => {

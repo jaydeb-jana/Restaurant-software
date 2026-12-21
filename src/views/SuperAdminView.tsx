@@ -1,145 +1,76 @@
-import React, { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Megaphone, ArrowRightLeft, Send } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowUpRight, LogIn } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
+import { SkeletonBlock } from '../components/ui/Primitives';
 import {
-  PageHeader,
-  StatMetric,
-  DataPanel,
-  SkeletonBlock,
-  ModalDialog,
-} from '../components/ui/Primitives';
-import type { SubscriptionPlan } from '../types/restaurant';
+  capitalize,
+  formatAuditAction,
+  formatCompactDateTime,
+  formatInr,
+  statusTextClass,
+  type AdminOverviewPayload,
+  type AdminTabId,
+  type AdminTenantRow,
+} from '../components/admin/adminTypes';
+import { AdminShopsTab } from '../components/admin/AdminShopsTab';
+import { AdminPlansTab } from '../components/admin/AdminPlansTab';
+import { AdminWebsiteTab } from '../components/admin/AdminWebsiteTab';
+import { AdminInboxTab } from '../components/admin/AdminInboxTab';
+import { AdminBroadcastsTab } from '../components/admin/AdminBroadcastsTab';
+import { AdminConnectTab } from '../components/admin/AdminConnectTab';
+import { AdminAuditLogsTab } from '../components/admin/AdminAuditLogsTab';
 
-interface SuperAdminOverview {
-  summary: {
-    totalRestaurants: number;
-    activeRestaurants: number;
-    trialAccounts: number;
-    suspendedAccounts: number;
-    totalMrrInr: number;
-    totalPlatformOrders: number;
-    openSupportTickets: number;
-  };
-  tenants: Array<{
-    id: number;
-    name: string;
-    slug: string;
-    status: 'active' | 'trial' | 'suspended' | 'expired';
-    billingCycle: string;
-    planName: string;
-    mrrInr: number;
-    branchCount: number;
-    orderCount: number;
-  }>;
-  plans: SubscriptionPlan[];
-  tickets: Array<{
-    id: number;
-    tenantId: number;
-    subject: string;
-    category: string;
-    priority: string;
-    status: string;
-    createdByName: string;
-    messagesJson: Array<{ sender: string; role: string; text: string; at: string }>;
-    createdAt: string;
-  }>;
-  announcements: Array<{
-    id: number;
-    title: string;
-    body: string;
-    severity: string;
-    createdAt: string;
-  }>;
-  auditLogs: Array<{
-    id: number;
-    tenantId: number | null;
-    actorEmail: string;
-    actorRole: string;
-    action: string;
-    entityType: string;
-    details: string;
-    createdAt: string;
-  }>;
-}
+const SECTION_TITLES: Record<AdminTabId, string> = {
+  overview: 'Overview',
+  shops: 'Shops',
+  plans: 'Plans',
+  website: 'Website',
+  inbox: 'Inbox',
+  broadcasts: 'Broadcasts',
+  connect: 'Connect',
+  logs: 'Audit Logs',
+};
 
-export function SuperAdminView() {
+export function SuperAdminView({
+  activeTab,
+  onSelectTab,
+  homeTenantId = 1,
+}: {
+  activeTab: AdminTabId;
+  onSelectTab: (tab: AdminTabId) => void;
+  currentUserId?: number;
+  homeTenantId?: number;
+}) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { activeTenantId, setActiveTenantId, addToast } = useAppStore();
+  const { setActiveTenantId, addToast } = useAppStore();
 
-  const [announceOpen, setAnnounceOpen] = useState(false);
-  const [announceTitle, setAnnounceTitle] = useState('');
-  const [announceBody, setAnnounceBody] = useState('');
-  const [announceSeverity, setAnnounceSeverity] = useState<'info' | 'maintenance' | 'feature'>('feature');
-
-  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
-
-  const { data, isLoading, error } = useQuery<SuperAdminOverview>({
+  const { data, isLoading, error } = useQuery<AdminOverviewPayload>({
     queryKey: ['super-admin-overview'],
     queryFn: () => apiFetch('/api/super-admin/overview'),
   });
 
-  const updateTenantStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: string }) =>
-      apiFetch(`/api/super-admin/tenants/${id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['super-admin-overview'] });
-      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
-      addToast({ type: 'success', title: 'Restaurant tenant status updated' });
-    },
-    onError: (err: Error) => {
-      addToast({ type: 'error', title: 'Status update failed', description: err.message });
-    },
-  });
-
-  const publishAnnouncementMutation = useMutation({
-    mutationFn: () =>
-      apiFetch('/api/super-admin/announcements', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: announceTitle,
-          body: announceBody,
-          severity: announceSeverity,
-        }),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['super-admin-overview'] });
-      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
-      setAnnounceOpen(false);
-      setAnnounceTitle('');
-      setAnnounceBody('');
-      addToast({ type: 'success', title: 'Platform announcement published' });
-    },
-    onError: (err: Error) => {
-      addToast({ type: 'error', title: 'Announcement failed', description: err.message });
-    },
-  });
-
-  const replyTicketMutation = useMutation({
-    mutationFn: ({ id, reply, status }: { id: number; reply: string; status: string }) =>
-      apiFetch(`/api/super-admin/tickets/${id}/reply`, {
-        method: 'PATCH',
-        body: JSON.stringify({ reply, status }),
-      }),
-    onSuccess: (_data, vars) => {
-      setReplyDrafts((prev) => ({ ...prev, [vars.id]: '' }));
-      queryClient.invalidateQueries({ queryKey: ['super-admin-overview'] });
-      queryClient.invalidateQueries({ queryKey: ['support-tickets'] });
-      addToast({ type: 'success', title: 'Ticket reply sent' });
-    },
-    onError: (err: Error) => {
-      addToast({ type: 'error', title: 'Reply failed', description: err.message });
-    },
-  });
+  function handleInspectShop(t: AdminTenantRow) {
+    setActiveTenantId(t.id);
+    queryClient.invalidateQueries();
+    addToast({ type: 'info', title: `Logged into ${t.name} as Admin` });
+    navigate('/');
+  }
 
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Super Admin Platform Control" />
+        <div className="h-7 w-40 rounded-lg bg-slate-200 dark:bg-slate-800 animate-pulse" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {[1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              className="h-24 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 animate-pulse"
+            />
+          ))}
+        </div>
         <SkeletonBlock rows={6} />
       </div>
     );
@@ -147,333 +78,250 @@ export function SuperAdminView() {
 
   if (error || !data) {
     return (
-      <div className="space-y-6">
-        <PageHeader title="Super Admin Platform Control" />
-        <DataPanel>
-          <p className="text-sm text-red-700 dark:text-red-400">
-            {error instanceof Error
-              ? error.message
-              : 'Super Admin permissions are required to view this console.'}
-          </p>
-        </DataPanel>
+      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-sm text-red-700 dark:text-red-400">
+        {error instanceof Error ? error.message : 'Admin access required.'}
       </div>
     );
   }
 
-  const { summary } = data;
+  const { summary, tenants, plans, tickets, announcements, auditLogs, settings } = data;
+  const totalInboxCount = summary.openSupportTickets;
+  const maxPlanMrr = Math.max(1, ...plans.map((p) => p.mrrInr));
+
+  const withPlanCount = tenants.filter(
+    (t) => t.status === 'active' && Boolean(t.planId) && t.mrrInr > 0
+  ).length;
+  const noPlanCount = tenants.length - withPlanCount;
+
+  const sectionSubtitle: Record<AdminTabId, string> = {
+    overview: `${summary.activeRestaurants} active · ${withPlanCount} with plan · ${noPlanCount} no plan`,
+    shops: `${summary.totalRestaurants} shops · ${summary.suspendedAccounts} suspended`,
+    plans: `${plans.length} subscription tiers`,
+    website: '',
+    inbox: `${summary.openSupportTickets} open ticket${summary.openSupportTickets === 1 ? '' : 's'} · ${tickets.length} total`,
+    broadcasts: 'Templates, multi-channel sending, and step-by-step tracking',
+    connect: 'Connect Resend email and third-party WhatsApp QR login API',
+    logs: 'Day-by-day & hourly activity history',
+  };
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Super Admin SaaS Control Panel"
-        description="Manage all onboarded restaurant tenants, subscription MRR, platform broadcasts, support tickets, and security audit logs."
-        actions={
+      {/* Clean Page Heading */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-1">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {SECTION_TITLES[activeTab]}
+          </h1>
+          {sectionSubtitle[activeTab] && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono-num">
+              {sectionSubtitle[activeTab]}
+            </p>
+          )}
+        </div>
+        {activeTab === 'overview' && (
           <button
             type="button"
-            onClick={() => setAnnounceOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-medium transition-colors"
+            onClick={() => onSelectTab('shops')}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold whitespace-nowrap self-start sm:self-auto transition-colors"
           >
-            <Megaphone className="w-3.5 h-3.5" />
-            <span>Broadcast Announcement</span>
+            <span>Manage Shops</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
-        }
-      />
-
-      {/* Platform Executive KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatMetric
-          label="Monthly Recurring Revenue"
-          value={`₹${summary.totalMrrInr.toLocaleString('en-IN')}`}
-          meta={`${summary.activeRestaurants} active · ${summary.trialAccounts} trial`}
-          tone="positive"
-        />
-        <StatMetric
-          label="Registered Restaurants"
-          value={summary.totalRestaurants}
-          meta={`${summary.suspendedAccounts} suspended`}
-        />
-        <StatMetric
-          label="Total Platform Orders"
-          value={summary.totalPlatformOrders.toLocaleString('en-IN')}
-          meta="Across all isolated workspaces"
-        />
-        <StatMetric
-          label="Open Support Tickets"
-          value={summary.openSupportTickets}
-          meta="Pending platform response"
-          tone={summary.openSupportTickets > 0 ? 'warning' : 'neutral'}
-        />
+        )}
       </div>
 
-      {/* Multi-Tenant Restaurant Registry */}
-      <DataPanel
-        title="Restaurant Tenant Directory"
-        subtitle="Switch active workspace or govern tenant lifecycle status"
-        noPadding
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-stone-200 dark:border-stone-800 text-[11px] font-semibold uppercase text-stone-500">
-                <th className="py-3 px-5">Restaurant</th>
-                <th className="py-3 px-4">Plan & Cycle</th>
-                <th className="py-3 px-4 text-right">MRR</th>
-                <th className="py-3 px-4 text-right">Branches / Orders</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100 dark:divide-stone-800 text-sm">
-              {data.tenants.map((t) => {
-                const isSelected = activeTenantId === t.id;
-                return (
-                  <tr
-                    key={t.id}
-                    className={isSelected ? 'bg-amber-50/40 dark:bg-amber-950/15' : ''}
-                  >
-                    <td className="py-3.5 px-5">
-                      <div className="font-semibold text-stone-900 dark:text-stone-100">
-                        {t.name}
-                      </div>
-                      <div className="text-xs text-stone-500">
-                        {t.slug} {isSelected ? '· Active Workspace' : ''}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-xs text-stone-600 dark:text-stone-300">
-                      {t.planName} · {t.billingCycle}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono-num font-medium">
-                      ₹{t.mrrInr.toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono-num text-xs text-stone-600 dark:text-stone-400">
-                      {t.branchCount} br · {t.orderCount} ord
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <select
-                        aria-label={`Status for ${t.name}`}
-                        value={t.status}
-                        onChange={(e) =>
-                          updateTenantStatusMutation.mutate({
-                            id: t.id,
-                            status: e.target.value,
-                          })
-                        }
-                        className="rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1 text-xs font-medium"
-                      >
-                        <option value="active">Active</option>
-                        <option value="trial">Trial</option>
-                        <option value="suspended">Suspended</option>
-                        <option value="expired">Expired</option>
-                      </select>
-                    </td>
-                    <td className="py-3.5 px-5 text-right">
-                      <button
-                        type="button"
-                        disabled={isSelected}
-                        onClick={() => {
-                          setActiveTenantId(t.id);
-                          queryClient.invalidateQueries();
-                          addToast({
-                            type: 'info',
-                            title: `Switched workspace to ${t.name}`,
-                          });
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-45 transition-colors"
-                      >
-                        <ArrowRightLeft className="w-3.5 h-3.5" />
-                        <span>{isSelected ? 'Current' : 'Inspect'}</span>
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </DataPanel>
-
-      {/* Support Tickets & Platform Broadcasts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7">
-          <DataPanel
-            title="Tenant Support Inbox"
-            subtitle="Respond directly to restaurant owners and mark issues resolved"
-          >
-            <div className="divide-y divide-stone-200 dark:divide-stone-800">
-              {data.tickets.map((t) => (
-                <div key={t.id} className="py-4 first:pt-0 last:pb-0 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                        {t.subject}
-                      </h3>
-                      <p className="text-xs text-stone-500 mt-0.5">
-                        Tenant #{t.tenantId} · {t.category} · Priority: {t.priority} ·{' '}
-                        {t.status.replace('_', ' ')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 pl-3 border-l border-stone-200 dark:border-stone-800">
-                    {(t.messagesJson || []).map((m, idx) => (
-                      <div key={idx} className="text-xs text-stone-600 dark:text-stone-400">
-                        <span className="font-semibold text-stone-800 dark:text-stone-200">
-                          {m.sender}
-                        </span>
-                        : {m.text}
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={replyDrafts[t.id] || ''}
-                      onChange={(e) =>
-                        setReplyDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))
-                      }
-                      placeholder="Write support response..."
-                      className="flex-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-1.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={!replyDrafts[t.id]?.trim() || replyTicketMutation.isPending}
-                      onClick={() =>
-                        replyTicketMutation.mutate({
-                          id: t.id,
-                          reply: replyDrafts[t.id] || '',
-                          status: 'resolved',
-                        })
-                      }
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-medium disabled:opacity-50"
-                    >
-                      <Send className="w-3 h-3" />
-                      <span>Reply & Resolve</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          {/* 4 Executive KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Monthly Revenue
+              </div>
+              <div className="text-2xl font-bold font-mono-num text-slate-900 dark:text-slate-100 mt-1.5">
+                {formatInr(summary.totalMrrInr)}
+              </div>
+              <div className="text-[11px] font-mono-num text-slate-400 dark:text-slate-500 mt-1">
+                ARR {formatInr(summary.arrInr)}
+              </div>
             </div>
-          </DataPanel>
-        </div>
 
-        <div className="lg:col-span-5 space-y-6">
-          <DataPanel title="Platform Announcements" subtitle="Visible across restaurant workspaces">
-            <div className="divide-y divide-stone-100 dark:divide-stone-800">
-              {data.announcements.map((a) => (
-                <div key={a.id} className="py-3 first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                      {a.title}
-                    </span>
-                    <span className="text-[11px] uppercase text-stone-400">{a.severity}</span>
-                  </div>
-                  <p className="text-xs text-stone-600 dark:text-stone-400 mt-1">{a.body}</p>
-                </div>
-              ))}
+            <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Shops</div>
+              <div className="text-2xl font-bold font-mono-num text-slate-900 dark:text-slate-100 mt-1.5">
+                {summary.totalRestaurants}
+              </div>
+              <div className="text-[11px] font-mono-num text-slate-400 dark:text-slate-500 mt-1">
+                {summary.activeRestaurants} active · {summary.suspendedAccounts} paused
+              </div>
             </div>
-          </DataPanel>
 
-          <DataPanel title="Security Audit Trail" subtitle="Recent immutable governance events">
-            <div className="divide-y divide-stone-100 dark:divide-stone-800 max-h-72 overflow-y-auto">
-              {data.auditLogs.length === 0 ? (
-                <p className="text-xs text-stone-500">No audit events recorded yet.</p>
-              ) : (
-                data.auditLogs.map((log) => (
-                  <div key={log.id} className="py-2.5 first:pt-0 last:pb-0 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-num font-semibold text-stone-800 dark:text-stone-200">
-                        {log.action}
-                      </span>
-                      <span className="text-[11px] text-stone-400 font-mono-num">
-                        {new Date(log.createdAt).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    </div>
-                    <p className="text-stone-600 dark:text-stone-400 mt-0.5">{log.details}</p>
-                    <p className="text-[11px] text-stone-400 mt-0.5">
-                      {log.actorEmail} · {log.actorRole}
-                    </p>
-                  </div>
-                ))
-              )}
+            <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 sm:p-5">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Orders</div>
+              <div className="text-2xl font-bold font-mono-num text-slate-900 dark:text-slate-100 mt-1.5">
+                {summary.totalPlatformOrders.toLocaleString('en-IN')}
+              </div>
+              <div className="text-[11px] font-mono-num text-slate-400 dark:text-slate-500 mt-1">
+                GMV {formatInr(summary.totalGmvInr)}
+              </div>
             </div>
-          </DataPanel>
-        </div>
-      </div>
 
-      {/* Broadcast Announcement Modal */}
-      <ModalDialog
-        open={announceOpen}
-        onClose={() => setAnnounceOpen(false)}
-        title="Publish Platform Announcement"
-        subtitle="Broadcast operational notices or new feature updates to all restaurant tenants."
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            publishAnnouncementMutation.mutate();
-          }}
-          className="space-y-4"
-        >
-          <div>
-            <label className="block text-xs font-medium mb-1">Headline</label>
-            <input
-              type="text"
-              required
-              minLength={3}
-              value={announceTitle}
-              onChange={(e) => setAnnounceTitle(e.target.value)}
-              placeholder="e.g., GST E-Invoice Integration Live"
-              className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Type</label>
-            <select
-              value={announceSeverity}
-              onChange={(e) =>
-                setAnnounceSeverity(e.target.value as 'info' | 'maintenance' | 'feature')
-              }
-              className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
-            >
-              <option value="feature">Feature Release</option>
-              <option value="info">General Info</option>
-              <option value="maintenance">Scheduled Maintenance</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Announcement Message</label>
-            <textarea
-              required
-              minLength={4}
-              rows={3}
-              value={announceBody}
-              onChange={(e) => setAnnounceBody(e.target.value)}
-              placeholder="Describe the update for restaurant managers..."
-              className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setAnnounceOpen(false)}
-              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium"
+              onClick={() => onSelectTab('inbox')}
+              className="text-left bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-xl p-4 sm:p-5 transition-colors"
             >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={publishAnnouncementMutation.isPending}
-              className="px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-medium disabled:opacity-50"
-            >
-              {publishAnnouncementMutation.isPending ? 'Publishing...' : 'Publish'}
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Inbox</div>
+              <div className="text-2xl font-bold font-mono-num text-slate-900 dark:text-slate-100 mt-1.5">
+                {totalInboxCount}
+              </div>
+              <div className="text-[11px] font-mono-num text-slate-400 dark:text-slate-500 mt-1">
+                {summary.openSupportTickets} open · {tickets.length} total
+              </div>
             </button>
           </div>
-        </form>
-      </ModalDialog>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Recent Shops */}
+            <section className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Recent Shops
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('shops')}
+                  className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                >
+                  View all
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {tenants.slice(0, 6).map((t) => (
+                  <div
+                    key={t.id}
+                    className="px-5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {t.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono-num">
+                        {t.planName} · {t.orderCount} orders ·{' '}
+                        <span className={`font-semibold ${statusTextClass(t.status)}`}>
+                          {capitalize(t.status)}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleInspectShop(t)}
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-200 shrink-0 transition-colors"
+                    >
+                      <LogIn className="w-3 h-3" />
+                      <span>Login</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Right Column: Plan Mix + Recent Logs */}
+            <div className="lg:col-span-5 space-y-5">
+              <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-5 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Revenue by Plan
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('plans')}
+                    className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                  >
+                    Manage
+                  </button>
+                </div>
+                <div className="space-y-3">
+                  {plans.map((p) => {
+                    const widthPct = Math.round((p.mrrInr / maxPlanMrr) * 100);
+                    return (
+                      <div key={p.id} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                            {p.name}
+                          </span>
+                          <span className="font-mono-num text-slate-500 dark:text-slate-400 shrink-0">
+                            {p.tenantCount} shops · {formatInr(p.mrrInr)}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-slate-900 dark:bg-slate-200 transition-all"
+                            style={{ width: `${p.mrrInr > 0 ? Math.max(6, widthPct) : 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Recent Activity
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('logs')}
+                    className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                  >
+                    All logs
+                  </button>
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {auditLogs.slice(0, 5).map((log) => (
+                    <div key={log.id} className="py-2.5 first:pt-0 last:pb-0 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                          {formatAuditAction(log.action)}
+                        </span>
+                        <span className="font-mono-num text-[11px] text-slate-400 shrink-0">
+                          {formatCompactDateTime(log.createdAt)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {log.actorEmail}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'shops' && (
+        <AdminShopsTab
+          tenants={tenants}
+          plans={plans}
+          homeTenantId={homeTenantId}
+          onInspectShop={handleInspectShop}
+        />
+      )}
+
+      {activeTab === 'plans' && <AdminPlansTab plans={plans} />}
+
+      {activeTab === 'website' && <AdminWebsiteTab settings={settings} />}
+
+      {activeTab === 'inbox' && <AdminInboxTab tickets={tickets} />}
+
+      {activeTab === 'broadcasts' && <AdminBroadcastsTab tenants={tenants} />}
+
+      {activeTab === 'connect' && <AdminConnectTab />}
+
+      {activeTab === 'logs' && <AdminAuditLogsTab tenants={tenants} />}
     </div>
   );
 }

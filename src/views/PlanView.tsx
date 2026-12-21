@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, CreditCard, ShieldCheck, Sparkles } from 'lucide-react';
 import { apiFetch } from '../lib/api';

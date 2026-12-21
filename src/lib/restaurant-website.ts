@@ -167,6 +167,7 @@ export interface PublicRestaurantSitePayload {
     currency: string;
     onlineOrderingEnabled: boolean;
     taxRatePercent: number;
+    taxInclusive?: boolean;
     serviceChargePercent: number;
     deliveryChargeInr: number;
     loyaltyPointsPer100Inr: number;
@@ -239,7 +240,7 @@ export function normalizeWebsitePageKey(raw?: string | null): WebsitePageKey {
 export function buildRestaurantWebsitePath(slug: string, page: WebsitePageKey = 'home'): string {
   const safeSlug = encodeURIComponent((slug || '').trim().toLowerCase());
   const meta = WEBSITE_PAGES.find((p) => p.key === page);
-  return meta && meta.segment ? `/site/${safeSlug}/${meta.segment}` : `/site/${safeSlug}`;
+  return meta && meta.segment ? `/shop/${safeSlug}/${meta.segment}` : `/shop/${safeSlug}`;
 }
 
 export function buildRestaurantWebsiteUrl(
@@ -250,6 +251,92 @@ export function buildRestaurantWebsiteUrl(
   const cleanOrigin = origin.replace(/\/+$/, '');
   const path = buildRestaurantWebsitePath(slug, page);
   return cleanOrigin ? `${cleanOrigin}${path}` : path;
+}
+
+const WEBSITE_SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/;
+const RESERVED_WEBSITE_SLUGS = new Set([
+  'admin',
+  'api',
+  'app',
+  'billing',
+  'contact',
+  'customer',
+  'dashboard',
+  'demo',
+  'help',
+  'home',
+  'inventory',
+  'invite',
+  'kds',
+  'kitchen',
+  'login',
+  'menu',
+  'onboarding',
+  'orders',
+  'plan',
+  'pos',
+  'pricing',
+  'privacy',
+  'register',
+  'settings',
+  'site',
+  'staff',
+  'storefront',
+  'super-admin',
+  'support',
+  'terms',
+  'waiter',
+  'www',
+]);
+
+export function formatWebsiteSlugInput(raw: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+/, '')
+    .slice(0, 63);
+}
+
+export function sanitizeWebsiteSlug(raw: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63)
+    .replace(/-+$/, '');
+}
+
+export function validateWebsiteSlug(raw: string): {
+  ok: boolean;
+  slug: string;
+  error?: string;
+} {
+  const slug = sanitizeWebsiteSlug(raw);
+  if (!slug) {
+    return { ok: false, slug: '', error: 'Enter a website link slug (letters, numbers, and hyphens).' };
+  }
+  if (slug.length < 3) {
+    return { ok: false, slug, error: 'Website link slug must be at least 3 characters long.' };
+  }
+  if (!WEBSITE_SLUG_REGEX.test(slug)) {
+    return {
+      ok: false,
+      slug,
+      error: 'Use lowercase letters (a-z), numbers (0-9), and hyphens (-) only.',
+    };
+  }
+  if (RESERVED_WEBSITE_SLUGS.has(slug)) {
+    return {
+      ok: false,
+      slug,
+      error: `"${slug}" is a reserved system path. Please pick a unique link for your restaurant.`,
+    };
+  }
+  return { ok: true, slug };
 }
 
 export function sanitizeBrandHex(raw?: string | null): string {
@@ -486,9 +573,7 @@ export function buildPrivacyPolicySections(restaurant: {
       : `at ${brand} (${locationLine})`;
 
   const loyaltyPointText =
-    restaurant.loyaltyPointsPer100Inr && restaurant.loyaltyPointsPer100Inr > 0
-      ? `Loyalty & Guest Wallets: Points balances (currently earning ${restaurant.loyaltyPointsPer100Inr} points per ₹100 spent, redeemable at ₹${restaurant.loyaltyRedeemValueInr || 1} per point), wallet credits, promotional coupon redemptions, and visit history when you participate in our guest rewards program.`
-      : 'Promotional Offers & Guest Wallets: Discount codes redeemed, wallet credit adjustments, and voluntary guest loyalty records when you choose to create or use a guest account.';
+    'Promotional Offers & Guest Wallets: Discount codes redeemed, wallet credit adjustments, and voluntary guest records when you choose to create or use a guest account.';
 
   return [
     {
@@ -536,7 +621,7 @@ export function buildPrivacyPolicySections(restaurant: {
       summary: 'We process guest information lawfully, fairly, and transparently with respect for your choices at every touchpoint.',
       points: [
         'Service Fulfillment: Processing your order details, contact number, and table information is necessary to prepare and deliver the meal or response you explicitly requested.',
-        'Explicit Guest Consent: Creating a verified guest account, joining our loyalty rewards program, or opting into seasonal dining announcements is completely voluntary and based on your clear consent.',
+        'Explicit Guest Consent: Creating a verified guest account or opting into seasonal dining announcements is completely voluntary and based on your clear consent.',
         'Statutory & Regulatory Obligations: Maintaining accurate financial ledgers, GST tax records, and transaction receipts is required under applicable Indian commercial, food safety, and taxation statutes.',
         'Right to Withdraw Consent: Where processing relies on your consent (such as promotional notifications or optional guest profiles), you may withdraw consent at any time without affecting your ability to dine with us.',
       ],
@@ -544,7 +629,7 @@ export function buildPrivacyPolicySections(restaurant: {
     {
       id: 'digital-ordering-payments',
       number: '05.',
-      title: 'Digital Menu, Payments, Wallets & Loyalty',
+      title: 'Digital Menu, Payments & Guest Wallets',
       summary: `Whether you settle your bill at the table or interact with ${brand}'s digital ordering experience, financial accuracy and payment security remain top priorities.`,
       points: [
         restaurant.onlineOrderingEnabled
@@ -583,10 +668,10 @@ export function buildPrivacyPolicySections(restaurant: {
       id: 'data-retention',
       number: '08.',
       title: 'Data Retention & Statutory Recordkeeping',
-      summary: 'We retain personal records only for as long as needed to serve you, honor loyalty balances, and meet statutory accounting requirements.',
+      summary: 'We retain personal records only for as long as needed to serve you, honor wallet balances, and meet statutory accounting requirements.',
       points: [
         `Tax Invoices & Financial Records: Order receipts, payment summaries, and GST tax documents${restaurant.gstin ? ` issued under GSTIN ${restaurant.gstin}` : ''} are retained for the mandatory statutory period prescribed under Indian tax and commercial laws.`,
-        'Guest Accounts & Loyalty Balances: Active guest profiles, loyalty points, and wallet histories are maintained while your account remains active so your earned credits remain available whenever you return.',
+        'Guest Accounts & Wallet Balances: Active guest profiles and wallet histories are maintained while your account remains active so your available credits remain accessible whenever you return.',
         'Website Inquiries & General Messages: Direct contact messages and event inquiries are retained only as long as reasonably necessary to coordinate your visit, resolve your request, and maintain service quality.',
         'Safe Deletion & Anonymization: Once retention periods expire or a verified deletion request is completed, personal identifiers are permanently removed or irreversibly anonymized.',
       ],
@@ -711,10 +796,7 @@ export function buildHomeExperiencePillars(
       ? `Our dining room welcomes guests across ${stats.totalTables} thoughtfully arranged table${stats.totalTables === 1 ? '' : 's'} (${stats.totalSeats} seats)${liveOpenNote} for unhurried conversation and attentive table service.`
       : `Whether you arrive for a relaxed weekday lunch or a candlelit weekend dinner, our team focuses on warm, attentive table hospitality.`;
 
-  const loyaltyNote =
-    restaurant.loyaltyPointsPer100Inr > 0
-      ? ` Guests also earn ${restaurant.loyaltyPointsPer100Inr} loyalty points per ₹100 spent.`
-      : '';
+  const loyaltyNote = '';
 
   const convenienceClause = restaurant.primaryQrToken
     ? `Browse our live menu with clear dietary tags, walk in for warm table service, or order seamlessly right from your table via our Digital QR Menu.${loyaltyNote}`
@@ -829,14 +911,6 @@ export function buildHomeDiningFacts(site: PublicRestaurantSitePayload): HomeDin
           : undefined,
   });
 
-  if (restaurant.loyaltyPointsPer100Inr > 0) {
-    facts.push({
-      label: 'Guest Loyalty Rewards',
-      value: `${restaurant.loyaltyPointsPer100Inr} pts per ₹100`,
-      detail: `Redeem at ₹${restaurant.loyaltyRedeemValueInr} per point on future visits`,
-    });
-  }
-
   if (stats.completedOrderCount > 0 || stats.teamCount > 0) {
     const valParts: string[] = [];
     if (stats.completedOrderCount > 0) {
@@ -925,9 +999,7 @@ export function buildHomeFaqItems(site: PublicRestaurantSitePayload): HomeFaqIte
     .join(' ');
 
   const rewardsAnswer = [
-    restaurant.loyaltyPointsPer100Inr > 0
-      ? `Yes — guests earn ${restaurant.loyaltyPointsPer100Inr} loyalty points for every ₹100 spent, redeemable at ₹${restaurant.loyaltyRedeemValueInr} per point on future visits.`
-      : `We focus on honest everyday pricing and direct guest hospitality at ${brand}.`,
+    `We focus on honest everyday pricing and direct guest hospitality at ${brand}.`,
     activeCoupons.length > 0
       ? `Right now, ${activeCoupons.length} active dining offer${activeCoupons.length === 1 ? ' is' : 's are'} available on this page (${activeCoupons.map((c) => c.code).join(', ')}) and can be applied directly during checkout.`
       : 'Seasonal dining privileges and promo codes published by our team automatically appear on our website whenever active.',
@@ -958,7 +1030,7 @@ export function buildHomeFaqItems(site: PublicRestaurantSitePayload): HomeFaqIte
     },
     {
       id: 'loyalty-offers',
-      question: 'Do you offer guest loyalty rewards or active promo codes?',
+      question: 'Do you offer active dining promo codes or offers?',
       answer: rewardsAnswer,
     },
   ];
@@ -1064,10 +1136,7 @@ export function buildStoryEditorialContent(
       },
       {
         title: 'Appreciating Returning Guests',
-        body:
-          restaurant.loyaltyPointsPer100Inr > 0
-            ? `Returning diners automatically earn ${restaurant.loyaltyPointsPer100Inr} loyalty points on every ₹100 spent (redeemable at ₹${restaurant.loyaltyRedeemValueInr} per point), our sincere way of saying thank you for dining with us.`
-            : `Every guest impression—whether a quick compliment or constructive feedback—is read directly by ${brand}'s leadership so we continue earning your trust visit after visit.`,
+        body: `Every guest impression—whether a quick compliment or constructive feedback—is read directly by ${brand}'s leadership so we continue earning your trust visit after visit.`,
       },
     ],
   };
@@ -1200,7 +1269,7 @@ export function extractGoogleVerificationCode(raw?: string | null): string | nul
 
 export function buildRestaurantSitemapPath(slug: string): string {
   const safeSlug = encodeURIComponent((slug || '').trim().toLowerCase());
-  return `/site/${safeSlug}/sitemap.xml`;
+  return `/shop/${safeSlug}/sitemap.xml`;
 }
 
 export function buildRestaurantSitemapUrl(slug: string, origin = ''): string {

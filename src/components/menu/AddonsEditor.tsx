@@ -1,5 +1,4 @@
-import React from 'react';
-import { Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Plus, PlusCircle, Trash2 } from 'lucide-react';
 import {
   createAddonDraft,
   isAddonFree,
@@ -42,46 +41,62 @@ export function AddonsEditor({
   const configuredCount = drafts.filter((d) => d.name.trim() !== '').length;
 
   return (
-    <div className="space-y-3">
-      {/* Native Checkbox Toggle */}
-      <label
-        htmlFor="dish-addons-toggle"
-        className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors select-none ${
-          enabled
-            ? 'border-amber-700/50 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-700/50'
-            : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-900/40 hover:border-stone-300 dark:hover:border-stone-600'
-        }`}
+    <div className="transition-colors">
+      <button
+        id="dish-addons-toggle"
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        onClick={() => onToggle(!enabled)}
+        className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-stone-50/80 dark:hover:bg-stone-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-600"
       >
-        <input
-          id="dish-addons-toggle"
-          type="checkbox"
-          checked={enabled}
-          onChange={(e) => onToggle(e.target.checked)}
-          className="mt-0.5 h-4 w-4 rounded border-stone-300 dark:border-stone-600 accent-amber-700 shrink-0 cursor-pointer"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-900 dark:text-stone-100">
-              <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-              Add-ons &amp; Extras
-            </span>
-            {enabled && configuredCount > 0 && (
-              <span className="text-[11px] font-medium font-mono-num text-amber-800 dark:text-amber-300 shrink-0">
-                {configuredCount} {configuredCount === 1 ? 'add-on' : 'add-ons'}
-              </span>
-            )}
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+              enabled
+                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400'
+                : 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400'
+            }`}
+          >
+            <PlusCircle className="w-4 h-4" />
           </div>
-          <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
-            Offer extras like Extra Mozzarella or Extra Spicy. Enter ₹0 to make an add-on Free.
-          </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-semibold text-stone-900 dark:text-stone-100 truncate">
+                Add-ons &amp; Extras
+              </span>
+              {enabled && configuredCount > 0 && (
+                <span className="text-[11px] font-medium font-mono-num text-amber-800 dark:text-amber-300 whitespace-nowrap shrink-0">
+                  · {configuredCount} {configuredCount === 1 ? 'add-on' : 'add-ons'}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+              Paid extras or free toppings (₹0)
+            </p>
+          </div>
         </div>
-      </label>
+
+        {/* Sleek Switch Control */}
+        <span
+          aria-hidden="true"
+          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+            enabled ? 'bg-amber-700' : 'bg-stone-200 dark:bg-stone-700'
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+              enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
+            }`}
+          />
+        </span>
+      </button>
 
       {/* Expandable Add-ons List */}
       {enabled && (
         <div
           data-testid="addons-editor-panel"
-          className="p-3.5 rounded-xl border border-stone-200 dark:border-stone-700/90 bg-stone-50/70 dark:bg-stone-900/50 space-y-3"
+          className="px-3.5 py-3 border-t border-stone-100 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-950/35 space-y-2.5"
         >
           {/* Column Labels */}
           <div className="grid grid-cols-[minmax(0,1fr)_116px_36px] sm:grid-cols-[minmax(0,1fr)_136px_36px] gap-2 px-0.5">
@@ -168,7 +183,7 @@ export function AddonsEditor({
             <button
               type="button"
               onClick={handleAddRow}
-              className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-amber-700/50 bg-white dark:bg-stone-900 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
+              className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:border-amber-700/50 hover:bg-amber-50/60 dark:hover:bg-amber-950/30 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Another Add-on

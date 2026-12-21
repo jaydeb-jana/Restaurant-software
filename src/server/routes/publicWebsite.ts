@@ -30,6 +30,7 @@ import {
 } from '../../lib/restaurant-website.ts';
 import { extractSeoConfigFromSocialJson, getPublicRequestOrigin } from '../websiteSeo.ts';
 import { extractWhatsAppAccountFromSocialJson } from '../../lib/whatsapp-account.ts';
+import { getPlatformSettings } from '../platformSettingsStore.ts';
 
 export const publicWebsiteRouter = Router();
 
@@ -93,6 +94,22 @@ const contactBodySchema = z.object({
  */
 publicWebsiteRouter.get('/public/site/:slug', async (req, res) => {
   try {
+    const platform = await getPlatformSettings();
+    if (platform.maintenanceMode) {
+      return res.status(503).json({
+        found: false,
+        code: 'MAINTENANCE',
+        error: platform.maintenanceMessage || 'Scheduled maintenance in progress. Please check back shortly.',
+      });
+    }
+    if (!platform.featureFlagsJson.restaurantWebsite) {
+      return res.status(503).json({
+        found: false,
+        code: 'MODULE_DISABLED',
+        error: 'Shop Websites are temporarily disabled by the administrator.',
+      });
+    }
+
     const slug = parsePublicSlug(req.params.slug);
     if (!slug) {
       return res.status(404).json({ found: false, error: 'Restaurant website not found.' });
@@ -314,7 +331,13 @@ publicWebsiteRouter.get('/public/site/:slug', async (req, res) => {
         discountType: c.discountType,
         discountValue: Number(c.discountValue) || 0,
         minOrderInr: Number(c.minOrderInr) || 0,
+        maxOrderInr:
+          typeof c.maxOrderInr === 'number' && Number.isFinite(c.maxOrderInr) && c.maxOrderInr > 0
+            ? c.maxOrderInr
+            : null,
         maxDiscountInr: Number(c.maxDiscountInr) || 0,
+        perUserLimit: Number(c.perUserLimit) || 0,
+        rewardMode: c.rewardMode === 'wallet_cashback' ? 'wallet_cashback' : 'direct_discount',
         isFirstOrderOnly: Boolean(c.isFirstOrderOnly),
         expiresAt: c.expiresAt || '',
       }));
@@ -371,6 +394,7 @@ publicWebsiteRouter.get('/public/site/:slug', async (req, res) => {
         currency: tenant.currency || 'INR',
         onlineOrderingEnabled: tenant.onlineOrderingEnabled,
         taxRatePercent: Number(tenant.taxRatePercent) || 0,
+        taxInclusive: Boolean(rawSocial.taxInclusive),
         serviceChargePercent: Number(tenant.serviceChargePercent) || 0,
         deliveryChargeInr: Number(tenant.deliveryChargeInr) || 0,
         loyaltyPointsPer100Inr: Number(tenant.loyaltyPointsPer100Inr) || 0,
@@ -451,7 +475,11 @@ publicWebsiteRouter.get('/public/site/:slug', async (req, res) => {
         addons: Array.isArray(i.addonsJson) ? i.addonsJson : [],
         isFeatured: Boolean(i.isFeatured),
         isBestseller: Boolean(i.isBestseller),
-        prepTimeMins: Number(i.prepTimeMins) || 15,
+        prepTimeMins:
+          Number.isFinite(Number(i.prepTimeMins)) && Number(i.prepTimeMins) >= 0
+            ? Number(i.prepTimeMins)
+            : 15,
+        requiresCooking: i.requiresCooking !== false,
         availabilityStatus: i.availabilityStatus || 'available',
       })),
       diningZones: diningZoneSummaries,
@@ -513,6 +541,18 @@ publicWebsiteRouter.get('/public/site/:slug/sitemap.xml', async (req, res) => {
  */
 publicWebsiteRouter.post('/public/site/:slug/reservations', async (req, res) => {
   try {
+    const platform = await getPlatformSettings();
+    if (platform.maintenanceMode) {
+      return res.status(503).json({
+        error: platform.maintenanceMessage || 'Scheduled maintenance in progress. Please check back shortly.',
+      });
+    }
+    if (!platform.featureFlagsJson.restaurantWebsite) {
+      return res.status(503).json({
+        error: 'Shop Websites are temporarily disabled by the administrator.',
+      });
+    }
+
     const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').toString();
     if (!checkFormRateLimit(`res:${clientIp}`)) {
       return res
@@ -614,6 +654,18 @@ publicWebsiteRouter.post('/public/site/:slug/reservations', async (req, res) => 
  */
 publicWebsiteRouter.post('/public/site/:slug/contact', async (req, res) => {
   try {
+    const platform = await getPlatformSettings();
+    if (platform.maintenanceMode) {
+      return res.status(503).json({
+        error: platform.maintenanceMessage || 'Scheduled maintenance in progress. Please check back shortly.',
+      });
+    }
+    if (!platform.featureFlagsJson.restaurantWebsite) {
+      return res.status(503).json({
+        error: 'Shop Websites are temporarily disabled by the administrator.',
+      });
+    }
+
     const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').toString();
     if (!checkFormRateLimit(`msg:${clientIp}`)) {
       return res

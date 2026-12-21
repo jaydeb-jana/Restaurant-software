@@ -762,7 +762,7 @@ export function WebsitePrivacyPage({ site }: { site: PublicRestaurantSitePayload
               A complete, plain-language guide to how{' '}
               <span className="font-semibold text-stone-900">{restaurant.name}</span> collects,
               uses, safeguards, and respects your personal information across dine-in visits,
-              digital menus, loyalty wallets, and direct hospitality inquiries.
+              digital menus, guest wallets, and direct hospitality inquiries.
             </p>
             <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-mono-num text-stone-500">
               <span>Effective · {updatedDate}</span>
@@ -877,7 +877,7 @@ export function WebsitePrivacyPage({ site }: { site: PublicRestaurantSitePayload
                   Entity &amp; Privacy Assistance
                 </div>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  Have a question about your order history, loyalty wallet, or contact details?
+                  Have a question about your order history, guest wallet, or contact details?
                   Write directly to {restaurant.name}&apos;s management desk.
                 </p>
               </div>

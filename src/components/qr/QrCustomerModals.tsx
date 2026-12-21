@@ -31,6 +31,7 @@ import {
   StickyNote,
   X,
 } from 'lucide-react';
+import { CustomSelect } from '../ui/CustomSelect';
 import {
   calculateCouponDiscount,
   formatInr,
@@ -279,10 +280,13 @@ export function QrCheckoutModal({
       discountType: matched.discountType,
       discountValue: matched.discountValue,
       minOrderInr: matched.minOrderInr,
+      maxOrderInr: matched.maxOrderInr ?? null,
       maxDiscountInr: matched.maxDiscountInr,
       isActive: matched.isActive,
       usageLimit: matched.usageLimit,
       usageCount: matched.usageCount,
+      perUserLimit: matched.perUserLimit ?? 0,
+      rewardMode: matched.rewardMode ?? 'direct_discount',
       expiresAt: matched.expiresAt,
     });
     if (!check.valid) {
@@ -295,7 +299,9 @@ export function QrCheckoutModal({
     onCouponCodeChange(code);
   }
 
-  const appliedPromoActive = Boolean(couponCode.trim()) && pricing.totalDiscountInr > 0;
+  const appliedCashbackInr = Number(pricing.couponCashbackInr || 0);
+  const appliedPromoActive =
+    Boolean(couponCode.trim()) && (pricing.totalDiscountInr > 0 || appliedCashbackInr > 0);
   const showNoteArea = noteInputOpen || orderNotes.trim().length > 0;
 
   return (
@@ -589,7 +595,9 @@ export function QrCheckoutModal({
                       {couponCode} applied
                     </div>
                     <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono-num">
-                      You save {formatInr(pricing.totalDiscountInr)}
+                      {appliedCashbackInr > 0
+                        ? `${formatInr(appliedCashbackInr)} cashback to your wallet`
+                        : `You save ${formatInr(pricing.totalDiscountInr)}`}
                     </div>
                   </div>
                 </div>
@@ -869,12 +877,41 @@ export function QrCheckoutModal({
                 </span>
               </div>
             )}
-            <div className="flex justify-between text-stone-600 dark:text-stone-400">
-              <span>Service Charge & GST</span>
-              <span className="font-mono-num tabular-nums">
-                {formatInr(pricing.serviceChargeInr + pricing.taxInr)}
-              </span>
-            </div>
+            {appliedCashbackInr > 0 && (
+              <div className="flex justify-between text-sky-700 dark:text-sky-400 font-medium">
+                <span>Wallet Cashback ({couponCode})</span>
+                <span className="font-mono-num tabular-nums">
+                  +{formatInr(appliedCashbackInr)}
+                </span>
+              </div>
+            )}
+            {pricing.taxInclusive ? (
+              <>
+                {pricing.serviceChargeInr > 0 && (
+                  <div className="flex justify-between text-stone-600 dark:text-stone-400">
+                    <span>Service Charge</span>
+                    <span className="font-mono-num tabular-nums">
+                      {formatInr(pricing.serviceChargeInr)}
+                    </span>
+                  </div>
+                )}
+                {pricing.taxInr > 0 && (
+                  <div className="flex justify-between text-stone-500 dark:text-stone-400">
+                    <span>Included GST</span>
+                    <span className="font-mono-num tabular-nums">
+                      {formatInr(pricing.taxInr)}
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex justify-between text-stone-600 dark:text-stone-400">
+                <span>Service Charge & GST</span>
+                <span className="font-mono-num tabular-nums">
+                  {formatInr(pricing.serviceChargeInr + pricing.taxInr)}
+                </span>
+              </div>
+            )}
             {walletSplit.appliedWalletInr > 0 && (
               <>
                 <div className="flex justify-between text-stone-600 dark:text-stone-400 pt-1 border-t border-stone-100 dark:border-stone-800/80">
@@ -1726,20 +1763,18 @@ export function QrAccountModal({
                 >
                   Issue Category
                 </label>
-                <select
+                <CustomSelect
                   id="qr-complaint-cat"
+                  ariaLabel="Issue Category"
+                  size="sm"
                   value={complaintCategory}
-                  onChange={(e) =>
-                    setComplaintCategory(e.target.value as CustomerComplaintCategory)
-                  }
-                  className="w-full h-10 px-3 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100"
-                >
-                  {CUSTOMER_COMPLAINT_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setComplaintCategory(val as CustomerComplaintCategory)}
+                  triggerClassName="h-10 rounded-xl border-stone-300 dark:border-stone-700 font-medium"
+                  options={CUSTOMER_COMPLAINT_CATEGORIES.map((cat) => ({
+                    value: cat,
+                    label: cat,
+                  }))}
+                />
               </div>
 
               <div>
@@ -1749,19 +1784,21 @@ export function QrAccountModal({
                 >
                   Related Order (Optional)
                 </label>
-                <select
+                <CustomSelect
                   id="qr-complaint-order"
+                  ariaLabel="Related Order"
+                  size="sm"
                   value={complaintOrderId}
-                  onChange={(e) => setComplaintOrderId(e.target.value)}
-                  className="w-full h-10 px-3 text-xs font-medium rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100"
-                >
-                  <option value="">General dining experience</option>
-                  {orders.map((ord) => (
-                    <option key={ord.id} value={String(ord.id)}>
-                      {ord.orderNumber} · {formatInr(ord.totalInr)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setComplaintOrderId(val)}
+                  triggerClassName="h-10 rounded-xl border-stone-300 dark:border-stone-700 font-medium"
+                  options={[
+                    { value: '', label: 'General dining experience' },
+                    ...orders.map((ord) => ({
+                      value: String(ord.id),
+                      label: `${ord.orderNumber} · ${formatInr(ord.totalInr)}`,
+                    })),
+                  ]}
+                />
               </div>
             </div>
 

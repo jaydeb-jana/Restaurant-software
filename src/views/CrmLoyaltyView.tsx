@@ -1,30 +1,28 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ArrowDownLeft,
   ArrowUpRight,
-  Calendar,
   CheckCircle2,
   Eye,
   IndianRupee,
   Lock,
   MessageSquareWarning,
   Plus,
-  Receipt,
   Search,
   SlidersHorizontal,
   Star,
   Tag,
   User as UserIcon,
-  UserPlus,
   Users,
-  Utensils,
   Wallet,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatInr } from '../lib/restaurant-engine';
+import { CustomSelect } from '../components/ui/CustomSelect';
 import {
   buildPerUserActivityCounts,
   filterOwnerComplaints,
@@ -32,12 +30,9 @@ import {
   isSafeCustomerAvatarUrl,
   matchesSelectedCustomer,
   summarizeCustomerDirectory,
-  toIstDateKey,
   type ComplaintStatusValue,
   type CustomerDirectorySummary,
   type OwnerComplaintItem,
-  type UserDateRangePeriod,
-  type UserFilterTarget,
 } from '../lib/customer-directory';
 import { useAppStore } from '../store/useAppStore';
 import {
@@ -78,7 +73,6 @@ interface CrmResponse {
 type OwnerDirectoryTab =
   | 'users'
   | 'complaints'
-  | 'orders'
   | 'wallet_history'
   | 'feedback'
   | 'coupons';
@@ -121,32 +115,43 @@ function getComplaintStatusLabel(status: string): { label: string; className: st
 }
 
 export function CrmLoyaltyView() {
+  const navigate = useNavigate();
+  const { tab: routeTab } = useParams<{ tab?: string }>();
   const queryClient = useQueryClient();
   const { activeTenantId, addToast } = useAppStore();
 
-  const [tab, setTab] = useState<OwnerDirectoryTab>('users');
+  const tab: OwnerDirectoryTab =
+    routeTab === 'complaints' ||
+    routeTab === 'feedback' ||
+    routeTab === 'coupons'
+      ? routeTab
+      : routeTab === 'wallet' || routeTab === 'wallet_history'
+      ? 'wallet_history'
+      : 'users';
+
+  function setTab(next: OwnerDirectoryTab) {
+    if (next === tab) return;
+    if (next === 'users') {
+      navigate('/crm');
+    } else if (next === 'wallet_history') {
+      navigate('/crm/wallet');
+    } else {
+      navigate(`/crm/${next}`);
+    }
+  }
 
   // Users Registration & Dining Time-Period Filters
   const [userSearch, setUserSearch] = useState('');
-  const [userFilterTarget, setUserFilterTarget] = useState<UserFilterTarget>('registered');
-  const [userDatePeriod, setUserDatePeriod] = useState<UserDateRangePeriod>('all');
-  const [userDateFrom, setUserDateFrom] = useState('');
-  const [userDateTo, setUserDateTo] = useState('');
-
   // Complaints filters
   const [complaintSearch, setComplaintSearch] = useState('');
   const [complaintStatusFilter, setComplaintStatusFilter] = useState<'all' | ComplaintStatusValue>(
     'all'
   );
 
-  // Orders, Wallet History & Feedback filters
-  const [orderSearch, setOrderSearch] = useState('');
+  // Wallet History & Feedback filters
   const [walletSearch, setWalletSearch] = useState('');
   const [walletFlowFilter, setWalletFlowFilter] = useState<'all' | 'credits' | 'debits'>('all');
   const [feedbackSearch, setFeedbackSearch] = useState('');
-
-  // Shared Per-User Filter across Complaints, Orders, Wallet History, and Feedback
-  const [selectedUserId, setSelectedUserId] = useState<number | 'all'>('all');
 
   // Dedicated focused modals (strictly single-purpose!)
   const [detailsCustomer, setDetailsCustomer] = useState<CustomerRecord | null>(null);
@@ -163,8 +168,13 @@ export function CrmLoyaltyView() {
   const [cType, setCType] = useState<'percentage' | 'fixed'>('percentage');
   const [cVal, setCVal] = useState('15');
   const [cMin, setCMin] = useState('500');
-  const [cMax, setCMax] = useState('250');
+  const [cMaxCap, setCMaxCap] = useState('250');
+  const [cUsageMode, setCUsageMode] = useState<'once' | 'multiple'>('once');
+  const [cPerUserCount, setCPerUserCount] = useState('');
+  const [cRewardMode, setCRewardMode] = useState<'direct_discount' | 'wallet_cashback'>('direct_discount');
   const [cExp, setCExp] = useState('2027-06-30');
+  const [couponError, setCouponError] = useState('');
+  const [creatingCoupon, setCreatingCoupon] = useState(false);
 
   const { data, isLoading } = useQuery<CrmResponse>({
     queryKey: ['crm', activeTenantId],
@@ -173,29 +183,92 @@ export function CrmLoyaltyView() {
 
   async function handleCreateCoupon(e: React.FormEvent) {
     e.preventDefault();
+    if (creatingCoupon) return;
+    setCouponError('');
+
+    const cleanCode = cCode.trim().replace(/\s+/g, '').toUpperCase();
+    const cleanTitle = cTitle.trim();
+    const numericVal = Number(cVal);
+    const parsedMin = cMin.trim() === '' ? 0 : Number(cMin);
+    const parsedMaxCap = cMaxCap.trim() === '' ? 0 : Number(cMaxCap);
+
+    if (cleanCode.length < 2) {
+      setCouponError('Please enter a coupon code (at least 2 characters).');
+      return;
+    }
+    if (cleanTitle.length < 2) {
+      setCouponError('Please enter a campaign title (at least 2 characters).');
+      return;
+    }
+    if (!Number.isFinite(numericVal) || numericVal <= 0) {
+      setCouponError('Discount value must be greater than 0.');
+      return;
+    }
+    if (cType === 'percentage' && numericVal > 100) {
+      setCouponError('Percentage discount cannot exceed 100%.');
+      return;
+    }
+    if (!Number.isFinite(parsedMin) || parsedMin < 0) {
+      setCouponError('Min Order (₹) cannot be negative.');
+      return;
+    }
+    if (cType === 'percentage' && (!Number.isFinite(parsedMaxCap) || parsedMaxCap < 0)) {
+      setCouponError('Max Cap (₹) cannot be negative.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cExp)) {
+      setCouponError('Please pick a valid expiry date.');
+      return;
+    }
+
+    const perUserLimit =
+      cUsageMode === 'once'
+        ? 1
+        : cPerUserCount.trim() === ''
+        ? 0
+        : Math.max(2, Math.floor(Number(cPerUserCount) || 2));
+
+    setCreatingCoupon(true);
     try {
-      await apiFetch('/api/crm/coupons', {
+      const created = await apiFetch<CouponRecord>('/api/crm/coupons', {
         method: 'POST',
         body: JSON.stringify({
-          code: cCode,
-          title: cTitle,
+          code: cleanCode,
+          title: cleanTitle,
           discountType: cType,
-          discountValue: Number(cVal),
-          minOrderInr: Number(cMin),
-          maxDiscountInr: Number(cMax),
+          discountValue: numericVal,
+          minOrderInr: parsedMin,
+          maxOrderInr: null,
+          maxDiscountInr: cType === 'percentage' ? parsedMaxCap : 0,
+          perUserLimit,
+          rewardMode: cRewardMode,
           expiresAt: cExp,
         }),
       });
+      queryClient.setQueryData<CrmResponse>(['crm', activeTenantId], (prev) =>
+        prev
+          ? {
+              ...prev,
+              coupons: [created, ...prev.coupons.filter((x) => x.id !== created.id)],
+            }
+          : prev
+      );
       queryClient.invalidateQueries({ queryKey: ['crm'] });
       setCouponModal(false);
       setCCode('');
       setCTitle('');
-      addToast({ type: 'success', title: `Promo coupon ${cCode.toUpperCase()} activated` });
+      setCPerUserCount('');
+      setCUsageMode('once');
+      setCRewardMode('direct_discount');
+      setCouponError('');
+      setTab('coupons');
+      addToast({ type: 'success', title: `Coupon ${created.code} published` });
     } catch (err: unknown) {
-      addToast({
-        type: 'error',
-        title: err instanceof Error ? err.message : 'Failed to create coupon',
-      });
+      const msg = err instanceof Error ? err.message : 'Failed to create coupon.';
+      setCouponError(msg);
+      addToast({ type: 'error', title: msg });
+    } finally {
+      setCreatingCoupon(false);
     }
   }
 
@@ -217,64 +290,22 @@ export function CrmLoyaltyView() {
     [data?.summary, customers]
   );
 
-  const selectedCustomer = useMemo(
-    () =>
-      selectedUserId === 'all' ? null : customers.find((c) => c.id === selectedUserId) || null,
-    [customers, selectedUserId]
-  );
-
-  const selectedCustomerCounts = useMemo(
-    () =>
-      selectedCustomer
-        ? buildPerUserActivityCounts({
-            customer: selectedCustomer,
-            orders,
-            complaints,
-            walletTransactions,
-            feedback,
-          })
-        : null,
-    [selectedCustomer, orders, complaints, walletTransactions, feedback]
-  );
-
   const openComplaintsCount = useMemo(
     () => complaints.filter((c) => c.status !== 'resolved').length,
     [complaints]
   );
 
-  const todayIstKey = useMemo(() => toIstDateKey(new Date()), []);
-
   const filteredCustomers = useMemo(
     () =>
       filterUsersByDateAndDining(customers, {
-        target: userFilterTarget,
-        period: userDatePeriod,
-        dateFrom: userDateFrom,
-        dateTo: userDateTo,
+        target: 'registered',
+        period: 'all',
         search: userSearch,
       }),
-    [customers, userFilterTarget, userDatePeriod, userDateFrom, userDateTo, userSearch]
+    [customers, userSearch]
   );
 
-  const hasActiveUserFilter =
-    userFilterTarget !== 'registered' ||
-    userDatePeriod !== 'all' ||
-    Boolean(userSearch.trim()) ||
-    Boolean(userDateFrom) ||
-    Boolean(userDateTo);
-
-  function resetUserFilters() {
-    setUserFilterTarget('registered');
-    setUserDatePeriod('all');
-    setUserDateFrom('');
-    setUserDateTo('');
-    setUserSearch('');
-  }
-
-  const scopedComplaints = useMemo(
-    () => complaints.filter((c) => matchesSelectedCustomer(c, selectedCustomer)),
-    [complaints, selectedCustomer]
-  );
+  const scopedComplaints = complaints;
 
   const filteredComplaints = useMemo(
     () =>
@@ -285,24 +316,9 @@ export function CrmLoyaltyView() {
     [scopedComplaints, complaintStatusFilter, complaintSearch]
   );
 
-  const filteredOrders = useMemo(() => {
-    const q = orderSearch.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (!matchesSelectedCustomer(o, selectedCustomer)) return false;
-      if (!q) return true;
-      return (
-        o.orderNumber.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.customerPhone.toLowerCase().includes(q) ||
-        o.items.some((line) => line.itemName.toLowerCase().includes(q))
-      );
-    });
-  }, [orders, selectedCustomer, orderSearch]);
-
   const filteredWalletTransactions = useMemo(() => {
     const q = walletSearch.trim().toLowerCase();
     return walletTransactions.filter((tx) => {
-      if (!matchesSelectedCustomer(tx, selectedCustomer)) return false;
       if (walletFlowFilter === 'credits' && tx.type === 'debit') return false;
       if (walletFlowFilter === 'debits' && tx.type !== 'debit') return false;
       if (!q) return true;
@@ -313,12 +329,11 @@ export function CrmLoyaltyView() {
         tx.performedByName.toLowerCase().includes(q)
       );
     });
-  }, [walletTransactions, selectedCustomer, walletSearch, walletFlowFilter]);
+  }, [walletTransactions, walletSearch, walletFlowFilter]);
 
   const filteredFeedback = useMemo(() => {
     const q = feedbackSearch.trim().toLowerCase();
     return feedback.filter((fb) => {
-      if (!matchesSelectedCustomer(fb, selectedCustomer)) return false;
       if (!q) return true;
       return (
         fb.customerName.toLowerCase().includes(q) ||
@@ -327,7 +342,7 @@ export function CrmLoyaltyView() {
         (fb.comment || '').toLowerCase().includes(q)
       );
     });
-  }, [feedback, selectedCustomer, feedbackSearch]);
+  }, [feedback, feedbackSearch]);
 
   function openCustomerActivityByRecord(record: {
     customerId?: number | null;
@@ -361,12 +376,6 @@ export function CrmLoyaltyView() {
       icon: <MessageSquareWarning className="w-4 h-4 shrink-0" />,
     },
     {
-      id: 'orders',
-      label: 'Orders',
-      count: orders.length,
-      icon: <Receipt className="w-4 h-4 shrink-0" />,
-    },
-    {
       id: 'wallet_history',
       label: 'Wallet History',
       count: walletTransactions.length,
@@ -386,14 +395,11 @@ export function CrmLoyaltyView() {
     },
   ];
 
-  const isActivityTab =
-    tab === 'complaints' || tab === 'orders' || tab === 'wallet_history' || tab === 'feedback';
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Users & Wallets"
-        description="Manage customer wallets, inspect read-only user details, resolve complaints, and audit orders and wallet history."
+        description="Manage customer wallets, inspect read-only user details, resolve complaints, and audit wallet history."
         actions={
           <button
             type="button"
@@ -466,11 +472,7 @@ export function CrmLoyaltyView() {
           </div>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setTab('orders')}
-          className="p-4 sm:p-5 text-left hover:bg-stone-50/80 dark:hover:bg-stone-900/40 transition-colors"
-        >
+        <div className="p-4 sm:p-5 text-left">
           <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
             Lifetime Spend
           </div>
@@ -480,14 +482,14 @@ export function CrmLoyaltyView() {
           <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
             {summary.totalOrders} total orders
           </div>
-        </button>
+        </div>
       </section>
 
       {/* Compact Warm Segmented Section Switcher (Clearly Distinct from White KPI Card Above, Zero Cutoff) */}
       <nav
         aria-label="Users and operations sections"
         data-testid="crm-section-nav"
-        className="rounded-2xl bg-[#EFECE6] dark:bg-stone-900/90 p-1.5 border border-stone-200/80 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1"
+        className="rounded-2xl bg-[#EFECE6] dark:bg-stone-900/90 p-1.5 border border-stone-200/80 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1"
       >
         {tabItems.map((t) => {
           const active = tab === t.id;
@@ -537,235 +539,40 @@ export function CrmLoyaltyView() {
         })}
       </nav>
 
-      {/* Shared Per-User Filter Bar across Complaints, Orders, Wallet History, and Feedback */}
-      {isActivityTab && customers.length > 0 && (
-        <div
-          data-testid="activity-user-filter-bar"
-          className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
-            <label
-              htmlFor="crm-activity-user-select"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700 dark:text-stone-300 shrink-0"
-            >
-              <UserIcon className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>Filter by User:</span>
-            </label>
-            <select
-              id="crm-activity-user-select"
-              data-testid="activity-user-filter"
-              value={selectedUserId === 'all' ? 'all' : String(selectedUserId)}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSelectedUserId(val === 'all' ? 'all' : Number(val));
-              }}
-              className="h-9 px-3 text-xs font-semibold rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-stone-900 dark:text-stone-100 sm:min-w-[220px]"
-            >
-              <option value="all">All Users ({customers.length})</option>
-              {customers.map((c) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.fullName}
-                  {c.phone ? ` (${c.phone})` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {selectedCustomer && selectedCustomerCounts ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-stone-500 dark:text-stone-400">
-                <strong className="text-stone-900 dark:text-stone-100">
-                  {selectedCustomer.fullName}:
-                </strong>{' '}
-                {selectedCustomerCounts.orders} orders · {selectedCustomerCounts.complaints}{' '}
-                complaints · {selectedCustomerCounts.walletTransactions} wallet ·{' '}
-                {selectedCustomerCounts.feedback} feedback
-              </span>
-              <button
-                type="button"
-                onClick={() => setActivityCustomer(selectedCustomer)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-900 dark:bg-amber-700 text-white font-semibold"
-              >
-                <Activity className="w-3 h-3" />
-                <span>Full Activity</span>
-              </button>
-              <button
-                type="button"
-                data-testid="clear-user-activity-filter"
-                onClick={() => setSelectedUserId('all')}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:text-stone-900 font-medium"
-              >
-                <X className="w-3 h-3" />
-                <span>All Users</span>
-              </button>
-            </div>
-          ) : (
-            <div className="text-xs text-stone-500 dark:text-stone-400">
-              Showing records for all users · Pick a user or tap any name to inspect their history
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Main Tab Panel Content */}
       {isLoading || !data ? (
         <SkeletonBlock rows={5} />
       ) : tab === 'users' ? (
         <section className="space-y-4">
-          {/* Flexible Registration & Dining Date-Range Filter Bar */}
+          {/* User Search Bar */}
           <div
-            data-testid="users-date-dining-filter-bar"
-            className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-3.5 sm:p-4 space-y-3"
+            data-testid="users-search-bar"
+            className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-3.5 sm:p-4"
           >
-            <div className="flex flex-col lg:flex-row lg:items-end gap-3">
-              {/* 1. Filter By: Registered vs Dined / Ordered */}
-              <div className="space-y-1 shrink-0">
-                <span className="block text-[11px] font-semibold text-stone-500 dark:text-stone-400">
-                  Filter By
-                </span>
-                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-[#EFECE6] dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800">
-                  <button
-                    type="button"
-                    data-testid="user-filter-target-registered"
-                    onClick={() => setUserFilterTarget('registered')}
-                    className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                      userFilterTarget === 'registered'
-                        ? 'bg-amber-700 text-white shadow-xs'
-                        : 'text-stone-700 dark:text-stone-300 hover:bg-white/70 dark:hover:bg-stone-800'
-                    }`}
-                  >
-                    <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                    <span>Registered</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="user-filter-target-dined"
-                    onClick={() => setUserFilterTarget('dined')}
-                    className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                      userFilterTarget === 'dined'
-                        ? 'bg-amber-700 text-white shadow-xs'
-                        : 'text-stone-700 dark:text-stone-300 hover:bg-white/70 dark:hover:bg-stone-800'
-                    }`}
-                  >
-                    <Utensils className="w-3.5 h-3.5 shrink-0" />
-                    <span>Dined / Ordered</span>
-                  </button>
-                </div>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  aria-label="Search users by name, WhatsApp, or email"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Search name, WhatsApp, email..."
+                  className="w-full h-10 pl-8 pr-3 text-xs rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-900"
+                />
               </div>
-
-              {/* 2. Time Period Selector */}
-              <div className="space-y-1 sm:min-w-[210px]">
-                <label
-                  htmlFor="user-filter-period-select"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 dark:text-stone-400"
+              {userSearch.trim() && (
+                <button
+                  type="button"
+                  data-testid="user-search-clear"
+                  onClick={() => setUserSearch('')}
+                  className="h-10 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap"
                 >
-                  <Calendar className="w-3 h-3 text-amber-700 dark:text-amber-400" />
-                  <span>Time Period</span>
-                </label>
-                <select
-                  id="user-filter-period-select"
-                  data-testid="user-filter-period-select"
-                  value={userDatePeriod}
-                  onChange={(e) => {
-                    const nextPeriod = e.target.value as UserDateRangePeriod;
-                    setUserDatePeriod(nextPeriod);
-                    if (nextPeriod !== 'custom') {
-                      setUserDateFrom('');
-                      setUserDateTo('');
-                    }
-                  }}
-                  className="w-full h-10 px-3 text-xs font-semibold rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-stone-900 dark:text-stone-100"
-                >
-                  <option value="all">
-                    {userFilterTarget === 'dined' ? 'All Time (Ever Dined)' : 'All Time'}
-                  </option>
-                  <option value="today">Today</option>
-                  <option value="last_7_days">Last 7 Days</option>
-                  <option value="last_1_month">Last 1 Month</option>
-                  <option value="last_3_months">Last 3 Months</option>
-                  <option value="last_6_months">Last 6 Months</option>
-                  <option value="last_1_year">Last 1 Year</option>
-                  <option value="custom">Custom Date Range (From – To)</option>
-                </select>
-              </div>
-
-              {/* 3. Search + Reset */}
-              <div className="flex items-end gap-2 flex-1 min-w-0">
-                <div className="relative flex-1 min-w-0">
-                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    aria-label="Search users by name, WhatsApp, or email"
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Search name, WhatsApp, email..."
-                    className="w-full h-10 pl-8 pr-3 text-xs rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-900"
-                  />
-                </div>
-                {hasActiveUserFilter && (
-                  <button
-                    type="button"
-                    data-testid="user-filter-reset"
-                    onClick={resetUserFilters}
-                    className="h-10 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Reset</span>
-                  </button>
-                )}
-              </div>
+                  <X className="w-3.5 h-3.5" />
+                  <span>Clear</span>
+                </button>
+              )}
             </div>
-
-            {/* Expandable Custom Date Range Pickers (Any From Date -> To Date) */}
-            {userDatePeriod === 'custom' && (
-              <div
-                data-testid="user-custom-date-range-panel"
-                className="pt-3 border-t border-stone-100 dark:border-stone-800 grid grid-cols-2 sm:flex sm:items-end gap-2.5"
-              >
-                <div className="space-y-1 sm:w-44">
-                  <label
-                    htmlFor="user-filter-date-from"
-                    className="block text-[11px] font-semibold text-stone-500 dark:text-stone-400"
-                  >
-                    From Date
-                  </label>
-                  <input
-                    id="user-filter-date-from"
-                    data-testid="user-filter-date-from"
-                    type="date"
-                    value={userDateFrom}
-                    max={userDateTo || todayIstKey}
-                    onChange={(e) => setUserDateFrom(e.target.value)}
-                    className="w-full h-9 px-2.5 text-xs font-mono-num rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-stone-900 dark:text-stone-100"
-                  />
-                </div>
-                <div className="space-y-1 sm:w-44">
-                  <label
-                    htmlFor="user-filter-date-to"
-                    className="block text-[11px] font-semibold text-stone-500 dark:text-stone-400"
-                  >
-                    To Date
-                  </label>
-                  <input
-                    id="user-filter-date-to"
-                    data-testid="user-filter-date-to"
-                    type="date"
-                    value={userDateTo}
-                    min={userDateFrom || undefined}
-                    max={todayIstKey}
-                    onChange={(e) => setUserDateTo(e.target.value)}
-                    className="w-full h-9 px-2.5 text-xs font-mono-num rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-stone-900 dark:text-stone-100"
-                  />
-                </div>
-                <div className="col-span-2 sm:col-span-1 text-[11px] text-stone-500 dark:text-stone-400 sm:pb-2">
-                  Filtering users who{' '}
-                  <strong className="text-stone-800 dark:text-stone-200">
-                    {userFilterTarget === 'dined' ? 'dined / ordered' : 'registered'}
-                  </strong>{' '}
-                  between these dates
-                </div>
-              </div>
-            )}
           </div>
 
           {filteredCustomers.length === 0 ? (
@@ -775,7 +582,7 @@ export function CrmLoyaltyView() {
                 description={
                   customers.length === 0
                     ? 'Users appear automatically when customers sign in via your QR menu or place orders.'
-                    : 'Try clearing your search or switching the filter.'
+                    : 'Try clearing your search to view all users.'
                 }
               />
             </div>
@@ -847,10 +654,10 @@ export function CrmLoyaltyView() {
                           </td>
                           <td className="py-3.5 px-4 text-xs">
                             <div className="font-semibold text-stone-800 dark:text-stone-200">
-                              {c.membershipTier} · {c.loyaltyPoints} pts
+                              Joined {formatShortDate(c.createdAt)}
                             </div>
                             <div className="text-stone-500 dark:text-stone-400">
-                              Joined {formatShortDate(c.createdAt)}
+                              {c.isGoogleVerified ? 'Verified account' : 'Guest profile'}
                             </div>
                           </td>
                           <td className="py-3.5 px-4 text-right font-mono-num tabular-nums">
@@ -1142,122 +949,6 @@ export function CrmLoyaltyView() {
             </div>
           )}
         </section>
-      ) : tab === 'orders' ? (
-        /* ALL CUSTOMER ORDERS HISTORY */
-        <section data-testid="owner-orders-history-section" className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
-              Showing {filteredOrders.length} recent{' '}
-              {filteredOrders.length === 1 ? 'order' : 'orders'}{' '}
-              {selectedCustomer ? `for ${selectedCustomer.fullName}` : 'across all users'}
-            </div>
-            <div className="relative sm:w-72">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                aria-label="Search orders"
-                value={orderSearch}
-                onChange={(e) => setOrderSearch(e.target.value)}
-                placeholder="Search order #, user, dish..."
-                className="w-full h-9 pl-8 pr-3 text-xs rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26]"
-              />
-            </div>
-          </div>
-
-          {filteredOrders.length === 0 ? (
-            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-8">
-              <EmptyState
-                title="No orders found"
-                description="Orders placed via QR menu or POS will appear here with full dish and customer history."
-              />
-            </div>
-          ) : (
-            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] divide-y divide-stone-100 dark:divide-stone-800">
-              {filteredOrders.map((order) => (
-                <div
-                  key={order.id}
-                  className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-stone-50/70 dark:hover:bg-stone-900/40 transition-colors"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-mono-num font-bold text-stone-900 dark:text-stone-100 inline-flex items-center gap-1.5">
-                        <Receipt className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-                        {order.orderNumber}
-                      </span>
-                      <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">
-                        ·
-                      </span>
-                      <span className="capitalize font-semibold text-amber-700 dark:text-amber-400">
-                        {order.status.replace(/_/g, ' ')}
-                      </span>
-                      {(order.tableLabel || order.zoneName) && (
-                        <>
-                          <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">
-                            ·
-                          </span>
-                          <span className="text-stone-600 dark:text-stone-300">
-                            {[
-                              order.tableLabel
-                                ? /^table\b/i.test(order.tableLabel.trim())
-                                  ? order.tableLabel.trim()
-                                  : `Table ${order.tableLabel.trim()}`
-                                : '',
-                              order.zoneName,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                        </>
-                      )}
-                      <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">
-                        ·
-                      </span>
-                      <span className="text-stone-400">{formatDateTime(order.createdAt)}</span>
-                    </div>
-
-                    <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openCustomerActivityByRecord(order)}
-                        className="text-amber-800 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        <UserIcon className="w-3.5 h-3.5 shrink-0" />
-                        <span>{order.customerName}</span>
-                      </button>
-                      {order.customerPhone ? (
-                        <span className="font-normal text-xs text-stone-500">
-                          · {order.customerPhone}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    {order.items.length > 0 && (
-                      <div className="text-xs text-stone-500 dark:text-stone-400 truncate">
-                        {order.items
-                          .map(
-                            (line) =>
-                              `${line.quantity}× ${line.itemName}${
-                                line.variantName ? ` (${line.variantName})` : ''
-                              }`
-                          )
-                          .join(', ')}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="sm:text-right shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1">
-                    <div className="font-mono-num tabular-nums text-base font-bold text-stone-900 dark:text-stone-100">
-                      {formatInr(order.totalInr)}
-                    </div>
-                    <div className="text-[11px] capitalize text-stone-500 dark:text-stone-400">
-                      Payment: {order.paymentStatus}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
       ) : tab === 'wallet_history' ? (
         /* ALL WALLET HISTORY LEDGER */
         <section data-testid="owner-wallet-history-section" className="space-y-4">
@@ -1380,47 +1071,75 @@ export function CrmLoyaltyView() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {coupons.map((c) => (
-              <div
-                key={c.id}
-                className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-5 flex flex-col justify-between gap-4"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-num text-base font-bold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1.5">
-                      <Tag className="w-4 h-4" />
-                      {c.code}
+            {coupons.map((c) => {
+              const isWallet = c.rewardMode === 'wallet_cashback';
+              const perUser = Number(c.perUserLimit || 0);
+              return (
+                <div
+                  key={c.id}
+                  className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-5 flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-num text-base font-bold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1.5">
+                        <Tag className="w-4 h-4" />
+                        {c.code}
+                      </span>
+                      <span
+                        className={`text-xs font-semibold ${
+                          c.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-400'
+                        }`}
+                      >
+                        {c.isActive ? 'Active' : 'Paused'}
+                      </span>
+                    </div>
+                    <div className="text-sm font-medium mt-1.5 text-stone-900 dark:text-stone-100">
+                      {c.title}
+                    </div>
+                    <div className="text-xs text-stone-500 dark:text-stone-400 mt-1.5 space-y-1">
+                      <div>
+                        {c.discountType === 'percentage'
+                          ? `${c.discountValue}%${
+                              c.maxDiscountInr > 0 ? ` up to ${formatInr(c.maxDiscountInr)}` : ''
+                            }`
+                          : `${formatInr(c.discountValue)} off`}{' '}
+                        ·{' '}
+                        <span
+                          className={
+                            isWallet
+                              ? 'font-medium text-sky-700 dark:text-sky-400'
+                              : 'font-medium text-stone-700 dark:text-stone-300'
+                          }
+                        >
+                          {isWallet ? 'Wallet Cashback' : 'Direct Discount'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-mono-num">Min {formatInr(c.minOrderInr)}</span>
+                        {' · '}
+                        {perUser === 1
+                          ? 'Once per user'
+                          : perUser > 1
+                          ? `${perUser}× per user`
+                          : 'Multiple uses'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-xs">
+                    <span className="font-mono-num text-stone-500">
+                      Used {c.usageCount}/{c.usageLimit} · Exp {c.expiresAt}
                     </span>
-                    <span
-                      className={`text-xs font-semibold ${
-                        c.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-400'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCoupon(c.id)}
+                      className="font-semibold text-amber-700 dark:text-amber-400 hover:underline"
                     >
-                      {c.isActive ? 'Active' : 'Paused'}
-                    </span>
-                  </div>
-                  <div className="text-sm font-medium mt-1.5">{c.title}</div>
-                  <div className="text-xs text-stone-500 mt-1">
-                    {c.discountType === 'percentage'
-                      ? `${c.discountValue}% off (up to ${formatInr(c.maxDiscountInr)})`
-                      : `${formatInr(c.discountValue)} flat off`}{' '}
-                    · Min {formatInr(c.minOrderInr)}
+                      {c.isActive ? 'Pause' : 'Activate'}
+                    </button>
                   </div>
                 </div>
-                <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-xs">
-                  <span className="font-mono-num text-stone-500">
-                    Used {c.usageCount}/{c.usageLimit} · Exp {c.expiresAt}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleCoupon(c.id)}
-                    className="font-semibold text-amber-700 dark:text-amber-400 hover:underline"
-                  >
-                    {c.isActive ? 'Pause' : 'Activate'}
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )
       ) : (
@@ -1428,8 +1147,7 @@ export function CrmLoyaltyView() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
               Showing {filteredFeedback.length}{' '}
-              {filteredFeedback.length === 1 ? 'review' : 'reviews'}{' '}
-              {selectedCustomer ? `from ${selectedCustomer.fullName}` : 'across all users'}
+              {filteredFeedback.length === 1 ? 'review' : 'reviews'}
             </div>
             <div className="relative sm:w-72">
               <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1448,11 +1166,7 @@ export function CrmLoyaltyView() {
             <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-8">
               <EmptyState
                 title="No dining reviews found"
-                description={
-                  selectedCustomer
-                    ? `${selectedCustomer.fullName} has not submitted any feedback yet.`
-                    : 'Verified customer ratings submitted after orders will appear here.'
-                }
+                description="Verified customer ratings submitted after orders will appear here."
               />
             </div>
           ) : (
@@ -1532,13 +1246,28 @@ export function CrmLoyaltyView() {
       {/* Promotional Coupon Modal */}
       <ModalDialog
         open={couponModal}
-        onClose={() => setCouponModal(false)}
+        onClose={() => {
+          setCouponModal(false);
+          setCouponError('');
+        }}
         title="Create Promotional Coupon"
       >
-        <form onSubmit={handleCreateCoupon} className="space-y-4">
+        <form onSubmit={handleCreateCoupon} noValidate className="space-y-3.5">
+          {couponError && (
+            <div
+              role="alert"
+              data-testid="coupon-form-error"
+              className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/30 px-3 py-2 text-xs font-medium text-red-800 dark:text-red-300"
+            >
+              {couponError}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="c-code" className="block text-xs font-medium mb-1">
+              <label
+                htmlFor="c-code"
+                className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1"
+              >
                 Coupon Code
               </label>
               <input
@@ -1547,26 +1276,34 @@ export function CrmLoyaltyView() {
                 value={cCode}
                 onChange={(e) => setCCode(e.target.value.toUpperCase())}
                 placeholder="DIWALI20"
-                className="w-full px-3 py-2 font-mono-num text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
+                className="w-full h-10 px-3 font-mono-num text-sm rounded-lg border border-stone-200 dark:border-stone-700/90 bg-white dark:bg-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 transition-colors"
               />
             </div>
             <div>
-              <label htmlFor="c-type" className="block text-xs font-medium mb-1">
+              <label
+                htmlFor="c-type"
+                className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1"
+              >
                 Discount Type
               </label>
-              <select
+              <CustomSelect
                 id="c-type"
+                ariaLabel="Discount Type"
                 value={cType}
-                onChange={(e) => setCType(e.target.value as typeof cType)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
-              >
-                <option value="percentage">Percentage (%)</option>
-                <option value="fixed">Fixed INR (₹)</option>
-              </select>
+                onChange={(val) => setCType(val as typeof cType)}
+                options={[
+                  { value: 'percentage', label: 'Percentage (%)' },
+                  { value: 'fixed', label: 'Fixed Amount (₹)' },
+                ]}
+              />
             </div>
           </div>
+
           <div>
-            <label htmlFor="c-title" className="block text-xs font-medium mb-1">
+            <label
+              htmlFor="c-title"
+              className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1"
+            >
               Campaign Title
             </label>
             <input
@@ -1575,52 +1312,167 @@ export function CrmLoyaltyView() {
               value={cTitle}
               onChange={(e) => setCTitle(e.target.value)}
               placeholder="20% Off Festive Family Dining"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
+              className="w-full h-10 px-3 text-sm rounded-lg border border-stone-200 dark:border-stone-700/90 bg-white dark:bg-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 transition-colors"
             />
           </div>
-          <div className="grid grid-cols-3 gap-3">
+
+          {/* Discount Value, Optional Max Cap (for %) & Min Order */}
+          <div className={`grid gap-2.5 ${cType === 'percentage' ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <div>
-              <label htmlFor="c-val" className="block text-xs font-medium mb-1">
-                Value
+              <label
+                htmlFor="c-val"
+                className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1"
+              >
+                {cType === 'percentage' ? 'Discount (%)' : 'Discount (₹)'}
               </label>
               <input
                 id="c-val"
                 type="number"
                 required
+                min={1}
+                max={cType === 'percentage' ? 100 : undefined}
                 value={cVal}
                 onChange={(e) => setCVal(e.target.value)}
-                className="w-full px-2.5 py-2 text-sm font-mono-num rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
+                placeholder={cType === 'percentage' ? '15' : '100'}
+                className="w-full h-10 px-2.5 text-sm font-mono-num rounded-lg border border-stone-200 dark:border-stone-700/90 bg-white dark:bg-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 transition-colors"
               />
             </div>
+            {cType === 'percentage' && (
+              <div>
+                <label
+                  htmlFor="c-max-cap"
+                  className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1"
+                >
+                  Max Cap (₹)
+                </label>
+                <input
+                  id="c-max-cap"
+                  type="number"
+                  min={0}
+                  value={cMaxCap}
+                  onChange={(e) => setCMaxCap(e.target.value)}
+                  placeholder="No cap"
+                  className="w-full h-10 px-2.5 text-sm font-mono-num rounded-lg border border-stone-200 dark:border-stone-700/90 bg-white dark:bg-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 transition-colors"
+                />
+              </div>
+            )}
             <div>
-              <label htmlFor="c-min" className="block text-xs font-medium mb-1">
+              <label
+                htmlFor="c-min"
+                className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1"
+              >
                 Min Order (₹)
               </label>
               <input
                 id="c-min"
                 type="number"
                 required
+                min={0}
                 value={cMin}
                 onChange={(e) => setCMin(e.target.value)}
-                className="w-full px-2.5 py-2 text-sm font-mono-num rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
-              />
-            </div>
-            <div>
-              <label htmlFor="c-max" className="block text-xs font-medium mb-1">
-                Max Cap (₹)
-              </label>
-              <input
-                id="c-max"
-                type="number"
-                required
-                value={cMax}
-                onChange={(e) => setCMax(e.target.value)}
-                className="w-full px-2.5 py-2 text-sm font-mono-num rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
+                placeholder="500"
+                className="w-full h-10 px-2.5 text-sm font-mono-num rounded-lg border border-stone-200 dark:border-stone-700/90 bg-white dark:bg-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 transition-colors"
               />
             </div>
           </div>
+
+          {/* Minimal Hairline Rules Card: Reward & Usage */}
+          <div className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 divide-y divide-stone-200/70 dark:divide-stone-800">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                  Reward
+                </div>
+                <div className="text-[11px] text-stone-500 dark:text-stone-400 leading-tight">
+                  {cRewardMode === 'wallet_cashback' ? 'Added to wallet' : 'Off the bill'}
+                </div>
+              </div>
+              <div className="inline-flex p-0.5 rounded-lg bg-stone-200/70 dark:bg-stone-800 shrink-0">
+                <button
+                  type="button"
+                  data-testid="coupon-reward-direct"
+                  onClick={() => setCRewardMode('direct_discount')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+                    cRewardMode === 'direct_discount'
+                      ? 'bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                  }`}
+                >
+                  Direct
+                </button>
+                <button
+                  type="button"
+                  data-testid="coupon-reward-wallet"
+                  onClick={() => setCRewardMode('wallet_cashback')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+                    cRewardMode === 'wallet_cashback'
+                      ? 'bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                  }`}
+                >
+                  Wallet
+                </button>
+              </div>
+            </div>
+
+            <div className="px-3.5 py-2.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                    Usage
+                  </div>
+                  <div className="text-[11px] text-stone-500 dark:text-stone-400 leading-tight">
+                    {cUsageMode === 'once' ? 'Once per user' : 'Repeat uses'}
+                  </div>
+                </div>
+                <div className="inline-flex p-0.5 rounded-lg bg-stone-200/70 dark:bg-stone-800 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="coupon-usage-once"
+                    onClick={() => setCUsageMode('once')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+                      cUsageMode === 'once'
+                        ? 'bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 shadow-xs'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                    }`}
+                  >
+                    Once
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="coupon-usage-multiple"
+                    onClick={() => setCUsageMode('multiple')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+                      cUsageMode === 'multiple'
+                        ? 'bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 shadow-xs'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                    }`}
+                  >
+                    Multiple
+                  </button>
+                </div>
+              </div>
+              {cUsageMode === 'multiple' && (
+                <input
+                  id="c-per-user-count"
+                  type="number"
+                  min={2}
+                  max={1000}
+                  value={cPerUserCount}
+                  onChange={(e) => setCPerUserCount(e.target.value)}
+                  placeholder="Max uses per user (blank = unlimited)"
+                  aria-label="Max uses per user"
+                  className="w-full h-9 px-3 text-xs font-mono-num rounded-lg border border-stone-200 dark:border-stone-700/90 bg-white dark:bg-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+                />
+              )}
+            </div>
+          </div>
+
           <div>
-            <label htmlFor="c-exp" className="block text-xs font-medium mb-1">
+            <label
+              htmlFor="c-exp"
+              className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1"
+            >
               Expiry Date
             </label>
             <input
@@ -1629,14 +1481,17 @@ export function CrmLoyaltyView() {
               required
               value={cExp}
               onChange={(e) => setCExp(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
+              className="w-full h-10 px-3 text-sm rounded-lg border border-stone-200 dark:border-stone-700/90 bg-white dark:bg-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 transition-colors"
             />
           </div>
+
           <button
             type="submit"
-            className="w-full py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold"
+            disabled={creatingCoupon}
+            data-testid="publish-coupon-submit"
+            className="w-full h-11 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.99] text-white text-sm font-semibold transition-all mt-1"
           >
-            Publish Coupon
+            {creatingCoupon ? 'Publishing...' : 'Publish Coupon'}
           </button>
         </form>
       </ModalDialog>

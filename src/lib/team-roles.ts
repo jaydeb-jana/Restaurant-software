@@ -1,6 +1,135 @@
 export type TeamRoleId = 'owner' | 'manager' | 'cashier' | 'chef' | 'waiter' | 'staff';
 export type AssignableTeamRoleId = Exclude<TeamRoleId, 'owner'>;
 
+export type PermissionKey =
+  | 'orders:place'
+  | 'orders:accept'
+  | 'kitchen:cook'
+  | 'menu:availability'
+  | 'menu:manage'
+  | 'waiter:serve'
+  | 'tables:clean'
+  | 'guest:calls'
+  | 'payments:collect'
+  | 'tables:manage'
+  | 'crm:manage'
+  | 'website:manage'
+  | 'team:manage'
+  | 'whatsapp:manage'
+  | 'analytics:view';
+
+export interface PermissionDefinition {
+  key: PermissionKey;
+  label: string;
+  description: string;
+  group: 'Orders & Floor' | 'Kitchen & Menu' | 'Billing & Guests' | 'Workspace';
+}
+
+export const CUSTOM_PERMISSIONS_SENTINEL = '__custom__';
+
+export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
+  {
+    key: 'orders:place',
+    label: 'Place new orders',
+    description: 'Create new dine-in, table, and takeaway orders.',
+    group: 'Orders & Floor',
+  },
+  {
+    key: 'orders:accept',
+    label: 'Take & approve orders',
+    description: 'Accept incoming orders and send them to the kitchen.',
+    group: 'Orders & Floor',
+  },
+  {
+    key: 'waiter:serve',
+    label: 'Serve food & pickups',
+    description: 'Get kitchen-ready alerts and deliver food to tables.',
+    group: 'Orders & Floor',
+  },
+  {
+    key: 'tables:clean',
+    label: 'Table cleaning',
+    description: 'Handle table cleaning tasks and mark tables ready.',
+    group: 'Orders & Floor',
+  },
+  {
+    key: 'guest:calls',
+    label: 'Guest call assistance',
+    description: 'Respond when seated guests call for help.',
+    group: 'Orders & Floor',
+  },
+  {
+    key: 'tables:manage',
+    label: 'Manage tables & areas',
+    description: 'View, assign, edit, and organize dining tables.',
+    group: 'Orders & Floor',
+  },
+  {
+    key: 'kitchen:cook',
+    label: 'Kitchen cooking (KDS)',
+    description: 'Prepare and cook orders approved for the kitchen.',
+    group: 'Kitchen & Menu',
+  },
+  {
+    key: 'menu:availability',
+    label: 'Dish availability',
+    description: 'Mark menu items as available or out of stock.',
+    group: 'Kitchen & Menu',
+  },
+  {
+    key: 'menu:manage',
+    label: 'Manage menu',
+    description: 'Add, edit, or delete menu items and categories.',
+    group: 'Kitchen & Menu',
+  },
+  {
+    key: 'payments:collect',
+    label: 'Collect payments',
+    description: 'Collect cash, UPI, card, or wallet payments and issue bills.',
+    group: 'Billing & Guests',
+  },
+  {
+    key: 'crm:manage',
+    label: 'Customers & CRM',
+    description: 'View customer profiles, wallets, loyalty, and complaints.',
+    group: 'Billing & Guests',
+  },
+  {
+    key: 'whatsapp:manage',
+    label: 'WhatsApp tools',
+    description: 'Manage connected WhatsApp business messaging.',
+    group: 'Billing & Guests',
+  },
+  {
+    key: 'team:manage',
+    label: 'Manage staff & roles',
+    description: 'Add, edit, and remove staff (cannot change the Owner).',
+    group: 'Workspace',
+  },
+  {
+    key: 'website:manage',
+    label: 'Website & gallery',
+    description: 'Manage the public website link, photos, gallery, and SEO.',
+    group: 'Workspace',
+  },
+  {
+    key: 'analytics:view',
+    label: 'Dashboard & insights',
+    description: 'View dashboard summaries and reports.',
+    group: 'Workspace',
+  },
+];
+
+export const ALL_PERMISSION_KEYS: PermissionKey[] = PERMISSION_DEFINITIONS.map((p) => p.key);
+const VALID_PERMISSION_SET = new Set<string>(ALL_PERMISSION_KEYS);
+
+export const PERMISSION_GROUPS: Array<PermissionDefinition['group']> = [
+  'Orders & Floor',
+  'Kitchen & Menu',
+  'Billing & Guests',
+  'Workspace',
+];
+
 export interface TeamRoleMeta {
   id: TeamRoleId;
   label: string;
@@ -8,6 +137,7 @@ export interface TeamRoleMeta {
   description: string;
   accessSummary: string;
   allowedRoutes: string[];
+  defaultPermissions: PermissionKey[];
   badgeClass: string;
   sortOrder: number;
 }
@@ -17,21 +147,26 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     id: 'owner',
     label: 'Owner',
     shortLabel: 'Owner',
-    description: 'Single primary account with full control over storefront, billing plan, team, and operations.',
-    accessSummary: 'Full Workspace · Team & Plan',
+    description:
+      'Full access to everything — business details, billing plan, website, ownership controls, team, menu, orders, kitchen, payments, and operations.',
+    accessSummary: 'Full Control · Everything',
     allowedRoutes: [
       '/',
       '/dashboard',
       '/pos',
+      '/orders',
       '/kds',
+      '/waiter',
       '/tables',
       '/menu',
       '/crm',
       '/whatsapp',
       '/ai-advisor',
+      '/website',
       '/settings',
       '/plan',
     ],
+    defaultPermissions: [...ALL_PERMISSION_KEYS],
     badgeClass:
       'bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70',
     sortOrder: 0,
@@ -40,21 +175,25 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     id: 'manager',
     label: 'Manager',
     shortLabel: 'Manager',
-    description: 'Manages daily floor operations, menu catalog, POS, kitchen, CRM, and staff accounts.',
-    accessSummary: 'Operations · Menu · CRM · Team',
+    description:
+      'Can do everything except update business details or change the Owner. Adds staff and menus, takes and approves orders, manages kitchen, tables, and collects payments.',
+    accessSummary: 'All Operations · No Business or Owner Changes',
     allowedRoutes: [
       '/',
       '/dashboard',
       '/pos',
+      '/orders',
       '/kds',
+      '/waiter',
       '/tables',
       '/menu',
       '/crm',
       '/whatsapp',
       '/ai-advisor',
+      '/website',
       '/settings',
-      '/plan',
     ],
+    defaultPermissions: [...ALL_PERMISSION_KEYS],
     badgeClass:
       'bg-sky-100 text-sky-900 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/70',
     sortOrder: 1,
@@ -63,9 +202,18 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     id: 'cashier',
     label: 'Cashier',
     shortLabel: 'Cashier',
-    description: 'Handles POS billing, payment settlement, receipts, tables, and customer lookup.',
-    accessSummary: 'POS Billing · Tables · CRM',
-    allowedRoutes: ['/', '/dashboard', '/pos', '/tables', '/crm'],
+    description:
+      'Takes new orders, handles POS billing, collects payments, issues receipts, and manages tables and customers.',
+    accessSummary: 'Take Orders · Payments · POS',
+    allowedRoutes: ['/', '/dashboard', '/pos', '/orders', '/tables', '/crm'],
+    defaultPermissions: [
+      'orders:place',
+      'orders:accept',
+      'payments:collect',
+      'tables:manage',
+      'crm:manage',
+      'analytics:view',
+    ],
     badgeClass:
       'bg-emerald-100 text-emerald-900 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70',
     sortOrder: 2,
@@ -74,9 +222,11 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     id: 'chef',
     label: 'Chef',
     shortLabel: 'Chef',
-    description: 'Operates Kitchen Display (KDS) tickets and toggles dish availability on the menu.',
-    accessSummary: 'Kitchen Display · Menu',
+    description:
+      'Prepares and cooks dishes after orders are approved for the kitchen (KDS), and updates dish availability.',
+    accessSummary: 'Kitchen Cooking · Dish Availability',
     allowedRoutes: ['/kds', '/menu'],
+    defaultPermissions: ['kitchen:cook', 'menu:availability'],
     badgeClass:
       'bg-orange-100 text-orange-900 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800/70',
     sortOrder: 3,
@@ -85,9 +235,11 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     id: 'waiter',
     label: 'Waiter',
     shortLabel: 'Waiter',
-    description: 'Takes table orders on POS, checks table seating layouts, and tracks ready dishes.',
-    accessSummary: 'Tables · POS Billing · KDS',
-    allowedRoutes: ['/tables', '/pos', '/kds'],
+    description:
+      'Places new orders, receives kitchen pickup alerts, delivers food to tables, and collects payments.',
+    accessSummary: 'Place Orders · Serve Food · Payments',
+    allowedRoutes: ['/waiter', '/tables', '/pos', '/orders'],
+    defaultPermissions: ['orders:place', 'waiter:serve', 'payments:collect', 'tables:manage'],
     badgeClass:
       'bg-violet-100 text-violet-900 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800/70',
     sortOrder: 4,
@@ -96,9 +248,11 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     id: 'staff',
     label: 'Staff',
     shortLabel: 'Staff',
-    description: 'General restaurant team member for floor assistance, tables, and order support.',
-    accessSummary: 'Tables · POS · KDS',
-    allowedRoutes: ['/tables', '/pos', '/kds'],
+    description:
+      'Handles table cleaning, keeps the dining floor ready, and responds when customers call for assistance.',
+    accessSummary: 'Cleaning · Guest Calls',
+    allowedRoutes: ['/waiter', '/tables'],
+    defaultPermissions: ['tables:clean', 'guest:calls'],
     badgeClass:
       'bg-stone-100 text-stone-800 border-stone-200 dark:bg-stone-800 dark:text-stone-200 dark:border-stone-700',
     sortOrder: 5,
@@ -130,6 +284,96 @@ export function getRoleMeta(role: string | undefined | null): TeamRoleMeta {
   return ROLE_MAP.get(normalizeRoleId(role)) || TEAM_ROLES[TEAM_ROLES.length - 1];
 }
 
+export function getDefaultPermissionsForRole(role: string | undefined | null): PermissionKey[] {
+  const meta = getRoleMeta(role);
+  return [...meta.defaultPermissions];
+}
+
+export function sanitizePermissionList(input: unknown): PermissionKey[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<PermissionKey>();
+  for (const item of input) {
+    if (typeof item === 'string' && VALID_PERMISSION_SET.has(item)) {
+      seen.add(item as PermissionKey);
+    }
+  }
+  return ALL_PERMISSION_KEYS.filter((k) => seen.has(k));
+}
+
+/**
+ * Resolves effective permissions for a user.
+ * - Owner / super_admin always hold every permission.
+ * - If stored permissions include valid PermissionKeys or the __custom__ sentinel,
+ *   that exact list is respected (allowing both extra grants and revoked defaults).
+ * - Legacy records (empty or old "<role>:operate" strings) fall back to role defaults.
+ */
+export function resolveEffectivePermissions(
+  role: string | undefined | null,
+  storedPermissions?: string[] | null
+): PermissionKey[] {
+  const lower = (role || '').trim().toLowerCase();
+  if (lower === 'super_admin' || lower === 'owner') {
+    return [...ALL_PERMISSION_KEYS];
+  }
+
+  if (Array.isArray(storedPermissions)) {
+    if (storedPermissions.includes('*')) {
+      return [...ALL_PERMISSION_KEYS];
+    }
+    const hasCustomSentinel = storedPermissions.includes(CUSTOM_PERMISSIONS_SENTINEL);
+    const recognized = sanitizePermissionList(storedPermissions);
+    if (hasCustomSentinel || recognized.length > 0) {
+      return recognized;
+    }
+  }
+
+  return getDefaultPermissionsForRole(role);
+}
+
+/**
+ * Encodes a user-chosen permission array for PostgreSQL storage.
+ * Adds __custom__ sentinel so even an intentionally empty permission list persists cleanly.
+ */
+export function serializeCustomPermissions(permissions: string[]): string[] {
+  const clean = sanitizePermissionList(permissions);
+  return [CUSTOM_PERMISSIONS_SENTINEL, ...clean];
+}
+
+export function hasCustomPermissionsOverride(
+  role: string | undefined | null,
+  storedPermissions?: string[] | null
+): boolean {
+  const lower = (role || '').trim().toLowerCase();
+  if (lower === 'super_admin' || lower === 'owner') return false;
+  const effective = resolveEffectivePermissions(role, storedPermissions);
+  const defaults = getDefaultPermissionsForRole(role);
+  if (effective.length !== defaults.length) return true;
+  const defaultSet = new Set(defaults);
+  return effective.some((p) => !defaultSet.has(p));
+}
+
+export function userHasPermission(
+  role: string | undefined | null,
+  permissions: string[] | null | undefined,
+  permission: PermissionKey
+): boolean {
+  const lower = (role || '').trim().toLowerCase();
+  if (lower === 'super_admin' || lower === 'owner') return true;
+  const effective = resolveEffectivePermissions(role, permissions);
+  return effective.includes(permission);
+}
+
+export function userHasAnyPermission(
+  role: string | undefined | null,
+  permissions: string[] | null | undefined,
+  required: PermissionKey[]
+): boolean {
+  const lower = (role || '').trim().toLowerCase();
+  if (lower === 'super_admin' || lower === 'owner') return true;
+  const effective = new Set(resolveEffectivePermissions(role, permissions));
+  return required.some((p) => effective.has(p));
+}
+
 export function getRoleDefaultJobTitle(role: TeamRoleId): string {
   switch (role) {
     case 'owner':
@@ -148,16 +392,101 @@ export function getRoleDefaultJobTitle(role: TeamRoleId): string {
   }
 }
 
-export function canAccessRoute(role: string | undefined | null, pathname: string): boolean {
+export function canAccessRoute(
+  role: string | undefined | null,
+  pathname: string,
+  permissions?: string[] | null
+): boolean {
   const normalized = (role || '').trim().toLowerCase();
   if (normalized === 'super_admin' || normalized === 'owner') return true;
+
+  // Normalize pathname matching (supports nested subpaths like /settings/team)
+  const cleanPath = pathname.split('?')[0];
+  const matches = (base: string) => cleanPath === base || (base !== '/' && cleanPath.startsWith(`${base}/`));
+
+  // Billing plan & subscription ownership controls are strictly Owner-only
+  if (matches('/plan')) {
+    return false;
+  }
+
+  // If explicit custom permissions are supplied, evaluate routes dynamically from effective permissions
+  const effective = resolveEffectivePermissions(normalized, permissions);
+  const permSet = new Set<PermissionKey>(effective);
+
+  if (cleanPath === '/' || matches('/dashboard')) {
+    return permSet.has('analytics:view');
+  }
+  if (matches('/pos')) {
+    return permSet.has('orders:place') || permSet.has('orders:accept') || permSet.has('payments:collect');
+  }
+  if (matches('/orders')) {
+    return permSet.has('orders:accept') || permSet.has('orders:place') || permSet.has('payments:collect');
+  }
+  if (matches('/kds')) {
+    return permSet.has('kitchen:cook');
+  }
+  if (matches('/waiter')) {
+    return permSet.has('waiter:serve') || permSet.has('tables:clean') || permSet.has('guest:calls');
+  }
+  if (matches('/tables')) {
+    return (
+      permSet.has('tables:manage') ||
+      permSet.has('tables:clean') ||
+      permSet.has('guest:calls') ||
+      permSet.has('waiter:serve') ||
+      permSet.has('orders:place') ||
+      permSet.has('orders:accept')
+    );
+  }
+  if (matches('/menu')) {
+    return permSet.has('menu:manage') || permSet.has('menu:availability');
+  }
+  if (matches('/crm')) {
+    return permSet.has('crm:manage');
+  }
+  if (matches('/whatsapp')) {
+    return permSet.has('whatsapp:manage');
+  }
+  if (matches('/ai-advisor')) {
+    return permSet.has('analytics:view');
+  }
+  if (matches('/website')) {
+    return permSet.has('website:manage');
+  }
+  if (matches('/settings')) {
+    return permSet.has('team:manage');
+  }
+
   const meta = getRoleMeta(normalized);
-  return meta.allowedRoutes.includes(pathname);
+  return meta.allowedRoutes.some((route) => matches(route));
 }
 
-export function getDefaultRouteForRole(role: string | undefined | null): string {
-  const meta = getRoleMeta(role);
-  return meta.allowedRoutes[0] || '/';
+export function getDefaultRouteForRole(
+  role: string | undefined | null,
+  permissions?: string[] | null
+): string {
+  const normalized = (role || '').trim().toLowerCase();
+  if (normalized === 'super_admin' || normalized === 'owner') return '/';
+  const meta = getRoleMeta(normalized);
+  const candidateOrder = [
+    ...meta.allowedRoutes,
+    '/',
+    '/pos',
+    '/orders',
+    '/kds',
+    '/waiter',
+    '/tables',
+    '/menu',
+    '/crm',
+    '/website',
+    '/settings/team',
+  ];
+  for (const route of candidateOrder) {
+    if (canAccessRoute(normalized, route, permissions)) {
+      return route;
+    }
+  }
+  return '/tables';
 }
 
 /**
@@ -175,9 +504,13 @@ export function getAssignableRoles(actorRole: string | undefined | null): TeamRo
   return [];
 }
 
-export function canManageTeam(actorRole: string | undefined | null): boolean {
+export function canManageTeam(
+  actorRole: string | undefined | null,
+  permissions?: string[] | null
+): boolean {
   const normalized = (actorRole || '').trim().toLowerCase();
-  return normalized === 'super_admin' || normalized === 'owner' || normalized === 'manager';
+  if (normalized === 'super_admin' || normalized === 'owner') return true;
+  return userHasPermission(normalized, permissions, 'team:manage');
 }
 
 export function canEditOrRemoveTarget(params: {

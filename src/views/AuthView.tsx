@@ -1,31 +1,438 @@
-import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { signInWithPopup } from 'firebase/auth';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, LogIn, UserPlus, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock,
+  Eye,
+  EyeOff,
+  Lock,
+  LogIn,
+  MessageCircle,
+  Moon,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Store,
+  Sun,
+  Trash2,
+  Upload,
+  UserPlus,
+} from 'lucide-react';
 import { auth, googleAuthProvider } from '../lib/firebase';
+import { INDIAN_STATE_ENTRIES } from '../lib/indian-states';
+import { compressShopLogoFile } from '../lib/image-upload';
+import { isSamePhoneNumber } from '../lib/phone-utils';
+import { TEAM_ROLES, type AssignableTeamRoleId } from '../lib/team-roles';
 import { useAppStore } from '../store/useAppStore';
 import { RestoCraftLogo } from '../components/brand/RestoCraftBrand';
+import { CustomSelect } from '../components/ui/CustomSelect';
+
+function GoogleBrandMark() {
+  return (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
+interface PendingOwnerSession {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL: string;
+  idToken: string;
+  role: string;
+  tenantId: number;
+}
+
+interface GoogleDraft {
+  idToken: string;
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL: string;
+}
+
+type RegisterStep = 'owner' | 'otp' | 'restaurant' | 'quick_setup';
+type ForgotStep = 'lookup' | 'profile' | 'otp' | 'reset';
+
+function resolveRegisterStepFromPath(pathname: string): RegisterStep {
+  if (pathname.startsWith('/register/team')) return 'quick_setup';
+  if (pathname.startsWith('/register/business')) return 'restaurant';
+  if (pathname.startsWith('/register/verify')) return 'otp';
+  return 'owner';
+}
+
+function resolveForgotStepFromPath(pathname: string): ForgotStep | null {
+  if (!pathname.startsWith('/forgot-password')) return null;
+  if (pathname.startsWith('/forgot-password/reset')) return 'reset';
+  if (pathname.startsWith('/forgot-password/verify')) return 'otp';
+  if (pathname.startsWith('/forgot-password/profile')) return 'profile';
+  return 'lookup';
+}
+
+interface QuickStaffDraft {
+  id: string;
+  role: AssignableTeamRoleId;
+  email: string;
+  phone: string;
+}
+
+const BUSINESS_HOUR_SLOTS: Array<{ value: string; label: string }> = (() => {
+  const slots: Array<{ value: string; label: string }> = [];
+  for (let h = 0; h < 24; h++) {
+    for (const m of [0, 30]) {
+      const hour12 = h % 12 === 0 ? 12 : h % 12;
+      const ampm = h < 12 ? 'AM' : 'PM';
+      const label = `${hour12}:${m === 0 ? '00' : '30'} ${ampm}`;
+      slots.push({ value: label, label });
+    }
+  }
+  return slots;
+})();
+
+interface MaskedRecoveryProfile {
+  initials: string;
+  avatarUrl: string;
+  maskedName: string;
+  roleLabel: string;
+  maskedWorkspace: string;
+  maskedEmail: string;
+  maskedPhone: string;
+  hasPhone: boolean;
+}
 
 export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'register' }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { setFirebaseUser, addToast } = useAppStore();
+  const { setFirebaseUser, addToast, theme, toggleTheme } = useAppStore();
 
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const locationState = (location.state as {
+    googleDraft?: GoogleDraft;
+    prefillEmail?: string;
+  } | null) || null;
+
+  const isForgotRoute = location.pathname.startsWith('/forgot-password');
+  const isRegisterRoute = location.pathname.startsWith('/register');
+  const mode: 'login' | 'register' = isRegisterRoute
+    ? 'register'
+    : isForgotRoute
+    ? 'login'
+    : initialMode;
+  const registerStep: RegisterStep = isRegisterRoute
+    ? resolveRegisterStepFromPath(location.pathname)
+    : 'owner';
+  const forgotStep: ForgotStep | null = isForgotRoute
+    ? resolveForgotStepFromPath(location.pathname)
+    : null;
+
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Form fields
-  const [fullName, setFullName] = useState('');
-  const [restaurantName, setRestaurantName] = useState('');
-  const [city, setCity] = useState('Bengaluru');
-  const [email, setEmail] = useState('');
+  // Pending Google OAuth draft (Step 1 = Google email selection -> Steps 2..5 of 5)
+  const [googleDraft, setGoogleDraft] = useState<GoogleDraft | null>(
+    () => locationState?.googleDraft || null
+  );
+  const [otpVerified, setOtpVerified] = useState(false);
+
+  const isGoogleFlow =
+    mode === 'register' &&
+    Boolean(googleDraft) &&
+    location.pathname !== '/register' &&
+    location.pathname !== '/register/';
+
+  // Owner Details (Register) + Login fields
+  const [fullName, setFullName] = useState(() => locationState?.googleDraft?.displayName || '');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState(() => locationState?.googleDraft?.email || '');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
+  // Step 2 WhatsApp 6-digit OTP Verification
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [resendSeconds, setResendSeconds] = useState(30);
+  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+
+  // Step 3 Business & Restaurant Details (required before account creation; strictly separate from owner contact)
+  const [pendingOwnerSession, setPendingOwnerSession] = useState<PendingOwnerSession | null>(null);
+  const [logoUrl, setLogoUrl] = useState('');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoError, setLogoError] = useState('');
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const [restaurantName, setRestaurantName] = useState('');
+  const [businessDisplayPhone, setBusinessDisplayPhone] = useState('');
+  const [businessEmail, setBusinessEmail] = useState('');
+  const [selectedState, setSelectedState] = useState('');
+  const [city, setCity] = useState('');
+  const [address, setAddress] = useState('');
+  const [openTime, setOpenTime] = useState('11:00 AM');
+  const [closeTime, setCloseTime] = useState('11:30 PM');
+  const [isOpen24Hours, setIsOpen24Hours] = useState(false);
+  const [gstin, setGstin] = useState('');
+  const [taxRatePercent, setTaxRatePercent] = useState('5');
+  const [taxInclusive, setTaxInclusive] = useState(true);
+  const [upiId, setUpiId] = useState('');
+  const [businessDescription, setBusinessDescription] = useState('');
+
+  // Step 4 Team Setup (Optional: Invite Employees)
+  const [staffDraftRole, setStaffDraftRole] = useState<AssignableTeamRoleId>('manager');
+  const [staffDraftEmail, setStaffDraftEmail] = useState('');
+  const [staffDraftPhone, setStaffDraftPhone] = useState('');
+  const [starterStaff, setStarterStaff] = useState<QuickStaffDraft[]>([]);
+
+  // Forgot Password Recovery Flow
+  const [forgotIdentifier, setForgotIdentifier] = useState(() => locationState?.prefillEmail || '');
+  const [forgotRecoveryToken, setForgotRecoveryToken] = useState('');
+  const [forgotResetToken, setForgotResetToken] = useState('');
+  const [forgotProfile, setForgotProfile] = useState<MaskedRecoveryProfile | null>(null);
+  const [forgotOtpDigits, setForgotOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [forgotResendSeconds, setForgotResendSeconds] = useState(30);
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+  const [showForgotNewPassword, setShowForgotNewPassword] = useState(false);
+  const [showForgotConfirmPassword, setShowForgotConfirmPassword] = useState(false);
+  const forgotOtpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   const selectedPlanCode = searchParams.get('plan') || undefined;
+
+  const stateOptions = useMemo(
+    () =>
+      INDIAN_STATE_ENTRIES.map((st) => ({
+        value: st.name,
+        label: st.name,
+        description: `${st.kind} · GST Code ${st.gstCode}`,
+      })),
+    []
+  );
+
+  const assignableRoleOptions = useMemo(
+    () =>
+      TEAM_ROLES.filter((r) => r.id !== 'owner').map((r) => ({
+        value: r.id,
+        label: r.label,
+        description: r.accessSummary,
+      })),
+    []
+  );
+
+  const formattedBusinessHours = isOpen24Hours
+    ? 'Open 24 Hours'
+    : `${openTime} – ${closeTime}`;
+
+  const passwordsMatch =
+    confirmPassword.length > 0 && password.length >= 8 && password === confirmPassword;
+  const passwordsMismatch = confirmPassword.length > 0 && password !== confirmPassword;
+  const otpCode = otpDigits.join('');
+
+  const forgotOtpCode = forgotOtpDigits.join('');
+  const forgotPasswordsMatch =
+    forgotConfirmPassword.length > 0 &&
+    forgotNewPassword.length >= 8 &&
+    forgotNewPassword === forgotConfirmPassword;
+  const forgotPasswordsMismatch =
+    forgotConfirmPassword.length > 0 && forgotNewPassword !== forgotConfirmPassword;
+
+  const planQuery = selectedPlanCode ? `?plan=${encodeURIComponent(selectedPlanCode)}` : '';
+
+  useEffect(() => {
+    setErrorMsg('');
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (locationState?.googleDraft) {
+      setGoogleDraft(locationState.googleDraft);
+      setFullName((prev) => prev || locationState.googleDraft?.displayName || '');
+      setEmail((prev) => prev || locationState.googleDraft?.email || '');
+    }
+    if (locationState?.prefillEmail && !forgotIdentifier) {
+      setForgotIdentifier(locationState.prefillEmail);
+    }
+  }, [locationState, forgotIdentifier]);
+
+  // Enforce step prerequisites when users reload or directly open intermediate auth URLs
+  useEffect(() => {
+    if (mode === 'register') {
+      const effectiveOwnerEmail = isGoogleFlow && googleDraft ? googleDraft.email : email.trim();
+      const ownerStartPath =
+        isGoogleFlow && googleDraft ? `/register/owner${planQuery}` : `/register${planQuery}`;
+      const hasOwnerContact =
+        fullName.trim().length >= 2 &&
+        phone.replace(/\D/g, '').length >= 10 &&
+        effectiveOwnerEmail.length >= 3;
+
+      if (location.pathname.startsWith('/register/owner') && !googleDraft) {
+        navigate(`/register${planQuery}`, { replace: true });
+      } else if (registerStep === 'otp' && !hasOwnerContact) {
+        navigate(ownerStartPath, { replace: true });
+      } else if (registerStep === 'restaurant' && (!hasOwnerContact || !otpVerified)) {
+        navigate(hasOwnerContact ? `/register/verify${planQuery}` : ownerStartPath, {
+          replace: true,
+        });
+      } else if (registerStep === 'quick_setup' && !pendingOwnerSession) {
+        navigate(
+          otpVerified
+            ? `/register/business${planQuery}`
+            : hasOwnerContact
+            ? `/register/verify${planQuery}`
+            : ownerStartPath,
+          { replace: true }
+        );
+      }
+    } else if (forgotStep !== null) {
+      if (forgotStep === 'profile' && (!forgotRecoveryToken || !forgotProfile)) {
+        navigate('/forgot-password', { replace: true });
+      } else if (forgotStep === 'otp' && (!forgotRecoveryToken || !forgotProfile)) {
+        navigate('/forgot-password', { replace: true });
+      } else if (forgotStep === 'reset' && (!forgotResetToken || !forgotProfile)) {
+        navigate(forgotRecoveryToken ? '/forgot-password/verify' : '/forgot-password', {
+          replace: true,
+        });
+      }
+    }
+  }, [
+    mode,
+    registerStep,
+    forgotStep,
+    isGoogleFlow,
+    googleDraft,
+    fullName,
+    phone,
+    email,
+    otpVerified,
+    pendingOwnerSession,
+    forgotRecoveryToken,
+    forgotProfile,
+    forgotResetToken,
+    navigate,
+    planQuery,
+    location.pathname,
+  ]);
+
+  useEffect(() => {
+    if (mode !== 'register') {
+      document.title = forgotStep
+        ? 'Reset Password — RestoCraft'
+        : 'Owner & Staff Sign In — RestoCraft';
+    } else if (registerStep === 'quick_setup') {
+      document.title = 'Team Setup — RestoCraft';
+    } else if (registerStep === 'restaurant') {
+      document.title = 'Business Details — RestoCraft';
+    } else if (registerStep === 'otp') {
+      document.title = 'WhatsApp Verification — RestoCraft';
+    } else {
+      document.title = 'Create Your Restaurant — RestoCraft';
+    }
+  }, [mode, registerStep, forgotStep]);
+
+  useEffect(() => {
+    if (mode !== 'register' || registerStep !== 'otp') return;
+    const focusTimer = window.setTimeout(() => {
+      otpInputRefs.current[0]?.focus();
+    }, 60);
+    return () => window.clearTimeout(focusTimer);
+  }, [mode, registerStep]);
+
+  useEffect(() => {
+    if (mode !== 'register' || registerStep !== 'otp' || resendSeconds <= 0) return;
+    const interval = window.setInterval(() => {
+      setResendSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [mode, registerStep, resendSeconds]);
+
+  useEffect(() => {
+    if (mode !== 'login' || forgotStep !== 'otp') return;
+    const focusTimer = window.setTimeout(() => {
+      forgotOtpInputRefs.current[0]?.focus();
+    }, 60);
+    return () => window.clearTimeout(focusTimer);
+  }, [mode, forgotStep]);
+
+  useEffect(() => {
+    if (mode !== 'login' || forgotStep !== 'otp' || forgotResendSeconds <= 0) return;
+    const interval = window.setInterval(() => {
+      setForgotResendSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [mode, forgotStep, forgotResendSeconds]);
+
+  function goBackOrTo(fallbackPath: string) {
+    setErrorMsg('');
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate(fallbackPath);
+    }
+  }
+
+  function switchMode(nextMode: 'login' | 'register') {
+    setErrorMsg('');
+    setPendingOwnerSession(null);
+    setOtpVerified(false);
+    setOtpDigits(['', '', '', '', '', '']);
+    navigate(nextMode === 'register' ? `/register${planQuery}` : '/login');
+  }
+
+  function openForgotPassword() {
+    setErrorMsg('');
+    setForgotRecoveryToken('');
+    setForgotResetToken('');
+    setForgotProfile(null);
+    setForgotOtpDigits(['', '', '', '', '', '']);
+    setForgotNewPassword('');
+    setForgotConfirmPassword('');
+    navigate('/forgot-password', { state: { prefillEmail: email.trim() } });
+  }
+
+  function closeForgotPassword() {
+    setErrorMsg('');
+    navigate('/login');
+  }
+
+  function finalizeOwnerLogin(session: PendingOwnerSession, customToastTitle?: string) {
+    setFirebaseUser({
+      uid: session.uid,
+      email: session.email,
+      displayName: session.displayName,
+      photoURL: session.photoURL,
+      idToken: session.idToken,
+      authProvider: googleDraft ? 'google' : 'password',
+      role: session.role,
+      tenantId: session.tenantId,
+    });
+    queryClient.clear();
+    addToast({
+      type: 'success',
+      title: customToastTitle || `Welcome to RestoCraft, ${session.displayName}`,
+      description: session.email,
+    });
+    navigate('/', { replace: true });
+  }
 
   async function handleGoogleAuth() {
     setErrorMsg('');
@@ -34,31 +441,56 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
       const result = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await result.user.getIdToken();
 
-      // Verify with server & retrieve resolved tenant/role
-      const sessionRes = await fetch('/api/auth/session', {
+      // Strictly check if an existing account already exists; never create an account until Step 3
+      const sessionRes = await fetch('/api/auth/session?checkOnly=1', {
         headers: { Authorization: `Bearer ${idToken}` },
         credentials: 'include',
       });
       const sessionData = await sessionRes.json();
 
-      setFirebaseUser({
+      if (sessionData?.authenticated && sessionData?.user) {
+        setFirebaseUser({
+          uid: result.user.uid,
+          email: sessionData.user.email || result.user.email || '',
+          displayName: sessionData.user.fullName || result.user.displayName || result.user.email || 'User',
+          photoURL: sessionData.user.avatarUrl || result.user.photoURL || '',
+          idToken,
+          authProvider: 'google',
+          role: sessionData.user.role,
+          tenantId: sessionData.user.tenantId,
+        });
+
+        queryClient.clear();
+        addToast({
+          type: 'success',
+          title: `Signed in as ${sessionData.user.fullName || result.user.displayName || result.user.email}`,
+          description: sessionData.user.email || result.user.email || undefined,
+        });
+        navigate('/', { replace: true });
+        return;
+      }
+
+      // Brand-new Google user: Step 1 (Google email select) complete -> Step 2 of 5 Owner Details
+      const draft: GoogleDraft = {
+        idToken,
         uid: result.user.uid,
         email: result.user.email || '',
-        displayName: result.user.displayName || result.user.email || 'User',
+        displayName: result.user.displayName || '',
         photoURL: result.user.photoURL || '',
-        idToken,
-        authProvider: 'google',
-        role: sessionData?.user?.role || 'owner',
-        tenantId: sessionData?.user?.tenantId || 1,
-      });
-
-      queryClient.clear();
+      };
+      setGoogleDraft(draft);
+      setOtpVerified(false);
+      setPendingOwnerSession(null);
+      if (draft.displayName) setFullName(draft.displayName);
+      if (draft.email) setEmail(draft.email);
+      setPassword('');
+      setConfirmPassword('');
       addToast({
-        type: 'success',
-        title: `Signed in as ${result.user.displayName || result.user.email}`,
-        description: result.user.email || undefined,
+        type: 'info',
+        title: 'Google email selected',
+        description: 'Complete Step 2 owner details and verify your mobile number.',
       });
-      navigate('/', { replace: true });
+      navigate(`/register/owner${planQuery}`, { state: { googleDraft: draft } });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Google sign-in was cancelled.';
       setErrorMsg(message);
@@ -67,291 +499,2215 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleStep1OrLoginSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg('');
-    setLoading(true);
 
-    try {
-      const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const payload =
-        mode === 'register'
-          ? { fullName, restaurantName, city, email, password, planCode: selectedPlanCode }
-          : { email, password };
+    const activeGoogleDraft = isGoogleFlow ? googleDraft : null;
+    const submittedEmail = activeGoogleDraft ? activeGoogleDraft.email : email.trim();
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(payload),
-      });
-
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body?.error || 'Authentication failed.');
+    if (mode === 'register') {
+      if (!isGoogleFlow && googleDraft) {
+        // User navigated back to /register and chose to register normally without Google
+        setGoogleDraft(null);
       }
+      if (fullName.trim().length < 2) {
+        setErrorMsg('Please enter the owner full name.');
+        return;
+      }
+      if (phone.replace(/\D/g, '').length < 10) {
+        setErrorMsg('Please enter a valid 10-digit mobile number.');
+        return;
+      }
+      if (password.length < 8) {
+        setErrorMsg('Password must be at least 8 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMsg('Password and Re-enter Password do not match.');
+        return;
+      }
+    }
 
-      setFirebaseUser({
-        uid: body.user.uid,
-        email: body.user.email,
-        displayName: body.user.fullName,
-        photoURL: body.user.avatarUrl || '',
-        idToken: body.token,
-        authProvider: 'password',
-        role: body.user.role,
-        tenantId: body.user.tenantId,
-      });
+    setLoading(true);
+    try {
+      if (mode === 'register') {
+        const res = await fetch('/api/auth/register/prepare', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            fullName: fullName.trim(),
+            phone: phone.trim(),
+            email: submittedEmail,
+            password,
+            confirmPassword,
+            googleIdToken: activeGoogleDraft?.idToken,
+            planCode: selectedPlanCode,
+          }),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          throw new Error(body?.error || 'Could not initiate verification.');
+        }
 
-      queryClient.clear();
-      addToast({
-        type: 'success',
-        title:
-          mode === 'register'
-            ? `Workspace created for ${restaurantName}`
-            : `Welcome back, ${body.user.fullName}`,
-        description: body.user.email,
-      });
-      navigate('/', { replace: true });
+        setOtpDigits(['', '', '', '', '', '']);
+        setOtpVerified(false);
+        setResendSeconds(30);
+        navigate(`/register/verify${planQuery}`);
+        addToast({
+          type: 'success',
+          title: 'Verification code sent to WhatsApp',
+          description: phone.trim(),
+        });
+      } else {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          throw new Error(body?.error || 'Authentication failed.');
+        }
+
+        finalizeOwnerLogin(
+          {
+            uid: body.user.uid,
+            email: body.user.email,
+            displayName: body.user.fullName,
+            photoURL: body.user.avatarUrl || '',
+            idToken: body.token,
+            role: body.user.role,
+            tenantId: body.user.tenantId,
+          },
+          `Welcome back, ${body.user.fullName}`
+        );
+      }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to authenticate.');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to proceed.');
     } finally {
       setLoading(false);
     }
   }
 
+  function handleOtpDigitChange(index: number, rawValue: string) {
+    const cleaned = rawValue.replace(/\D/g, '');
+    setErrorMsg('');
+
+    if (cleaned.length > 1) {
+      const nextDigits = [...otpDigits];
+      for (let i = 0; i < 6; i++) {
+        if (index + i < 6 && cleaned[i]) {
+          nextDigits[index + i] = cleaned[i];
+        }
+      }
+      setOtpDigits(nextDigits);
+      const nextFocus = Math.min(5, index + cleaned.length);
+      otpInputRefs.current[nextFocus]?.focus();
+      return;
+    }
+
+    const nextDigits = [...otpDigits];
+    nextDigits[index] = cleaned;
+    setOtpDigits(nextDigits);
+    if (cleaned && index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  }
+
+  function handleOtpKeyDown(index: number, e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Backspace') {
+      if (otpDigits[index]) {
+        const nextDigits = [...otpDigits];
+        nextDigits[index] = '';
+        setOtpDigits(nextDigits);
+      } else if (index > 0) {
+        const nextDigits = [...otpDigits];
+        nextDigits[index - 1] = '';
+        setOtpDigits(nextDigits);
+        otpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault();
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  }
+
+  function handleOtpPaste(e: React.ClipboardEvent<HTMLInputElement>) {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    setErrorMsg('');
+    const nextDigits = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasted.length; i++) {
+      nextDigits[i] = pasted[i];
+    }
+    setOtpDigits(nextDigits);
+    const focusIdx = Math.min(5, pasted.length >= 6 ? 5 : pasted.length);
+    otpInputRefs.current[focusIdx]?.focus();
+  }
+
+  function handleResendOtp() {
+    if (resendSeconds > 0 || loading) return;
+    setErrorMsg('');
+    setOtpDigits(['', '', '', '', '', '']);
+    setResendSeconds(30);
+    addToast({
+      type: 'success',
+      title: 'Verification code resent on WhatsApp',
+      description: phone.trim(),
+    });
+    otpInputRefs.current[0]?.focus();
+  }
+
+  async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoError('');
+    setUploadingLogo(true);
+    try {
+      const compressed = await compressShopLogoFile(file);
+      setLogoUrl(compressed);
+    } catch (err: unknown) {
+      setLogoError(err instanceof Error ? err.message : 'Could not process selected logo.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  }
+
+  async function handleOtpVerifySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (otpCode.length !== 6) {
+      setErrorMsg('Please enter the 6-digit verification code sent to your WhatsApp.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const submittedEmail = isGoogleFlow && googleDraft ? googleDraft.email : email.trim();
+      const res = await fetch('/api/auth/register/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          email: submittedEmail,
+          phone: phone.trim(),
+          otp: otpCode,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error || 'Verification failed. Please check the code and try again.');
+      }
+
+      // Intentionally do NOT copy Step 1 owner phone/email into Step 3 public business fields
+      setOtpVerified(true);
+      navigate(`/register/business${planQuery}`);
+      addToast({
+        type: 'success',
+        title: 'WhatsApp number verified',
+        description: 'Complete your business details to create your account.',
+      });
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Invalid verification code. Please try again.'
+      );
+      otpInputRefs.current[0]?.focus();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleStep3Submit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+
+    // If account was already created on Step 3 and user navigated Back then Forward, proceed to Step 4 cleanly
+    if (pendingOwnerSession) {
+      navigate(`/register/team${planQuery}`);
+      return;
+    }
+
+    if (restaurantName.trim().length < 2) {
+      setErrorMsg('Please enter your restaurant or business name.');
+      return;
+    }
+    if (businessDisplayPhone.replace(/\D/g, '').length < 10) {
+      setErrorMsg('Please enter a valid 10-digit business public mobile number.');
+      return;
+    }
+    if (address.trim().length < 5) {
+      setErrorMsg('Please enter your complete business address.');
+      return;
+    }
+    if (!selectedState) {
+      setErrorMsg('Please select your business state.');
+      return;
+    }
+
+    const parsedTax = Number(taxRatePercent);
+    const safeTax = Number.isFinite(parsedTax) ? Math.min(28, Math.max(0, parsedTax)) : 5;
+
+    setLoading(true);
+    try {
+      const activeGoogleDraft = isGoogleFlow ? googleDraft : null;
+      const submittedEmail = activeGoogleDraft ? activeGoogleDraft.email : email.trim();
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          email: submittedEmail,
+          password,
+          confirmPassword,
+          googleIdToken: activeGoogleDraft?.idToken,
+          planCode: selectedPlanCode,
+          otp: otpCode,
+          restaurantName: restaurantName.trim(),
+          businessPhone: businessDisplayPhone.trim(),
+          businessEmail: businessEmail.trim(),
+          state: selectedState,
+          city: city.trim(),
+          address: address.trim(),
+          businessHours: formattedBusinessHours,
+          taxRatePercent: safeTax,
+          taxInclusive,
+          gstin: gstin.trim().toUpperCase(),
+          upiId: upiId.trim().toLowerCase(),
+          description: businessDescription.trim(),
+          logoUrl,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error || 'Could not create your restaurant account.');
+      }
+
+      setPendingOwnerSession({
+        uid: body.user.uid,
+        email: body.user.email,
+        displayName: body.user.fullName,
+        photoURL: body.user.avatarUrl || '',
+        idToken: body.token,
+        role: body.user.role,
+        tenantId: body.user.tenantId,
+      });
+      navigate(`/register/team${planQuery}`);
+      addToast({
+        type: 'success',
+        title: 'Restaurant account created',
+        description: 'Optional: invite your team members below or skip to Dashboard.',
+      });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not complete registration.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleAddStarterStaff() {
+    setErrorMsg('');
+    const trimmedEmail = staffDraftEmail.trim().toLowerCase();
+    const trimmedPhone = staffDraftPhone.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMsg('Enter a valid staff email address.');
+      return;
+    }
+    if (trimmedPhone.replace(/\D/g, '').length < 10) {
+      setErrorMsg('Enter a valid 10-digit staff mobile number.');
+      return;
+    }
+    const ownerEmailLower = (isGoogleFlow && googleDraft ? googleDraft.email : email).trim().toLowerCase();
+    if (trimmedEmail === ownerEmailLower) {
+      setErrorMsg('This email is already registered as the owner account.');
+      return;
+    }
+    if (starterStaff.some((s) => s.email === trimmedEmail)) {
+      setErrorMsg('This staff email is already in your invite list.');
+      return;
+    }
+    if (isSamePhoneNumber(trimmedPhone, phone)) {
+      setErrorMsg('This mobile number is already registered to the owner account. One mobile number cannot be used twice.');
+      return;
+    }
+    if (starterStaff.some((s) => isSamePhoneNumber(s.phone, trimmedPhone))) {
+      setErrorMsg('This mobile number is already in your invite list. One mobile number cannot be used twice.');
+      return;
+    }
+    setStarterStaff((prev) => [
+      ...prev,
+      {
+        id: `staff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        role: staffDraftRole,
+        email: trimmedEmail,
+        phone: trimmedPhone,
+      },
+    ]);
+    setStaffDraftEmail('');
+    setStaffDraftPhone('');
+  }
+
+  async function handleStep4Submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pendingOwnerSession) return;
+    setErrorMsg('');
+
+    const invitesToSend: QuickStaffDraft[] = [...starterStaff];
+    const draftEmail = staffDraftEmail.trim().toLowerCase();
+    const draftPhone = staffDraftPhone.trim();
+    if (draftEmail || draftPhone) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draftEmail)) {
+        setErrorMsg('Enter a valid staff email address or clear the draft fields.');
+        return;
+      }
+      if (draftPhone.replace(/\D/g, '').length < 10) {
+        setErrorMsg('Enter a valid 10-digit staff mobile number or clear the draft fields.');
+        return;
+      }
+      const ownerEmailLower = (isGoogleFlow && googleDraft ? googleDraft.email : email).trim().toLowerCase();
+      if (draftEmail === ownerEmailLower) {
+        setErrorMsg('This email is already registered as the owner account.');
+        return;
+      }
+      if (isSamePhoneNumber(draftPhone, phone)) {
+        setErrorMsg('This mobile number is already registered to the owner account. One mobile number cannot be used twice.');
+        return;
+      }
+      if (invitesToSend.some((s) => isSamePhoneNumber(s.phone, draftPhone))) {
+        setErrorMsg('This mobile number is already in your invite list. One mobile number cannot be used twice.');
+        return;
+      }
+      if (!invitesToSend.some((s) => s.email === draftEmail)) {
+        invitesToSend.push({
+          id: `staff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          role: staffDraftRole,
+          email: draftEmail,
+          phone: draftPhone,
+        });
+      }
+    }
+
+    setLoading(true);
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${pendingOwnerSession.idToken}`,
+    };
+
+    try {
+      for (const staff of invitesToSend) {
+        const invRes = await fetch('/api/team/invites', {
+          method: 'POST',
+          headers: authHeaders,
+          credentials: 'include',
+          body: JSON.stringify({
+            role: staff.role,
+            email: staff.email,
+            phone: staff.phone,
+          }),
+        });
+        if (!invRes.ok) {
+          const invErr = await invRes.json().catch(() => ({}));
+          throw new Error(invErr?.error || `Could not invite ${staff.email}.`);
+        }
+      }
+
+      finalizeOwnerLogin(
+        pendingOwnerSession,
+        invitesToSend.length > 0
+          ? `${invitesToSend.length} team invite${invitesToSend.length === 1 ? '' : 's'} sent for ${restaurantName.trim()}`
+          : `Welcome to ${restaurantName.trim()}`
+      );
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Team setup could not be completed.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ---------- FORGOT PASSWORD HANDLERS ----------
+
+  async function handleForgotLookup(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    if (forgotIdentifier.trim().length < 5) {
+      setErrorMsg('Please enter your registered mobile number or email.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: forgotIdentifier.trim() }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error || 'Account not found.');
+      }
+      setForgotRecoveryToken(body.recoveryToken);
+      setForgotProfile(body.profile);
+      navigate('/forgot-password/profile');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to locate account.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleForgotGetOtp() {
+    if (!forgotRecoveryToken) return;
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recoveryToken: forgotRecoveryToken }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error || 'Could not send OTP.');
+      }
+      setForgotOtpDigits(['', '', '', '', '', '']);
+      setForgotResendSeconds(30);
+      navigate('/forgot-password/verify');
+      addToast({
+        type: 'success',
+        title: 'Verification code sent on WhatsApp',
+        description: body.maskedPhone !== 'Not linked' ? body.maskedPhone : body.maskedEmail,
+      });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to send OTP.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleForgotOtpDigitChange(index: number, rawValue: string) {
+    const cleaned = rawValue.replace(/\D/g, '');
+    setErrorMsg('');
+    if (cleaned.length > 1) {
+      const nextDigits = [...forgotOtpDigits];
+      for (let i = 0; i < 6; i++) {
+        if (index + i < 6 && cleaned[i]) {
+          nextDigits[index + i] = cleaned[i];
+        }
+      }
+      setForgotOtpDigits(nextDigits);
+      const nextFocus = Math.min(5, index + cleaned.length);
+      forgotOtpInputRefs.current[nextFocus]?.focus();
+      return;
+    }
+    const nextDigits = [...forgotOtpDigits];
+    nextDigits[index] = cleaned;
+    setForgotOtpDigits(nextDigits);
+    if (cleaned && index < 5) {
+      forgotOtpInputRefs.current[index + 1]?.focus();
+    }
+  }
+
+  function handleForgotOtpKeyDown(index: number, e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Backspace') {
+      if (forgotOtpDigits[index]) {
+        const nextDigits = [...forgotOtpDigits];
+        nextDigits[index] = '';
+        setForgotOtpDigits(nextDigits);
+      } else if (index > 0) {
+        const nextDigits = [...forgotOtpDigits];
+        nextDigits[index - 1] = '';
+        setForgotOtpDigits(nextDigits);
+        forgotOtpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      forgotOtpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault();
+      forgotOtpInputRefs.current[index + 1]?.focus();
+    }
+  }
+
+  function handleForgotOtpPaste(e: React.ClipboardEvent<HTMLInputElement>) {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    setErrorMsg('');
+    const nextDigits = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasted.length; i++) {
+      nextDigits[i] = pasted[i];
+    }
+    setForgotOtpDigits(nextDigits);
+    const focusIdx = Math.min(5, pasted.length >= 6 ? 5 : pasted.length);
+    forgotOtpInputRefs.current[focusIdx]?.focus();
+  }
+
+  async function handleForgotVerifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    if (forgotOtpCode.length !== 6) {
+      setErrorMsg('Please enter the 6-digit verification code.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recoveryToken: forgotRecoveryToken,
+          otp: forgotOtpCode,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error || 'Invalid verification code.');
+      }
+      setForgotResetToken(body.resetToken);
+      setForgotNewPassword('');
+      setForgotConfirmPassword('');
+      navigate('/forgot-password/reset');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Invalid verification code.');
+      forgotOtpInputRefs.current[0]?.focus();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleForgotResetSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    if (forgotNewPassword.length < 8) {
+      setErrorMsg('New password must be at least 8 characters.');
+      return;
+    }
+    if (forgotNewPassword !== forgotConfirmPassword) {
+      setErrorMsg('New Password and Re-enter Password do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resetToken: forgotResetToken,
+          newPassword: forgotNewPassword,
+          confirmPassword: forgotConfirmPassword,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error || 'Could not update password.');
+      }
+      if (body.email) {
+        setEmail(body.email);
+      }
+      setPassword('');
+      navigate('/login');
+      addToast({
+        type: 'success',
+        title: 'Password changed successfully',
+        description: 'Sign in with your new password.',
+      });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update password.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const inputClass =
+    'w-full min-h-[46px] rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#10161D] px-3.5 py-2.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-slate-400/70 shadow-[0_1px_2px_rgba(28,25,23,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] hover:border-stone-400 dark:hover:border-[#3D4C5E] focus:outline-none focus:bg-white dark:focus:bg-[#131A22] focus:border-amber-700 dark:focus:border-amber-500 focus:ring-4 focus:ring-amber-600/12 dark:focus:ring-amber-500/15 transition-all';
+
+  const primaryContinueBtnClass =
+    'w-full min-h-[48px] flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-800 hover:bg-amber-900 active:bg-amber-950 dark:bg-amber-700 dark:hover:bg-amber-600 dark:active:bg-amber-800 text-white text-sm font-bold tracking-[0.01em] shadow-[0_8px_20px_-4px_rgba(180,83,9,0.45)] ring-1 ring-amber-900/15 dark:ring-amber-400/25 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-600/30 transition-all disabled:opacity-75 cursor-pointer whitespace-nowrap';
+
   return (
     <div className="min-h-screen bg-[#F8F7F4] dark:bg-[#0F1419] text-stone-900 dark:text-stone-100 grid grid-cols-1 lg:grid-cols-12">
-      {/* Left Editorial Visual Column (Desktop) */}
-      <div className="hidden lg:flex lg:col-span-5 relative bg-stone-900 text-white flex-col justify-between p-10 overflow-hidden">
+      {/* Left Editorial Brand Showcase (Desktop) */}
+      <aside className="hidden lg:flex lg:col-span-5 relative bg-stone-950 text-white flex-col justify-between p-10 xl:p-12 overflow-hidden border-r border-stone-800/80">
         <img
-          src="/src/assets/images/hero_restaurant_interior_1796816384229.jpg"
-          alt="RestoCraft Restaurant Interior"
-          className="absolute inset-0 w-full h-full object-cover opacity-40"
+          src="/src/assets/images/restocraft_customers_dining_1797524607996.jpg"
+          alt="Contemporary restaurant dining hall running live RestoCraft table QR and floor service"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-50"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/60 to-stone-950/40" />
+        <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/75 to-stone-950/45" />
 
-        <div className="relative z-10 flex items-center justify-between">
+        <div className="relative z-10 flex items-center justify-between gap-4">
           <Link to="/" aria-label="RestoCraft Home" className="inline-flex items-center">
             <RestoCraftLogo variant="full" size="md" onDarkSurface />
           </Link>
         </div>
 
-        <div className="relative z-10 space-y-4 max-w-md">
-          <h2 className="font-display text-3xl font-bold leading-tight">
-            Your entire restaurant floor, kitchen, and books in one place.
-          </h2>
-          <p className="text-sm text-stone-300 leading-relaxed">
-            Every restaurant workspace is strictly tenant-isolated in PostgreSQL with verified authentication, live Socket.IO station updates, and granular role access.
-          </p>
-          <div className="flex items-center gap-2 text-xs text-stone-300 pt-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Verified Google OAuth & salted scrypt credential security</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Right Focused Authentication Card */}
-      <div className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10">
-        <div>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Home</span>
-          </Link>
-        </div>
-
-        <div className="w-full max-w-md mx-auto my-8 space-y-6">
-          <div className="lg:hidden pb-1">
-            <Link to="/" aria-label="RestoCraft Home" className="inline-flex items-center">
-              <RestoCraftLogo variant="full" size="md" />
-            </Link>
-          </div>
-          <div className="space-y-1.5">
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
-              Restaurant Owner & Staff Portal
+        <div className="relative z-10 space-y-6 max-w-md">
+          <div className="space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-400">
+              Multi-Branch Restaurant OS
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-              {mode === 'login' ? 'Sign in to your restaurant' : 'Register your restaurant'}
-            </h1>
-            <p className="text-sm text-stone-500 dark:text-stone-400">
-              {mode === 'login'
-                ? 'For restaurant owners, managers, chefs, waiters, cashiers, and Super Admins.'
-                : 'Launch your dedicated restaurant workspace with a 14-day free trial.'}
+            <h2 className="font-display text-3xl xl:text-[34px] font-bold leading-tight text-white">
+              Your dining room, kitchen pass, and ledger in sync.
+            </h2>
+            <p className="text-sm text-stone-300 leading-relaxed">
+              Every restaurant workspace runs inside strict PostgreSQL tenant isolation with real-time Socket.IO station updates and role-scoped access.
             </p>
           </div>
 
-          {/* Mode Switch */}
-          <div className="grid grid-cols-2 p-1 rounded-lg bg-stone-200/70 dark:bg-stone-800">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setErrorMsg('');
-              }}
-              className={`py-2 rounded-md text-xs font-semibold transition-colors ${
-                mode === 'login'
-                  ? 'bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400'
-              }`}
-            >
-              Owner & Staff Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setErrorMsg('');
-              }}
-              className={`py-2 rounded-md text-xs font-semibold transition-colors ${
-                mode === 'register'
-                  ? 'bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 shadow-sm'
-                  : 'text-stone-600 dark:text-stone-400'
-              }`}
-            >
-              Register Restaurant
-            </button>
-          </div>
-
-          {/* Google Sign-In Primary Action */}
-          <button
-            type="button"
-            disabled={googleLoading || loading}
-            onClick={handleGoogleAuth}
-            className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] hover:bg-stone-50 dark:hover:bg-stone-800 text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors disabled:opacity-50"
-          >
-            <LogIn className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-            <span>{googleLoading ? 'Opening Google Sign-In...' : 'Continue with Google'}</span>
-          </button>
-
-          <div className="relative flex items-center">
-            <div className="flex-1 border-t border-stone-200 dark:border-stone-800" />
-            <span className="px-3 text-xs text-stone-400">or with email & password</span>
-            <div className="flex-1 border-t border-stone-200 dark:border-stone-800" />
-          </div>
-
-          {errorMsg && (
-            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-              {errorMsg}
+          <div className="border-t border-white/15 pt-5 space-y-3 text-xs text-stone-200">
+            <div className="flex items-baseline justify-between gap-4 border-b border-white/10 pb-2.5">
+              <span className="font-semibold text-white">GST POS &amp; 80mm KOT</span>
+              <span className="text-stone-300 text-right">Thermal print &amp; UPI split billing</span>
             </div>
-          )}
+            <div className="flex items-baseline justify-between gap-4 border-b border-white/10 pb-2.5">
+              <span className="font-semibold text-white">Live Kitchen &amp; Floor Sync</span>
+              <span className="text-stone-300 text-right">Under 200ms Socket.IO updates</span>
+            </div>
+            <div className="flex items-baseline justify-between gap-4">
+              <span className="font-semibold text-white">6-Role Permissions</span>
+              <span className="text-stone-300 text-right">Owner, Manager, Cashier, Chef &amp; Waiter</span>
+            </div>
+          </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'register' && (
-              <>
-                <div>
-                  <label htmlFor="auth-fullname" className="block text-xs font-medium mb-1">
-                    Full Name
-                  </label>
-                  <input
-                    id="auth-fullname"
-                    type="text"
-                    required
-                    minLength={2}
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g., Ananya Sharma"
-                    className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-700"
-                  />
+          <div className="flex items-center gap-2 text-xs text-stone-300 pt-1">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>Verified Google OAuth &amp; WhatsApp security verification</span>
+          </div>
+        </div>
+      </aside>
+
+      {/* Right Focused Authentication Surface */}
+      <div className="lg:col-span-7 flex flex-col justify-between min-h-screen">
+        {/* Elevated Mobile Brand Bar & Clean Desktop Top Strip (Zero Back Button) */}
+        <header className="px-4 sm:px-8 h-[68px] lg:h-16 border-b border-stone-200/90 dark:border-[#232D3A] flex items-center justify-between gap-3 bg-white/95 dark:bg-[#131920]/95 backdrop-blur-md shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center min-w-0">
+            <Link
+              to="/"
+              aria-label="RestoCraft Home"
+              className="lg:hidden inline-flex items-center group focus:outline-none"
+            >
+              <RestoCraftLogo variant="full" size="md" />
+            </Link>
+            <span className="hidden lg:inline-block text-xs font-medium text-stone-500 dark:text-stone-400">
+              RestoCraft Business Workspace
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              className="w-10 h-10 lg:w-9 lg:h-9 rounded-xl lg:rounded-lg border border-stone-200 dark:border-[#26303D] bg-stone-50 dark:bg-[#18202A] text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-[#1F2936] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+            </button>
+            <Link
+              to="/customer"
+              className="hidden sm:inline-flex items-center min-h-[38px] lg:min-h-[36px] px-3 py-1.5 rounded-lg border border-stone-200 dark:border-[#26303D] bg-stone-50 dark:bg-[#18202A] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-[#1F2936] transition-colors whitespace-nowrap shrink-0"
+            >
+              Customer Portal
+            </Link>
+          </div>
+        </header>
+
+        {/* Centered Elevated Auth Card */}
+        <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-6 sm:py-10">
+          <div
+            className={`w-full ${
+              mode === 'register' && (registerStep === 'restaurant' || registerStep === 'quick_setup')
+                ? 'max-w-[580px]'
+                : 'max-w-[460px]'
+            } bg-white dark:bg-[#161D24] border border-stone-200 dark:border-[#26303D] rounded-2xl p-5 sm:p-8 shadow-sm transition-all`}
+          >
+            {mode === 'register' && registerStep === 'quick_setup' && pendingOwnerSession ? (
+              /* STEP 4: TEAM SETUP (ONLY SKIPPABLE STEP — ADD EMPLOYEES ONLY) */
+              <div data-testid="register-step-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.13em] text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isGoogleFlow
+                          ? 'Step 5 of 5 · Team Setup (Optional)'
+                          : 'Step 4 of 4 · Team Setup (Optional)'}
+                      </span>
+                    </div>
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                    Add your team members
+                  </h1>
+                  <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                    Your account is created. Invite managers, cashiers, chefs, or waiters now — or skip and add your team later.
+                  </p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="mt-5 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                  >
+                    {errorMsg}
+                  </div>
+                )}
+
+                <form onSubmit={handleStep4Submit} className="mt-6 space-y-6">
+                  {/* Add Employees / Team Members */}
+                  <section className="space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <UserPlus className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                        <h2 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                          Add Employees
+                        </h2>
+                      </div>
+                      <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400 tabular-nums">
+                        {starterStaff.length} invite{starterStaff.length === 1 ? '' : 's'} queued
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-5">
+                        <label
+                          htmlFor="quick-staff-role"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                        >
+                          Role
+                        </label>
+                        <CustomSelect
+                          id="quick-staff-role"
+                          ariaLabel="Employee role"
+                          value={staffDraftRole}
+                          onChange={(val) => setStaffDraftRole(val as AssignableTeamRoleId)}
+                          options={assignableRoleOptions}
+                          unstyledTrigger
+                          triggerClassName={inputClass}
+                        />
+                      </div>
+                      <div className="sm:col-span-7">
+                        <label
+                          htmlFor="quick-staff-email"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                        >
+                          Staff Email
+                        </label>
+                        <input
+                          id="quick-staff-email"
+                          type="email"
+                          value={staffDraftEmail}
+                          onChange={(e) => setStaffDraftEmail(e.target.value)}
+                          placeholder="chef@restaurant.com"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div className="sm:col-span-8">
+                        <label
+                          htmlFor="quick-staff-phone"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                        >
+                          Mobile Number
+                        </label>
+                        <input
+                          id="quick-staff-phone"
+                          type="tel"
+                          value={staffDraftPhone}
+                          onChange={(e) => setStaffDraftPhone(e.target.value)}
+                          placeholder="+91 98765 43210"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div className="sm:col-span-4">
+                        <button
+                          type="button"
+                          data-testid="quick-add-staff-btn"
+                          onClick={handleAddStarterStaff}
+                          className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Staff</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {starterStaff.length > 0 && (
+                      <div className="divide-y divide-stone-200/80 dark:divide-[#26303D] rounded-xl border border-stone-200 dark:border-[#2B3644] bg-stone-50/50 dark:bg-[#10161D] px-3.5">
+                        {starterStaff.map((staff) => (
+                          <div key={staff.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                            <div className="min-w-0 truncate">
+                              <span className="font-semibold text-stone-900 dark:text-stone-100 capitalize">
+                                {staff.role}
+                              </span>
+                              <span className="text-stone-400 mx-1.5">·</span>
+                              <span className="text-stone-600 dark:text-stone-300">{staff.email}</span>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${staff.email}`}
+                              onClick={() =>
+                                setStarterStaff((prev) => prev.filter((s) => s.id !== staff.id))
+                              }
+                              className="text-stone-400 hover:text-red-600 dark:hover:text-red-400 p-1 shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  <div className="pt-2 space-y-2.5">
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      data-testid="quick-setup-submit-btn"
+                      className={primaryContinueBtnClass}
+                    >
+                      <UserPlus className="w-4 h-4 shrink-0" />
+                      <span>
+                        {loading
+                          ? 'Sending invites...'
+                          : starterStaff.length > 0 || staffDraftEmail.trim() || staffDraftPhone.trim()
+                          ? 'Send Invites & Go to Dashboard'
+                          : 'Continue to Dashboard'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={loading}
+                      data-testid="quick-setup-skip-btn"
+                      onClick={() => finalizeOwnerLogin(pendingOwnerSession)}
+                      className="w-full min-h-[42px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-[#1B232D] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Skip for now and go to Dashboard</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : mode === 'register' && registerStep === 'restaurant' ? (
+              /* STEP 3: BUSINESS & RESTAURANT DETAILS (MANDATORY BEFORE ACCOUNT CREATION) */
+              <div data-testid="register-step-2">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.13em] text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isGoogleFlow
+                          ? 'Step 4 of 5 · Business Details'
+                          : 'Step 3 of 4 · Business Details'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => goBackOrTo(`/register/verify${planQuery}`)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                      <span>Back</span>
+                    </button>
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                    Complete your business profile
+                  </h1>
+                  <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                    {pendingOwnerSession
+                      ? `Your restaurant account for ${restaurantName.trim() || 'your workspace'} is created. Continue to team setup when ready.`
+                      : 'All business details below are required to create your restaurant account and billing setup.'}
+                  </p>
+                </div>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="mt-5 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                  >
+                    {errorMsg}
+                  </div>
+                )}
+
+                <form onSubmit={handleStep3Submit} className="mt-6 space-y-4">
+                  {/* Restaurant / Shop Logo Upload */}
+                  <div className="pb-3 border-b border-stone-200/80 dark:border-[#26303D]">
+                    <span className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-2">
+                      Restaurant Logo <span className="font-normal text-stone-400">(Optional)</span>
+                    </span>
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-16 h-16 rounded-xl border border-stone-200 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] flex items-center justify-center overflow-hidden shrink-0">
+                        {logoUrl ? (
+                          <img
+                            src={logoUrl}
+                            alt={`${restaurantName || 'Restaurant'} logo`}
+                            data-testid="register-logo-preview"
+                            className="w-full h-full object-contain p-1"
+                          />
+                        ) : (
+                          <Store className="w-6 h-6 text-stone-400 dark:text-stone-500" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <input
+                          ref={logoInputRef}
+                          id="setup-logo-input"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleLogoFileChange}
+                          className="sr-only"
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={uploadingLogo || loading}
+                            data-testid="register-logo-upload-btn"
+                            onClick={() => logoInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#10161D] hover:bg-stone-50 dark:hover:bg-[#1B232D] text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{uploadingLogo ? 'Processing...' : logoUrl ? 'Change Logo' : 'Upload Logo'}</span>
+                          </button>
+                          {logoUrl && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLogoUrl('');
+                                setLogoError('');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-stone-400 dark:text-stone-500">
+                          PNG, JPG, or WEBP shown on invoices, QR menus &amp; storefront.
+                        </p>
+                        {logoError && (
+                          <p className="text-xs font-medium text-red-600 dark:text-red-400">
+                            {logoError}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <div>
-                    <label htmlFor="auth-restaurant" className="block text-xs font-medium mb-1">
-                      Restaurant Name
+                    <label
+                      htmlFor="setup-restaurant-name"
+                      className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                    >
+                      Restaurant / Business Name
                     </label>
                     <input
-                      id="auth-restaurant"
+                      id="setup-restaurant-name"
                       type="text"
                       required
                       minLength={2}
+                      autoFocus
                       value={restaurantName}
                       onChange={(e) => setRestaurantName(e.target.value)}
                       placeholder="e.g., Saffron Courtyard"
-                      className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-700"
+                      className={inputClass}
                     />
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        htmlFor="setup-display-phone"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                      >
+                        Business Public Mobile
+                      </label>
+                      <input
+                        id="setup-display-phone"
+                        type="tel"
+                        required
+                        value={businessDisplayPhone}
+                        onChange={(e) => setBusinessDisplayPhone(e.target.value)}
+                        placeholder="+91 98765 43210"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="setup-business-email"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                      >
+                        Business Public Email <span className="font-normal text-stone-400">(Optional)</span>
+                      </label>
+                      <input
+                        id="setup-business-email"
+                        type="email"
+                        value={businessEmail}
+                        onChange={(e) => setBusinessEmail(e.target.value)}
+                        placeholder="contact@restaurant.com"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
                   <div>
-                    <label htmlFor="auth-city" className="block text-xs font-medium mb-1">
-                      City
+                    <label
+                      htmlFor="setup-address"
+                      className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                    >
+                      Business Address
                     </label>
                     <input
-                      id="auth-city"
+                      id="setup-address"
                       type="text"
                       required
-                      minLength={2}
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      placeholder="Bengaluru"
-                      className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-700"
+                      minLength={5}
+                      autoComplete="street-address"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Shop / Building No., Street, Landmark, PIN Code"
+                      className={inputClass}
                     />
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        htmlFor="setup-city"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                      >
+                        City / Locality
+                      </label>
+                      <input
+                        id="setup-city"
+                        type="text"
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        placeholder="e.g., Kolkata"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="setup-state"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                      >
+                        State / Union Territory
+                      </label>
+                      <CustomSelect
+                        id="setup-state"
+                        testId="auth-state-select"
+                        ariaLabel="Select business state or union territory"
+                        value={selectedState}
+                        onChange={setSelectedState}
+                        options={stateOptions}
+                        placeholder="Select state or UT"
+                        searchable
+                        searchPlaceholder="Search state or GST code..."
+                        unstyledTrigger
+                        triggerClassName={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Structured Operating Hours Picker (No manual typing) */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200">
+                        <Clock className="w-3.5 h-3.5 text-stone-400" />
+                        <span>Opening &amp; Closing Time</span>
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="toggle-24hours-btn"
+                        onClick={() => setIsOpen24Hours((prev) => !prev)}
+                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-md border transition-colors cursor-pointer ${
+                          isOpen24Hours
+                            ? 'border-amber-700 bg-amber-700 text-white'
+                            : 'border-stone-300 dark:border-[#2B3644] text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-[#1B232D]'
+                        }`}
+                      >
+                        {isOpen24Hours ? '24 Hours Active' : 'Set 24 Hours'}
+                      </button>
+                    </div>
+                    {isOpen24Hours ? (
+                      <div className="min-h-[46px] rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50/70 dark:bg-[#10161D] px-3.5 py-2.5 flex items-center justify-between text-sm font-medium text-stone-800 dark:text-stone-200">
+                        <span>Open 24 Hours (All Day &amp; Night)</span>
+                        <button
+                          type="button"
+                          onClick={() => setIsOpen24Hours(false)}
+                          className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                        >
+                          Pick specific hours
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <span className="block text-[11px] text-stone-500 dark:text-stone-400 mb-1">
+                            Opens at
+                          </span>
+                          <CustomSelect
+                            id="setup-open-time"
+                            testId="setup-open-time"
+                            ariaLabel="Select opening time"
+                            value={openTime}
+                            onChange={setOpenTime}
+                            options={BUSINESS_HOUR_SLOTS}
+                            searchable
+                            searchPlaceholder="Search opening time..."
+                            unstyledTrigger
+                            triggerClassName={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-stone-500 dark:text-stone-400 mb-1">
+                            Closes at
+                          </span>
+                          <CustomSelect
+                            id="setup-close-time"
+                            testId="setup-close-time"
+                            ariaLabel="Select closing time"
+                            value={closeTime}
+                            onChange={setCloseTime}
+                            options={BUSINESS_HOUR_SLOTS}
+                            searchable
+                            searchPlaceholder="Search closing time..."
+                            unstyledTrigger
+                            triggerClassName={inputClass}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* GST Rate & Default Tax-Inclusive Toggle */}
+                  <div className="space-y-3">
+                    <div>
+                      <label
+                        htmlFor="setup-tax-rate"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                      >
+                        Default GST Rate (%)
+                      </label>
+                      <input
+                        id="setup-tax-rate"
+                        type="number"
+                        min={0}
+                        max={28}
+                        step="0.5"
+                        value={taxRatePercent}
+                        onChange={(e) => setTaxRatePercent(e.target.value)}
+                        placeholder="5"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={taxInclusive}
+                      data-testid="tax-inclusive-toggle"
+                      onClick={() => setTaxInclusive((prev) => !prev)}
+                      className={`w-full text-left rounded-xl border px-3.5 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
+                        taxInclusive
+                          ? 'border-amber-600/70 dark:border-amber-500/60 bg-amber-50/70 dark:bg-amber-950/25'
+                          : 'border-stone-300 dark:border-[#2B3644] bg-stone-50/70 dark:bg-[#10161D]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                          taxInclusive
+                            ? 'bg-amber-700 border-amber-700 text-white'
+                            : 'bg-white dark:bg-[#161D24] border-stone-300 dark:border-[#3D4C5E]'
+                        }`}
+                      >
+                        {taxInclusive && <Check className="w-3.5 h-3.5" />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-semibold text-stone-900 dark:text-stone-100">
+                          All menu prices include GST (Tax-Inclusive)
+                        </span>
+                        <span className="block text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed mt-0.5">
+                          {taxInclusive
+                            ? `Included by default: ${taxRatePercent || 0}% GST is already included inside food prices (no extra tax added on top).`
+                            : `Extra tax active: ${taxRatePercent || 0}% GST will be calculated and added on top of food prices at checkout.`}
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        htmlFor="setup-gstin"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                      >
+                        GSTIN <span className="font-normal text-stone-400">(Optional)</span>
+                      </label>
+                      <input
+                        id="setup-gstin"
+                        type="text"
+                        value={gstin}
+                        onChange={(e) => setGstin(e.target.value)}
+                        placeholder="22AAAAA0000A1Z5"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="setup-upi"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                      >
+                        Business UPI ID <span className="font-normal text-stone-400">(Optional)</span>
+                      </label>
+                      <input
+                        id="setup-upi"
+                        type="text"
+                        value={upiId}
+                        onChange={(e) => setUpiId(e.target.value)}
+                        placeholder="restaurant@okaxis"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="setup-description"
+                      className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                    >
+                      About Your Restaurant <span className="font-normal text-stone-400">(Optional)</span>
+                    </label>
+                    <textarea
+                      id="setup-description"
+                      rows={2}
+                      value={businessDescription}
+                      onChange={(e) => setBusinessDescription(e.target.value)}
+                      placeholder="Short introduction shown on your customer storefront and QR menu..."
+                      className={`${inputClass} min-h-[76px] resize-y`}
+                    />
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      data-testid="setup-submit-btn"
+                      className={primaryContinueBtnClass}
+                    >
+                      <Store className="w-4 h-4 shrink-0" />
+                      <span>{loading ? 'Creating restaurant account...' : 'Create Account & Continue'}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : mode === 'login' && forgotStep !== null ? (
+              /* FORGOT PASSWORD RECOVERY FLOW */
+              <div data-testid="forgot-password-flow">
+                {forgotStep === 'lookup' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                        Account Recovery
+                      </div>
+                      <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                        Find your account
+                      </h1>
+                      <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                        Enter your registered mobile number or email address to locate your workspace profile.
+                      </p>
+                    </div>
+
+                    {errorMsg && (
+                      <div
+                        role="alert"
+                        className="mt-5 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                      >
+                        {errorMsg}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleForgotLookup} className="mt-6 space-y-4">
+                      <div>
+                        <label
+                          htmlFor="forgot-identifier"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                        >
+                          Mobile Number or Email
+                        </label>
+                        <input
+                          id="forgot-identifier"
+                          type="text"
+                          required
+                          autoFocus
+                          value={forgotIdentifier}
+                          onChange={(e) => setForgotIdentifier(e.target.value)}
+                          placeholder="e.g., +91 98765 43210 or owner@restaurant.com"
+                          className={inputClass}
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        data-testid="forgot-lookup-btn"
+                        className={primaryContinueBtnClass}
+                      >
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                        <span>{loading ? 'Searching account...' : 'Continue'}</span>
+                      </button>
+                    </form>
+                  </>
+                )}
+
+                {forgotStep === 'profile' && forgotProfile && (
+                  <div data-testid="forgot-masked-profile">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                        Account Found
+                      </div>
+                      <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                        Confirm your profile
+                      </h1>
+                      <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                        Sensitive details are hidden for security. Verify via WhatsApp OTP to reset your password.
+                      </p>
+                    </div>
+
+                    {errorMsg && (
+                      <div
+                        role="alert"
+                        className="mt-5 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                      >
+                        {errorMsg}
+                      </div>
+                    )}
+
+                    <div className="mt-5 rounded-2xl border border-stone-200 dark:border-[#2B3644] bg-stone-50/70 dark:bg-[#10161D] p-4 space-y-4">
+                      <div className="flex items-center gap-3.5">
+                        {forgotProfile.avatarUrl ? (
+                          <img
+                            src={forgotProfile.avatarUrl}
+                            alt={forgotProfile.maskedName}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-12 rounded-full object-cover border border-stone-200 dark:border-[#2B3644] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-full bg-amber-700 text-white font-display font-bold text-base flex items-center justify-center shrink-0">
+                            {forgotProfile.initials}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-semibold text-base text-stone-900 dark:text-stone-100 truncate">
+                            {forgotProfile.maskedName}
+                          </div>
+                          <div className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                            {forgotProfile.roleLabel}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="border-t border-stone-200/80 dark:border-[#26303D] pt-3 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-stone-500 dark:text-stone-400">Workspace</span>
+                          <span className="font-medium text-stone-800 dark:text-stone-200 truncate">
+                            {forgotProfile.maskedWorkspace}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-stone-500 dark:text-stone-400">Email</span>
+                          <span className="font-mono-num font-medium text-stone-800 dark:text-stone-200 truncate">
+                            {forgotProfile.maskedEmail}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-stone-500 dark:text-stone-400">WhatsApp / Mobile</span>
+                          <span className="font-mono-num font-medium text-stone-800 dark:text-stone-200 truncate">
+                            {forgotProfile.maskedPhone}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 space-y-2.5">
+                      <button
+                        type="button"
+                        disabled={loading}
+                        data-testid="forgot-get-otp-btn"
+                        onClick={handleForgotGetOtp}
+                        className={primaryContinueBtnClass}
+                      >
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span>{loading ? 'Sending OTP...' : 'Get OTP'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => goBackOrTo('/forgot-password')}
+                        className="w-full min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-[#1B232D] transition-colors cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Not your account? Try another search</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {forgotStep === 'otp' && forgotProfile && (
+                  <div data-testid="forgot-otp-step">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                          WhatsApp Verification
+                        </div>
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => goBackOrTo('/forgot-password/profile')}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                          <span>Back</span>
+                        </button>
+                      </div>
+                      <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                        Enter verification code
+                      </h1>
+                      <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                        We sent a 6-digit verification code on WhatsApp to{' '}
+                        <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                          {forgotProfile.hasPhone ? forgotProfile.maskedPhone : forgotProfile.maskedEmail}
+                        </span>
+                        .
+                      </p>
+                    </div>
+
+                    <div className="mt-4 rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/25 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                      <MessageCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>Check your WhatsApp messages for the 6-digit security code.</span>
+                    </div>
+
+                    {errorMsg && (
+                      <div
+                        role="alert"
+                        className="mt-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                      >
+                        {errorMsg}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleForgotVerifyOtp} className="mt-6 space-y-5">
+                      <div>
+                        <label
+                          htmlFor="forgot-otp-0"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-2.5"
+                        >
+                          6-Digit Verification Code
+                        </label>
+                        <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
+                          {forgotOtpDigits.map((digit, index) => (
+                            <input
+                              key={index}
+                              id={`forgot-otp-${index}`}
+                              ref={(el) => {
+                                forgotOtpInputRefs.current[index] = el;
+                              }}
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              maxLength={1}
+                              autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                              aria-label={`Verification digit ${index + 1}`}
+                              value={digit}
+                              onChange={(e) => handleForgotOtpDigitChange(index, e.target.value)}
+                              onKeyDown={(e) => handleForgotOtpKeyDown(index, e)}
+                              onPaste={handleForgotOtpPaste}
+                              className="w-full h-12 sm:h-[52px] rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#10161D] text-center font-mono-num text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100 shadow-[0_1px_2px_rgba(28,25,23,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] hover:border-stone-400 dark:hover:border-[#3D4C5E] focus:outline-none focus:bg-white dark:focus:bg-[#131A22] focus:border-amber-700 dark:focus:border-amber-500 focus:ring-4 focus:ring-amber-600/12 dark:focus:ring-amber-500/15 transition-all"
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 text-xs">
+                        {forgotResendSeconds > 0 ? (
+                          <span className="text-stone-500 dark:text-stone-400 tabular-nums">
+                            Resend code in {forgotResendSeconds}s
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleForgotGetOtp}
+                            className="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                            <span>Resend code</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        data-testid="forgot-verify-otp-btn"
+                        className={primaryContinueBtnClass}
+                      >
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span>{loading ? 'Verifying code...' : 'Verify OTP'}</span>
+                      </button>
+                    </form>
+                  </div>
+                )}
+
+                {forgotStep === 'reset' && (
+                  <div data-testid="forgot-reset-step">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Verified · New Password</span>
+                      </div>
+                      <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                        Set new password
+                      </h1>
+                      <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                        Create a strong new password of at least 8 characters for your account.
+                      </p>
+                    </div>
+
+                    {errorMsg && (
+                      <div
+                        role="alert"
+                        className="mt-5 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                      >
+                        {errorMsg}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleForgotResetSubmit} className="mt-6 space-y-4">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label
+                            htmlFor="forgot-new-password"
+                            className="block text-xs font-semibold text-stone-700 dark:text-stone-200"
+                          >
+                            New Password
+                          </label>
+                          <span className="text-[11px] text-stone-400 dark:text-stone-500">
+                            Min. 8 characters
+                          </span>
+                        </div>
+                        <div className="relative">
+                          <input
+                            id="forgot-new-password"
+                            type={showForgotNewPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            autoFocus
+                            autoComplete="new-password"
+                            value={forgotNewPassword}
+                            onChange={(e) => setForgotNewPassword(e.target.value)}
+                            placeholder="Enter new password"
+                            className={`${inputClass} pr-11`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowForgotNewPassword((prev) => !prev)}
+                            aria-label={showForgotNewPassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            {showForgotNewPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="forgot-confirm-password"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                        >
+                          Re-enter Password
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="forgot-confirm-password"
+                            type={showForgotConfirmPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            autoComplete="new-password"
+                            value={forgotConfirmPassword}
+                            onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                            placeholder="Re-enter new password"
+                            className={`${inputClass} pr-11 ${
+                              forgotPasswordsMismatch
+                                ? '!border-red-500 dark:!border-red-500 focus:!ring-red-500/15'
+                                : forgotPasswordsMatch
+                                ? '!border-emerald-600 dark:!border-emerald-500'
+                                : ''
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowForgotConfirmPassword((prev) => !prev)}
+                            aria-label={showForgotConfirmPassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            {showForgotConfirmPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                        {forgotPasswordsMismatch && (
+                          <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+                            Passwords do not match.
+                          </p>
+                        )}
+                        {forgotPasswordsMatch && (
+                          <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Passwords match</span>
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        data-testid="forgot-reset-submit-btn"
+                        className={primaryContinueBtnClass}
+                      >
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span>{loading ? 'Updating password...' : 'Change Password'}</span>
+                      </button>
+                    </form>
+                  </div>
+                )}
+
+                <div className="mt-5 pt-4 border-t border-stone-200/80 dark:border-[#26303D]">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    data-testid="forgot-back-signin-btn"
+                    onClick={closeForgotPassword}
+                    className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <LogIn className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                    <span>Back to Sign In</span>
+                  </button>
+                </div>
+              </div>
+            ) : mode === 'register' && registerStep === 'otp' ? (
+              /* STEP 2: 6-DIGIT WHATSAPP OTP VERIFICATION */
+              <div data-testid="register-step-otp">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.13em] text-amber-800 dark:text-amber-400">
+                      {isGoogleFlow ? 'Step 3 of 5 · WhatsApp' : 'Step 2 of 4 · WhatsApp'}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      data-testid="otp-edit-details-btn"
+                      onClick={() =>
+                        goBackOrTo(
+                          isGoogleFlow ? `/register/owner${planQuery}` : `/register${planQuery}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                      <span>Edit details</span>
+                    </button>
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                    Verify your mobile number
+                  </h1>
+                  <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                    We sent a 6-digit verification code on WhatsApp to{' '}
+                    <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                      {phone.trim()}
+                    </span>
+                    . Enter the code below to continue.
+                  </p>
+                </div>
+
+                <div className="mt-4 rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/25 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                  <MessageCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>Check your WhatsApp messages for the 6-digit code.</span>
+                </div>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="mt-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                  >
+                    {errorMsg}
+                  </div>
+                )}
+
+                <form onSubmit={handleOtpVerifySubmit} className="mt-6 space-y-5">
+                  <div>
+                    <label
+                      htmlFor="auth-otp-0"
+                      className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-2.5"
+                    >
+                      6-Digit Verification Code
+                    </label>
+                    <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
+                      {otpDigits.map((digit, index) => (
+                        <input
+                          key={index}
+                          id={`auth-otp-${index}`}
+                          ref={(el) => {
+                            otpInputRefs.current[index] = el;
+                          }}
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={1}
+                          autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                          aria-label={`Verification digit ${index + 1}`}
+                          value={digit}
+                          onChange={(e) => handleOtpDigitChange(index, e.target.value)}
+                          onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                          onPaste={handleOtpPaste}
+                          className="w-full h-12 sm:h-[52px] rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#10161D] text-center font-mono-num text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100 shadow-[0_1px_2px_rgba(28,25,23,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] hover:border-stone-400 dark:hover:border-[#3D4C5E] focus:outline-none focus:bg-white dark:focus:bg-[#131A22] focus:border-amber-700 dark:focus:border-amber-500 focus:ring-4 focus:ring-amber-600/12 dark:focus:ring-amber-500/15 transition-all"
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    {resendSeconds > 0 ? (
+                      <span className="text-stone-500 dark:text-stone-400 tabular-nums">
+                        Resend code in {resendSeconds}s
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleResendOtp}
+                        className="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                        <span>Resend code</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    data-testid="otp-verify-btn"
+                    className={primaryContinueBtnClass}
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>{loading ? 'Verifying code...' : 'Verify & Continue'}</span>
+                  </button>
+                </form>
+              </div>
+            ) : (
+              /* STEP 1 (NORMAL) OR STEP 2 OF 5 (GOOGLE) · SIGN IN OR OWNER REGISTRATION */
+              <>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                      {mode === 'register'
+                        ? isGoogleFlow
+                          ? 'Step 2 of 5 · Owner Details'
+                          : 'Step 1 of 4 · Owner Details'
+                        : 'Restaurant Owner & Staff'}
+                    </div>
+                    {isGoogleFlow && (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        data-testid="google-step2-back-btn"
+                        onClick={() => goBackOrTo(`/register${planQuery}`)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                        <span>Back</span>
+                      </button>
+                    )}
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                    {mode === 'login' ? 'Sign in to your workspace' : 'Create your restaurant'}
+                  </h1>
+                  <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                    {mode === 'login'
+                      ? 'Enter your email and password to manage tables, kitchen queues, and billing.'
+                      : 'Enter the owner details below. Your mobile number will be verified via WhatsApp.'}
+                  </p>
+                  {mode === 'register' && selectedPlanCode && (
+                    <p className="text-xs font-medium text-amber-800 dark:text-amber-400 pt-0.5">
+                      Selected plan: {selectedPlanCode.toUpperCase()} · Monthly &amp; yearly available
+                    </p>
+                  )}
+                </div>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="mt-5 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                  >
+                    {errorMsg}
+                  </div>
+                )}
+
+                {mode === 'register' && !isGoogleFlow && (
+                  <>
+                    <div className="mt-5">
+                      <button
+                        type="button"
+                        disabled={googleLoading || loading}
+                        data-testid="auth-google-btn"
+                        onClick={handleGoogleAuth}
+                        className="w-full min-h-[46px] flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#1C242D] hover:bg-stone-50 dark:hover:bg-[#232D38] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        <GoogleBrandMark />
+                        <span>{googleLoading ? 'Opening Google Sign-In...' : 'Sign up with Google'}</span>
+                      </button>
+                    </div>
+
+                    <div className="relative flex items-center my-5">
+                      <div className="flex-1 border-t border-stone-200 dark:border-[#26303D]" />
+                      <span className="px-3 text-xs text-stone-400 dark:text-stone-500 whitespace-nowrap">
+                        or register with owner details
+                      </span>
+                      <div className="flex-1 border-t border-stone-200 dark:border-[#26303D]" />
+                    </div>
+                  </>
+                )}
+
+                {/* Form */}
+                <form
+                  onSubmit={handleStep1OrLoginSubmit}
+                  className={`${mode === 'login' || isGoogleFlow ? 'mt-6' : ''} space-y-4`}
+                >
+                  {mode === 'register' && (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="auth-fullname"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                        >
+                          Owner Full Name
+                        </label>
+                        <input
+                          id="auth-fullname"
+                          type="text"
+                          required
+                          minLength={2}
+                          autoComplete="name"
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="e.g., Ananya Sharma"
+                          className={inputClass}
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="auth-phone"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                        >
+                          Mobile Number
+                        </label>
+                        <input
+                          id="auth-phone"
+                          type="tel"
+                          required
+                          autoComplete="tel"
+                          value={phone}
+                          onChange={(e) => {
+                            setPhone(e.target.value);
+                            setOtpVerified(false);
+                          }}
+                          placeholder="+91 98765 43210"
+                          className={inputClass}
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label
+                        htmlFor="auth-email"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200"
+                      >
+                        {mode === 'register' ? 'Owner Email' : 'Work Email'}
+                      </label>
+                      {isGoogleFlow && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                          <Lock className="w-3 h-3 shrink-0" />
+                          <span>Locked to Google</span>
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      id="auth-email"
+                      type="email"
+                      required
+                      readOnly={isGoogleFlow}
+                      disabled={isGoogleFlow}
+                      aria-readonly={isGoogleFlow || undefined}
+                      autoComplete="email"
+                      value={isGoogleFlow && googleDraft ? googleDraft.email : email}
+                      onChange={(e) => {
+                        if (isGoogleFlow) return;
+                        setEmail(e.target.value);
+                        if (mode === 'register') setOtpVerified(false);
+                      }}
+                      placeholder={mode === 'register' ? 'owner@restaurant.com' : 'you@restaurant.com'}
+                      className={`${inputClass} ${
+                        isGoogleFlow
+                          ? 'opacity-80 cursor-not-allowed select-none bg-stone-50 dark:bg-[#141B23]'
+                          : ''
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label
+                        htmlFor="auth-password"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200"
+                      >
+                        Password
+                      </label>
+                      {mode === 'register' ? (
+                        <span className="text-[11px] text-stone-400 dark:text-stone-500">
+                          Min. 8 characters
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="forgot-password-link"
+                          onClick={openForgotPassword}
+                          className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="auth-password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={mode === 'register' ? 8 : 1}
+                        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={
+                          mode === 'register' ? 'Create a strong password' : 'Enter your password'
+                        }
+                        className={`${inputClass} pr-11`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {mode === 'register' && (
+                    <div>
+                      <label
+                        htmlFor="auth-confirm-password"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
+                      >
+                        Re-enter Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="auth-confirm-password"
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter your password"
+                          className={`${inputClass} pr-11 ${
+                            passwordsMismatch
+                              ? '!border-red-500 dark:!border-red-500 focus:!ring-red-500/15'
+                              : passwordsMatch
+                              ? '!border-emerald-600 dark:!border-emerald-500'
+                              : ''
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmPassword((prev) => !prev)}
+                          aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          {showConfirmPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                      {passwordsMismatch && (
+                        <p
+                          data-testid="password-mismatch-msg"
+                          className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400"
+                        >
+                          Passwords do not match.
+                        </p>
+                      )}
+                      {passwordsMatch && (
+                        <p
+                          data-testid="password-match-msg"
+                          className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Passwords match</span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="pt-1">
+                    <button
+                      type="submit"
+                      disabled={loading || googleLoading}
+                      data-testid="auth-submit-btn"
+                      className={primaryContinueBtnClass}
+                    >
+                      {mode === 'register' ? (
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <LogIn className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>
+                        {loading
+                          ? mode === 'register'
+                            ? 'Sending WhatsApp code...'
+                            : 'Signing in...'
+                          : mode === 'register'
+                          ? 'Continue to Verification'
+                          : 'Sign In to Workspace'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+
+                {mode === 'login' && (
+                  <>
+                    {/* Hairline Divider */}
+                    <div className="relative flex items-center my-5">
+                      <div className="flex-1 border-t border-stone-200 dark:border-[#26303D]" />
+                      <span className="px-3 text-xs text-stone-400 dark:text-stone-500 whitespace-nowrap">
+                        or
+                      </span>
+                      <div className="flex-1 border-t border-stone-200 dark:border-[#26303D]" />
+                    </div>
+
+                    {/* Google Sign-In Below Form on Login Page */}
+                    <div>
+                      <button
+                        type="button"
+                        disabled={googleLoading || loading}
+                        data-testid="auth-google-btn"
+                        onClick={handleGoogleAuth}
+                        className="w-full min-h-[46px] flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#1C242D] hover:bg-stone-50 dark:hover:bg-[#232D38] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        <GoogleBrandMark />
+                        <span>
+                          {googleLoading ? 'Opening Google Sign-In...' : 'Continue with Google'}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {/* Bottom Account Mode Switch */}
+                <div className="mt-5 pt-4 border-t border-stone-200/80 dark:border-[#26303D] space-y-2.5">
+                  <p className="text-center text-xs text-stone-500 dark:text-stone-400">
+                    {mode === 'login'
+                      ? 'New restaurant onboarding onto RestoCraft?'
+                      : 'Already have a registered workspace?'}
+                  </p>
+                  {mode === 'login' ? (
+                    <button
+                      type="button"
+                      data-testid="auth-switch-register-btn"
+                      onClick={() => switchMode('register')}
+                      className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Store className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                      <span>Register Restaurant</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="auth-switch-login-btn"
+                      onClick={() => switchMode('login')}
+                      className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-sm font-semibold text-stone-900 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <LogIn className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                      <span>Sign In</span>
+                    </button>
+                  )}
                 </div>
               </>
             )}
+          </div>
+        </main>
 
-            <div>
-              <label htmlFor="auth-email" className="block text-xs font-medium mb-1">
-                Work Email
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@restaurant.com"
-                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-700"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="auth-password" className="block text-xs font-medium mb-1">
-                Password
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                minLength={mode === 'register' ? 8 : 1}
-                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter your password'}
-                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-700"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading || googleLoading}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold transition-colors disabled:opacity-50"
+        {/* Clean Bottom Portal & Legal Bar */}
+        <footer className="px-4 sm:px-8 py-4 border-t border-stone-200/70 dark:border-[#232D3A] flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-stone-500 dark:text-stone-400">
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            <span>Dining customer?</span>
+            <Link
+              to="/customer"
+              className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400 hover:underline"
             >
-              {mode === 'register' ? (
-                <UserPlus className="w-4 h-4" />
-              ) : (
-                <LogIn className="w-4 h-4" />
-              )}
-              <span>
-                {loading
-                  ? mode === 'register'
-                    ? 'Creating workspace...'
-                    : 'Signing in...'
-                  : mode === 'register'
-                  ? 'Create Restaurant Account'
-                  : 'Sign In'}
-              </span>
-            </button>
-          </form>
-        </div>
-
-        <div className="text-center text-xs text-stone-500 dark:text-stone-400">
-          Are you a dining customer?{' '}
-          <Link to="/customer" className="font-semibold text-amber-700 dark:text-amber-400 hover:underline">
-            Go to the separate Customer Portal →
-          </Link>
-        </div>
+              <span>Open Customer Portal</span>
+              <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
+          <div className="flex items-center gap-3 whitespace-nowrap">
+            <Link to="/privacy" className="hover:text-stone-900 dark:hover:text-stone-200">
+              Privacy
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/terms" className="hover:text-stone-900 dark:hover:text-stone-200">
+              Terms
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/contact" className="hover:text-stone-900 dark:hover:text-stone-200">
+              Support
+            </Link>
+          </div>
+        </footer>
       </div>
     </div>
   );

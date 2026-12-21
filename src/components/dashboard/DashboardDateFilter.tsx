@@ -76,10 +76,10 @@ export function DashboardDateFilter({
   }
 
   return (
-    <div ref={containerRef} className="relative flex flex-wrap items-center gap-2">
+    <div ref={containerRef} className="relative flex flex-nowrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
       {/* Quick Segmented Pills */}
       <div
-        className="flex items-center p-1 bg-stone-200/70 dark:bg-stone-800 rounded-lg"
+        className="flex items-center p-0.5 sm:p-1 bg-stone-200/70 dark:bg-stone-800 rounded-lg shrink-0"
         role="group"
         aria-label="Quick date range presets"
       >
@@ -91,7 +91,7 @@ export function DashboardDateFilter({
               type="button"
               onClick={() => selectPreset(opt.preset)}
               aria-pressed={active}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 active
                   ? 'bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 shadow-sm'
                   : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
@@ -110,14 +110,14 @@ export function DashboardDateFilter({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+        className={`flex-1 sm:flex-initial min-w-0 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
           !isQuickBarActive
             ? 'border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
             : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
         }`}
       >
         <Calendar className="w-3.5 h-3.5 shrink-0" />
-        <span className="max-w-[165px] truncate">{extendedFilterLabel}</span>
+        <span className="truncate sm:max-w-[165px]">{extendedFilterLabel}</span>
         <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 

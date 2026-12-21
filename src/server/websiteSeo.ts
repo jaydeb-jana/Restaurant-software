@@ -14,7 +14,7 @@ import {
   type WebsitePageKey,
 } from '../lib/restaurant-website.ts';
 
-const SITE_ROUTE_REGEX = /^\/site\/([a-z0-9][a-z0-9-]{0,79})(?:\/([a-z0-9-]+))?\/?$/i;
+const SITE_ROUTE_REGEX = /^\/(?:shop|site)\/([a-z0-9][a-z0-9-]{0,79})(?:\/([a-z0-9-]+))?\/?$/i;
 
 export function parsePublicSiteRoutePath(
   pathname: string

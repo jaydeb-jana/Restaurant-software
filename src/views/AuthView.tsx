@@ -1239,12 +1239,6 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
-            <Link
-              to="/customer"
-              className="hidden sm:inline-flex items-center h-9 px-3.5 rounded-xl border border-stone-200/80 dark:border-[#242E3B] bg-white/75 dark:bg-[#141B23]/75 backdrop-blur-sm text-xs font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-white dark:hover:bg-[#1C2530] transition-all whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
-            >
-              Customer Portal
-            </Link>
           </div>
         </header>
 
@@ -2729,18 +2723,8 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
           )}
         </main>
 
-        {/* Minimal Bottom Portal & Legal Bar */}
-        <footer className="px-5 sm:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-[11px] text-stone-400 dark:text-stone-500">
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <span>Dining customer?</span>
-            <Link
-              to="/customer"
-              className="inline-flex items-center gap-1 font-medium text-stone-600 dark:text-stone-300 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
-            >
-              <span>Customer Portal</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
+        {/* Minimal Bottom Legal Bar */}
+        <footer className="px-5 sm:px-8 py-5 flex items-center justify-center sm:justify-end text-[11px] text-stone-400 dark:text-stone-500">
           <div className="flex items-center gap-3 whitespace-nowrap">
             <Link to="/privacy" className="hover:text-stone-700 dark:hover:text-stone-300 transition-colors">
               Privacy

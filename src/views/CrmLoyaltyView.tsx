@@ -396,7 +396,7 @@ export function CrmLoyaltyView() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Users & Wallets"
         description="Manage customer wallets, inspect read-only user details, resolve complaints, and audit wallet history."
@@ -404,7 +404,7 @@ export function CrmLoyaltyView() {
           <button
             type="button"
             onClick={() => setCouponModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold whitespace-nowrap shadow-xs transition-all"
           >
             <Plus className="w-3.5 h-3.5" />
             Create Coupon
@@ -412,38 +412,44 @@ export function CrmLoyaltyView() {
         }
       />
 
-      {/* Unified Single-Elevation KPI Metric Bar (Clean Hairline Dividers, Zero Clutter) */}
+      {/* Unified Minimal KPI Metric Strip */}
       <section
         data-testid="crm-users-kpi-strip"
         aria-label="Users and wallet metrics"
-        className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] grid grid-cols-2 lg:grid-cols-4 overflow-hidden"
+        className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] grid grid-cols-2 lg:grid-cols-4 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
       >
-        <div className="p-4 sm:p-5 border-b lg:border-b-0 border-r border-stone-200/80 dark:border-stone-800">
-          <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
-            Users Added
+        <div className="px-5 py-4 border-b lg:border-b-0 border-r border-stone-100 dark:border-stone-800">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+              Users Added
+            </span>
+            <Users className="w-3.5 h-3.5 text-stone-300 dark:text-stone-600" />
           </div>
           <div
             data-testid="kpi-total-users"
-            className="font-mono-num tabular-nums text-2xl font-bold text-stone-900 dark:text-stone-100 mt-1"
+            className="font-mono-num tabular-nums text-[26px] leading-tight font-semibold tracking-tight text-stone-900 dark:text-stone-100 mt-1.5"
           >
             {summary.totalUsers}
           </div>
-          <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+          <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1">
             {summary.verifiedGoogleUsers} verified Google
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 border-b lg:border-b-0 lg:border-r border-stone-200/80 dark:border-stone-800">
-          <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
-            Total Wallet Balance
+        <div className="px-5 py-4 border-b lg:border-b-0 lg:border-r border-stone-100 dark:border-stone-800">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+              Total Wallet Balance
+            </span>
+            <Wallet className="w-3.5 h-3.5 text-amber-600/60 dark:text-amber-500/60" />
           </div>
           <div
             data-testid="kpi-total-wallet"
-            className="font-mono-num tabular-nums text-2xl font-bold text-amber-800 dark:text-amber-400 mt-1"
+            className="font-mono-num tabular-nums text-[26px] leading-tight font-semibold tracking-tight text-stone-900 dark:text-stone-100 mt-1.5"
           >
             {formatInr(summary.totalWalletBalanceInr)}
           </div>
-          <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+          <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1">
             {summary.usersWithWalletBalance} active{' '}
             {summary.usersWithWalletBalance === 1 ? 'wallet' : 'wallets'}
           </div>
@@ -452,44 +458,57 @@ export function CrmLoyaltyView() {
         <button
           type="button"
           onClick={() => setTab('complaints')}
-          className="p-4 sm:p-5 text-left border-r border-stone-200/80 dark:border-stone-800 hover:bg-stone-50/80 dark:hover:bg-stone-900/40 transition-colors"
+          className="px-5 py-4 text-left border-r border-stone-100 dark:border-stone-800 hover:bg-stone-50/70 dark:hover:bg-stone-900/40 transition-colors group"
         >
-          <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
-            Open Complaints
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-300 transition-colors">
+              Open Complaints
+            </span>
+            <span
+              aria-hidden="true"
+              className={`w-2 h-2 rounded-full ${
+                openComplaintsCount > 0
+                  ? 'bg-red-500'
+                  : 'bg-emerald-500'
+              }`}
+            />
           </div>
           <div
             data-testid="kpi-open-complaints"
-            className={`font-mono-num tabular-nums text-2xl font-bold mt-1 ${
+            className={`font-mono-num tabular-nums text-[26px] leading-tight font-semibold tracking-tight mt-1.5 ${
               openComplaintsCount > 0
                 ? 'text-red-700 dark:text-red-400'
-                : 'text-emerald-700 dark:text-emerald-400'
+                : 'text-stone-900 dark:text-stone-100'
             }`}
           >
             {openComplaintsCount}
           </div>
-          <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+          <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1">
             {complaints.length} total filed
           </div>
         </button>
 
-        <div className="p-4 sm:p-5 text-left">
-          <div className="text-xs font-medium text-stone-500 dark:text-stone-400">
-            Lifetime Spend
+        <div className="px-5 py-4 text-left">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
+              Lifetime Spend
+            </span>
+            <IndianRupee className="w-3.5 h-3.5 text-stone-300 dark:text-stone-600" />
           </div>
-          <div className="font-mono-num tabular-nums text-2xl font-bold text-stone-900 dark:text-stone-100 mt-1">
+          <div className="font-mono-num tabular-nums text-[26px] leading-tight font-semibold tracking-tight text-stone-900 dark:text-stone-100 mt-1.5">
             {formatInr(summary.totalLifetimeSpendInr)}
           </div>
-          <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+          <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1">
             {summary.totalOrders} total orders
           </div>
         </div>
       </section>
 
-      {/* Compact Warm Segmented Section Switcher (Clearly Distinct from White KPI Card Above, Zero Cutoff) */}
+      {/* Clean Minimal Underline Tab Bar */}
       <nav
         aria-label="Users and operations sections"
         data-testid="crm-section-nav"
-        className="rounded-2xl bg-[#EFECE6] dark:bg-stone-900/90 p-1.5 border border-stone-200/80 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1"
+        className="border-b border-stone-200/90 dark:border-stone-800 flex items-center gap-1 overflow-x-auto no-scrollbar -mx-1 px-1"
       >
         {tabItems.map((t) => {
           const active = tab === t.id;
@@ -499,41 +518,41 @@ export function CrmLoyaltyView() {
               type="button"
               data-testid={`crm-tab-${t.id}`}
               onClick={() => setTab(t.id)}
-              className={`h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold transition-all ${
+              className={`relative h-10 px-3 inline-flex items-center gap-2 text-xs whitespace-nowrap shrink-0 transition-colors ${
                 active
-                  ? 'bg-amber-700 text-white shadow-xs'
-                  : 'text-stone-700 dark:text-stone-300 hover:bg-white/75 dark:hover:bg-stone-800/80 hover:text-stone-950 dark:hover:text-stone-100'
+                  ? 'font-semibold text-stone-900 dark:text-stone-100'
+                  : 'font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
               }`}
             >
-              <span className="inline-flex items-center gap-1.5 min-w-0">
-                <span
-                  className={
-                    active ? 'text-amber-100' : 'text-stone-500 dark:text-stone-400'
-                  }
-                >
-                  {t.icon}
-                </span>
-                <span className="truncate">{t.label}</span>
+              <span
+                className={
+                  active ? 'text-amber-700 dark:text-amber-400' : 'text-stone-400 dark:text-stone-500'
+                }
+              >
+                {t.icon}
               </span>
-              <span className="inline-flex items-center gap-1 shrink-0">
-                {t.alertCount && t.alertCount > 0 ? (
-                  <span
-                    aria-label={`${t.alertCount} open`}
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      active ? 'bg-amber-200' : 'bg-red-600 dark:bg-red-400'
-                    }`}
-                  />
-                ) : null}
+              <span>{t.label}</span>
+              {t.alertCount && t.alertCount > 0 ? (
                 <span
-                  className={`font-mono-num tabular-nums text-[11px] font-bold px-1.5 py-0.5 rounded-md ${
-                    active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-white/80 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
-                  }`}
-                >
-                  {t.count}
-                </span>
+                  aria-label={`${t.alertCount} open`}
+                  className="w-1.5 h-1.5 rounded-full bg-red-600 dark:bg-red-400 shrink-0"
+                />
+              ) : null}
+              <span
+                className={`font-mono-num tabular-nums text-[11px] ${
+                  active
+                    ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                    : 'text-stone-400 dark:text-stone-500'
+                }`}
+              >
+                {t.count}
               </span>
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-2 right-2 bottom-0 h-[2px] rounded-full bg-amber-700 dark:bg-amber-500"
+                />
+              )}
             </button>
           );
         })}
@@ -543,58 +562,69 @@ export function CrmLoyaltyView() {
       {isLoading || !data ? (
         <SkeletonBlock rows={5} />
       ) : tab === 'users' ? (
-        <section className="space-y-4">
-          {/* User Search Bar */}
+        <section className="space-y-3.5">
+          {/* Minimal Inline User Search Bar */}
           <div
             data-testid="users-search-bar"
-            className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-3.5 sm:p-4"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
           >
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  aria-label="Search users by name, WhatsApp, or email"
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search name, WhatsApp, email..."
-                  className="w-full h-10 pl-8 pr-3 text-xs rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-900"
-                />
-              </div>
+            <div className="relative flex-1 max-w-md min-w-0">
+              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                aria-label="Search users by name, WhatsApp, or email"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Search name, WhatsApp, email..."
+                className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+              />
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
               {userSearch.trim() && (
                 <button
                   type="button"
                   data-testid="user-search-clear"
                   onClick={() => setUserSearch('')}
-                  className="h-10 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap"
+                  className="h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Clear</span>
                 </button>
               )}
+              {customers.length > 0 && (
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-stone-400 dark:text-stone-500">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>Read-only details</span>
+                </span>
+              )}
             </div>
           </div>
 
           {filteredCustomers.length === 0 ? (
-            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-8">
-              <EmptyState
-                title="No users found"
-                description={
-                  customers.length === 0
-                    ? 'Users appear automatically when customers sign in via your QR menu or place orders.'
-                    : 'Try clearing your search to view all users.'
-                }
-              />
+            <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] py-16 px-6 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+              <div className="flex flex-col items-center text-center max-w-sm mx-auto">
+                <div className="w-11 h-11 rounded-full bg-stone-100 dark:bg-stone-800/80 border border-stone-200/60 dark:border-stone-700/60 flex items-center justify-center text-stone-400 dark:text-stone-500 mb-3.5">
+                  <Users className="w-5 h-5" />
+                </div>
+                <EmptyState
+                  title="No users found"
+                  description={
+                    customers.length === 0
+                      ? 'Users appear automatically when customers sign in via your QR menu or place orders.'
+                      : 'Try clearing your search to view all users.'
+                  }
+                />
+              </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden">
-              <div className="px-4 sm:px-5 py-2.5 border-b border-stone-100 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
+            <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <div className="px-5 py-2.5 border-b border-stone-100 dark:border-stone-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
                 <span>
-                  Showing <strong className="text-stone-800 dark:text-stone-200">{filteredCustomers.length}</strong> of{' '}
+                  Showing <strong className="font-semibold text-stone-800 dark:text-stone-200">{filteredCustomers.length}</strong> of{' '}
                   {customers.length} registered {customers.length === 1 ? 'user' : 'users'}
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span className="inline-flex items-center gap-1.5 text-stone-400 dark:text-stone-500">
+                  <Lock className="w-3 h-3 shrink-0" />
                   <span>Details are read-only · Only balance can be updated</span>
                 </span>
               </div>
@@ -603,13 +633,13 @@ export function CrmLoyaltyView() {
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-stone-200/80 dark:border-stone-800 text-xs text-stone-500 dark:text-stone-400">
-                      <th className="py-3 px-5 font-medium">User</th>
-                      <th className="py-3 px-4 font-medium">Joined & Tier</th>
-                      <th className="py-3 px-4 font-medium text-right">Orders</th>
-                      <th className="py-3 px-4 font-medium text-right">Spend</th>
-                      <th className="py-3 px-4 font-medium text-right">Balance</th>
-                      <th className="py-3 px-5 font-medium text-right">Actions</th>
+                    <tr className="border-b border-stone-100 dark:border-stone-800 bg-stone-50/40 dark:bg-stone-900/20 text-[11px] uppercase tracking-[0.04em] text-stone-400 dark:text-stone-500">
+                      <th className="py-2.5 px-5 font-medium">User</th>
+                      <th className="py-2.5 px-4 font-medium">Joined & Tier</th>
+                      <th className="py-2.5 px-4 font-medium text-right">Orders</th>
+                      <th className="py-2.5 px-4 font-medium text-right">Spend</th>
+                      <th className="py-2.5 px-4 font-medium text-right">Balance</th>
+                      <th className="py-2.5 px-5 font-medium text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100 dark:divide-stone-800 text-sm">
@@ -680,25 +710,25 @@ export function CrmLoyaltyView() {
                                 type="button"
                                 data-testid={`view-customer-details-${c.id}`}
                                 onClick={() => setDetailsCustomer(c)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors whitespace-nowrap"
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-stone-200/80 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap"
                               >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>View Details</span>
+                                <Eye className="w-3.5 h-3.5 text-stone-400" />
+                                <span>Details</span>
                               </button>
                               <button
                                 type="button"
                                 data-testid={`view-customer-activity-${c.id}`}
                                 onClick={() => setActivityCustomer(c)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors whitespace-nowrap"
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-transparent hover:border-stone-200/80 dark:hover:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap"
                               >
-                                <Activity className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                                <Activity className="w-3.5 h-3.5 text-amber-700/80 dark:text-amber-400" />
                                 <span>Activity</span>
                               </button>
                               <button
                                 type="button"
                                 data-testid={`update-customer-balance-${c.id}`}
                                 onClick={() => setBalanceCustomer(c)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shadow-xs"
                               >
                                 <IndianRupee className="w-3 h-3" />
                                 <span>Update Balance</span>
@@ -862,11 +892,16 @@ export function CrmLoyaltyView() {
           </div>
 
           {filteredComplaints.length === 0 ? (
-            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-8">
-              <EmptyState
-                title="No complaints in this view"
-                description="When customers submit a complaint from their QR account, it appears here immediately so you can manage and resolve it."
-              />
+            <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] py-16 px-6 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+              <div className="flex flex-col items-center text-center max-w-sm mx-auto">
+                <div className="w-11 h-11 rounded-full bg-stone-100 dark:bg-stone-800/80 border border-stone-200/60 dark:border-stone-700/60 flex items-center justify-center text-stone-400 dark:text-stone-500 mb-3.5">
+                  <MessageSquareWarning className="w-5 h-5" />
+                </div>
+                <EmptyState
+                  title="No complaints in this view"
+                  description="When customers submit a complaint from their QR account, it appears here immediately so you can manage and resolve it."
+                />
+              </div>
             </div>
           ) : (
             <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] divide-y divide-stone-100 dark:divide-stone-800">
@@ -990,11 +1025,16 @@ export function CrmLoyaltyView() {
           </div>
 
           {filteredWalletTransactions.length === 0 ? (
-            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-8">
-              <EmptyState
-                title="No wallet transactions yet"
-                description="Every balance credit, cashback, refund, or deduction will be recorded here automatically."
-              />
+            <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] py-16 px-6 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+              <div className="flex flex-col items-center text-center max-w-sm mx-auto">
+                <div className="w-11 h-11 rounded-full bg-stone-100 dark:bg-stone-800/80 border border-stone-200/60 dark:border-stone-700/60 flex items-center justify-center text-stone-400 dark:text-stone-500 mb-3.5">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <EmptyState
+                  title="No wallet transactions yet"
+                  description="Every balance credit, cashback, refund, or deduction will be recorded here automatically."
+                />
+              </div>
             </div>
           ) : (
             <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] divide-y divide-stone-100 dark:divide-stone-800">
@@ -1063,11 +1103,16 @@ export function CrmLoyaltyView() {
         </section>
       ) : tab === 'coupons' ? (
         coupons.length === 0 ? (
-          <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-8">
-            <EmptyState
-              title="No promotional coupons yet"
-              description="Create your first festive or first-order discount coupon to boost repeat dining."
-            />
+          <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] py-16 px-6 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+            <div className="flex flex-col items-center text-center max-w-sm mx-auto">
+              <div className="w-11 h-11 rounded-full bg-stone-100 dark:bg-stone-800/80 border border-stone-200/60 dark:border-stone-700/60 flex items-center justify-center text-stone-400 dark:text-stone-500 mb-3.5">
+                <Tag className="w-5 h-5" />
+              </div>
+              <EmptyState
+                title="No promotional coupons yet"
+                description="Create your first festive or first-order discount coupon to boost repeat dining."
+              />
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1163,11 +1208,16 @@ export function CrmLoyaltyView() {
           </div>
 
           {filteredFeedback.length === 0 ? (
-            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-8">
-              <EmptyState
-                title="No dining reviews found"
-                description="Verified customer ratings submitted after orders will appear here."
-              />
+            <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] py-16 px-6 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+              <div className="flex flex-col items-center text-center max-w-sm mx-auto">
+                <div className="w-11 h-11 rounded-full bg-stone-100 dark:bg-stone-800/80 border border-stone-200/60 dark:border-stone-700/60 flex items-center justify-center text-stone-400 dark:text-stone-500 mb-3.5">
+                  <Star className="w-5 h-5" />
+                </div>
+                <EmptyState
+                  title="No dining reviews found"
+                  description="Verified customer ratings submitted after orders will appear here."
+                />
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

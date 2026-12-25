@@ -16,7 +16,6 @@ import {
   Sun,
   LogOut,
   ExternalLink,
-  Shield,
   MoreHorizontal,
   Plug,
 } from 'lucide-react';
@@ -24,6 +23,7 @@ import { auth } from '../lib/firebase';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
 import { getInitials, type AdminOverviewPayload, type AdminTabId } from '../components/admin/adminTypes';
+import { AdminBrandLogo } from '../components/admin/AdminBrandLogo';
 import { SuperAdminView } from './SuperAdminView';
 
 interface NavItem {
@@ -218,13 +218,16 @@ export function AdminConsoleShell({
     <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Dedicated Admin Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 lg:left-0 bg-white dark:bg-[#111827] border-r border-slate-200/90 dark:border-slate-800 z-30">
-        <div className="h-14 px-5 flex items-center gap-2.5 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
-          <span className="w-7 h-7 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center shrink-0">
-            <Shield className="w-4 h-4" />
-          </span>
-          <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-            RestoCraft Admin
-          </span>
+        <div className="h-14 px-4 flex items-center gap-3 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
+          <AdminBrandLogo size="md" />
+          <div className="min-w-0 leading-tight">
+            <div className="text-[13.5px] font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+              RestoCraft
+            </div>
+            <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+              Admin Portal
+            </div>
+          </div>
         </div>
         {renderSidebarNav()}
         {renderSidebarFooter()}
@@ -239,13 +242,16 @@ export function AdminConsoleShell({
           />
           <aside className="relative w-72 max-w-[82vw] h-full bg-white dark:bg-[#111827] border-r border-slate-200 dark:border-slate-800 flex flex-col z-10 shadow-xl">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center shrink-0">
-                  <Shield className="w-4 h-4" />
-                </span>
-                <span className="text-sm font-bold tracking-tight whitespace-nowrap">
-                  RestoCraft Admin
-                </span>
+              <div className="flex items-center gap-3 min-w-0">
+                <AdminBrandLogo size="md" />
+                <div className="min-w-0 leading-tight">
+                  <div className="text-[13.5px] font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                    RestoCraft
+                  </div>
+                  <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                    Admin Portal
+                  </div>
+                </div>
               </div>
               <button
                 type="button"

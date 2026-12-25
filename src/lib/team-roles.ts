@@ -4,14 +4,17 @@ export type AssignableTeamRoleId = Exclude<TeamRoleId, 'owner'>;
 export type PermissionKey =
   | 'orders:place'
   | 'orders:accept'
+  | 'orders:cancel'
   | 'kitchen:cook'
   | 'menu:availability'
   | 'menu:manage'
   | 'waiter:serve'
   | 'tables:clean'
   | 'guest:calls'
-  | 'payments:collect'
+  | 'tables:view'
   | 'tables:manage'
+  | 'payments:collect'
+  | 'payments:refund'
   | 'crm:manage'
   | 'website:manage'
   | 'team:manage'
@@ -36,8 +39,14 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   },
   {
     key: 'orders:accept',
-    label: 'Take & approve orders',
-    description: 'Accept incoming orders and send them to the kitchen.',
+    label: 'Accept incoming orders',
+    description: 'Approve new QR or online orders and send them to the kitchen.',
+    group: 'Orders & Floor',
+  },
+  {
+    key: 'orders:cancel',
+    label: 'Reject / Cancel orders',
+    description: 'Reject new orders, cancel active orders, or block spam orders.',
     group: 'Orders & Floor',
   },
   {
@@ -59,9 +68,15 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
     group: 'Orders & Floor',
   },
   {
+    key: 'tables:view',
+    label: 'View floor & seat guests',
+    description: 'See table status, seat guests, and move orders between tables.',
+    group: 'Orders & Floor',
+  },
+  {
     key: 'tables:manage',
-    label: 'Manage tables & areas',
-    description: 'View, assign, edit, and organize dining tables.',
+    label: 'Edit tables & floor setup',
+    description: 'Add, edit, or delete dining tables, seat counts, and floor areas.',
     group: 'Orders & Floor',
   },
   {
@@ -84,8 +99,14 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   },
   {
     key: 'payments:collect',
-    label: 'Collect payments',
-    description: 'Collect cash, UPI, card, or wallet payments and issue bills.',
+    label: 'Collect payments & bills',
+    description: 'Take cash, UPI, card, or wallet payments and print customer bills.',
+    group: 'Billing & Guests',
+  },
+  {
+    key: 'payments:refund',
+    label: 'Refunds, discounts & void bills',
+    description: 'Give discounts, refund paid orders, or void/delete bills.',
     group: 'Billing & Guests',
   },
   {
@@ -96,8 +117,8 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   },
   {
     key: 'whatsapp:manage',
-    label: 'WhatsApp tools',
-    description: 'Manage connected WhatsApp business messaging.',
+    label: 'Integrations & gateways',
+    description: 'Manage WhatsApp messaging and payment gateways (Razorpay & Pay0 UPI).',
     group: 'Billing & Guests',
   },
   {
@@ -161,6 +182,7 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
       '/menu',
       '/crm',
       '/whatsapp',
+      '/integrations',
       '/ai-advisor',
       '/website',
       '/settings',
@@ -189,6 +211,7 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
       '/menu',
       '/crm',
       '/whatsapp',
+      '/integrations',
       '/ai-advisor',
       '/website',
       '/settings',
@@ -209,8 +232,8 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     defaultPermissions: [
       'orders:place',
       'orders:accept',
+      'tables:view',
       'payments:collect',
-      'tables:manage',
       'crm:manage',
       'analytics:view',
     ],
@@ -239,7 +262,7 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
       'Places new orders, receives kitchen pickup alerts, delivers food to tables, and collects payments.',
     accessSummary: 'Place Orders · Serve Food · Payments',
     allowedRoutes: ['/waiter', '/tables', '/pos', '/orders'],
-    defaultPermissions: ['orders:place', 'waiter:serve', 'payments:collect', 'tables:manage'],
+    defaultPermissions: ['orders:place', 'waiter:serve', 'tables:view', 'payments:collect'],
     badgeClass:
       'bg-violet-100 text-violet-900 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800/70',
     sortOrder: 4,
@@ -420,7 +443,13 @@ export function canAccessRoute(
     return permSet.has('orders:place') || permSet.has('orders:accept') || permSet.has('payments:collect');
   }
   if (matches('/orders')) {
-    return permSet.has('orders:accept') || permSet.has('orders:place') || permSet.has('payments:collect');
+    return (
+      permSet.has('orders:accept') ||
+      permSet.has('orders:place') ||
+      permSet.has('orders:cancel') ||
+      permSet.has('payments:collect') ||
+      permSet.has('payments:refund')
+    );
   }
   if (matches('/kds')) {
     return permSet.has('kitchen:cook');
@@ -430,6 +459,7 @@ export function canAccessRoute(
   }
   if (matches('/tables')) {
     return (
+      permSet.has('tables:view') ||
       permSet.has('tables:manage') ||
       permSet.has('tables:clean') ||
       permSet.has('guest:calls') ||
@@ -444,7 +474,7 @@ export function canAccessRoute(
   if (matches('/crm')) {
     return permSet.has('crm:manage');
   }
-  if (matches('/whatsapp')) {
+  if (matches('/whatsapp') || matches('/integrations')) {
     return permSet.has('whatsapp:manage');
   }
   if (matches('/ai-advisor')) {
@@ -478,6 +508,7 @@ export function getDefaultRouteForRole(
     '/tables',
     '/menu',
     '/crm',
+    '/whatsapp',
     '/website',
     '/settings/team',
   ];
@@ -589,6 +620,9 @@ export function validateTeamUpdateGuardrails(params: {
   return { ok: true };
 }
 
+export const TEAM_INVITE_TTL_HOURS = 48;
+export const TEAM_INVITE_TTL_MS = TEAM_INVITE_TTL_HOURS * 60 * 60 * 1000;
+
 export function buildInviteUrl(origin: string, token: string): string {
   const cleanOrigin = origin.replace(/\/+$/, '');
   return `${cleanOrigin}/invite/${encodeURIComponent(token)}`;
@@ -615,3 +649,66 @@ export function buildWhatsAppInviteUrl(params: {
   }
   return `https://wa.me/?text=${encoded}`;
 }
+
+export interface PermissionChangeSummary {
+  changed: boolean;
+  roleChanged: boolean;
+  added: number;
+  removed: number;
+  total: number;
+  title: string;
+  description: string;
+}
+
+export function summarizePermissionChange(
+  prev: { role?: string | null; permissions?: string[] | null },
+  next: { role?: string | null; permissions?: string[] | null }
+): PermissionChangeSummary | null {
+  const prevRole = (prev.role || '').trim().toLowerCase();
+  const nextRole = (next.role || '').trim().toLowerCase();
+  const prevSet = new Set(resolveEffectivePermissions(prevRole, prev.permissions));
+  const nextList = resolveEffectivePermissions(nextRole, next.permissions);
+  const nextSet = new Set(nextList);
+
+  let added = 0;
+  let removed = 0;
+  for (const key of nextSet) {
+    if (!prevSet.has(key)) added += 1;
+  }
+  for (const key of prevSet) {
+    if (!nextSet.has(key)) removed += 1;
+  }
+
+  const roleChanged = Boolean(prevRole && nextRole && prevRole !== nextRole);
+  if (!roleChanged && added === 0 && removed === 0) {
+    return null;
+  }
+
+  const nextRoleLabel = getRoleMeta(nextRole).label;
+  if (roleChanged) {
+    return {
+      changed: true,
+      roleChanged: true,
+      added,
+      removed,
+      total: nextList.length,
+      title: `Role updated to ${nextRoleLabel}`,
+      description: `Your workspace now has ${nextList.length} permission${nextList.length === 1 ? '' : 's'} enabled.`,
+    };
+  }
+
+  const deltaParts: string[] = [];
+  if (added > 0) deltaParts.push(`+${added} added`);
+  if (removed > 0) deltaParts.push(`-${removed} removed`);
+
+  return {
+    changed: true,
+    roleChanged: false,
+    added,
+    removed,
+    total: nextList.length,
+    title: 'Your permissions were updated',
+    description: `${deltaParts.join(', ')} · ${nextList.length} enabled now.`,
+  };
+}
+

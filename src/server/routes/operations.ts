@@ -24,7 +24,7 @@ import {
   customerWalletTransactions,
   staffTasks,
 } from '../../db/schema.ts';
-import { and, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import {
   AuthedRequest,
   requireAnyPermission,
@@ -55,6 +55,11 @@ import {
 } from '../../lib/qr-area-helpers.ts';
 import { normalizeTableShapeSpec } from '../../lib/table-geometry.ts';
 import {
+  checkCustomerRestriction,
+  extractClientDeviceId,
+  recordCustomerDeviceTouch,
+} from '../customerAccess.ts';
+import {
   createNotification,
   creditCustomerLoyalty,
   deductRecipeInventoryForOrder,
@@ -64,6 +69,26 @@ import {
 import { emitOrderRoomEvent, emitTenantEvent } from '../realtime.ts';
 import { getPlatformSettings } from '../platformSettingsStore.ts';
 import { synthesizeSoundboxVoice } from '../tts.ts';
+import {
+  AUTO_ACCEPT_MAX_DELAY_SECONDS,
+  AUTO_ACCEPT_MIN_DELAY_SECONDS,
+  formatAcceptDelayLong,
+  normalizeAutoAcceptConfig,
+} from '../../lib/auto-accept.ts';
+import {
+  cancelAutoAcceptTimer,
+  handleNewOrderAutoAccept,
+  syncAutoAcceptForTenant,
+} from '../autoAcceptService.ts';
+import { extractRequestAuditMeta } from '../auditLog.ts';
+import {
+  clearOrderRiskAsPrepaid,
+  evaluateIncomingOrderRisk,
+  loadRiskAssessmentsForOrders,
+  markOrderAutoAccepted,
+  markOrderVerified,
+  recordOrderRiskAssessment,
+} from '../orderRiskService.ts';
 
 export const operationsRouter = Router();
 
@@ -107,8 +132,12 @@ const createOrderSchema = z.object({
 async function hydrateOrders(orderRows: Array<typeof orders.$inferSelect>, tenantId: number) {
   if (orderRows.length === 0) return [];
   const orderIds = orderRows.map((o) => o.id);
-  const [itemsRows, paymentRows, historyRows, tableRows] = await Promise.all([
-    db.select().from(orderItems).where(and(eq(orderItems.tenantId, tenantId), inArray(orderItems.orderId, orderIds))),
+  const [itemsRows, paymentRows, historyRows, tableRows, riskMap] = await Promise.all([
+    db
+      .select()
+      .from(orderItems)
+      .where(and(eq(orderItems.tenantId, tenantId), inArray(orderItems.orderId, orderIds)))
+      .orderBy(asc(orderItems.id)),
     db.select().from(payments).where(and(eq(payments.tenantId, tenantId), inArray(payments.orderId, orderIds))),
     db
       .select()
@@ -116,6 +145,7 @@ async function hydrateOrders(orderRows: Array<typeof orders.$inferSelect>, tenan
       .where(and(eq(orderStatusHistory.tenantId, tenantId), inArray(orderStatusHistory.orderId, orderIds)))
       .orderBy(desc(orderStatusHistory.createdAt)),
     db.select().from(diningTables).where(eq(diningTables.tenantId, tenantId)),
+    loadRiskAssessmentsForOrders(tenantId, orderIds),
   ]);
 
   const tableMap = new Map(tableRows.map((t) => [t.id, t]));
@@ -142,6 +172,7 @@ async function hydrateOrders(orderRows: Array<typeof orders.$inferSelect>, tenan
       paidInr,
       balanceDueInr: roundInr(Math.max(0, ord.totalInr - paidInr)),
       statusHistory: history,
+      riskAssessment: riskMap.get(ord.id) || null,
     };
   });
 }
@@ -152,8 +183,13 @@ async function placeValidatedOrder(params: {
   actorEmail: string;
   actorRole: string;
   payload: z.infer<typeof createOrderSchema>;
+  reqMeta?: {
+    deviceId?: string;
+    ipAddress?: string;
+    sessionKey?: string;
+  };
 }) {
-  const { tenantId, payload, actorName, actorEmail, actorRole } = params;
+  const { tenantId, payload, actorName, actorEmail, actorRole, reqMeta } = params;
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
   if (!tenant) throw new Error('Restaurant tenant not found.');
@@ -404,13 +440,39 @@ async function placeValidatedOrder(params: {
     manualDiscountInr: payload.manualDiscountInr || 0,
   });
 
-  const orderNumber = `ORD-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}${Math.floor(10 + Math.random() * 89)}`;
-  const initialStatus = payload.holdOrder ? 'held' : 'new';
-
   let paymentStatus: 'unpaid' | 'partial' | 'paid' = 'unpaid';
   if (payload.payment) {
     paymentStatus = payload.payment.amountInr >= totals.totalInr - 0.5 ? 'paid' : 'partial';
   }
+  const isPrepaidOnline =
+    paymentStatus === 'paid' && Boolean(payload.payment && payload.payment.method !== 'cash');
+  const autoAcceptCfg = normalizeAutoAcceptConfig(tenant.socialLinksJson?.autoAcceptOrders);
+  const sendPaidDirectToKitchen =
+    isPrepaidOnline && Boolean(autoAcceptCfg.autoSendPaidToKitchen) && !payload.holdOrder;
+
+  const riskResult = payload.holdOrder
+    ? null
+    : await evaluateIncomingOrderRisk({
+        tenantId,
+        orderType: payload.orderType,
+        actorRole,
+        totalInr: totals.totalInr,
+        isPrepaidOnline,
+        tableId: table?.id ?? null,
+        customTableLabel: payload.customTableLabel || '',
+        customZoneName: payload.customZoneName || '',
+        deviceId: reqMeta?.deviceId || '',
+        ipAddress: reqMeta?.ipAddress || '',
+        sessionKey: reqMeta?.sessionKey || actorEmail || '',
+      });
+
+  const isFlaggedForVerification = riskResult?.verdict === 'flagged';
+  const orderNumber = `ORD-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}${Math.floor(10 + Math.random() * 89)}`;
+  const initialStatus = payload.holdOrder || isFlaggedForVerification
+    ? 'held'
+    : sendPaidDirectToKitchen
+    ? 'accepted'
+    : 'new';
 
   const [createdOrder] = await db
     .insert(orders)
@@ -459,14 +521,32 @@ async function placeValidatedOrder(params: {
     }))
   );
 
+  if (riskResult) {
+    await recordOrderRiskAssessment({
+      tenantId,
+      orderId: createdOrder.id,
+      risk: riskResult,
+    });
+    if (sendPaidDirectToKitchen) {
+      await markOrderAutoAccepted(tenantId, createdOrder.id);
+    }
+  }
+
   await db.insert(orderStatusHistory).values({
     tenantId,
     orderId: createdOrder.id,
     fromStatus: '',
     toStatus: initialStatus,
-    changedByName: actorName,
-    note:
-      payload.orderType === 'qr_table'
+    changedByName: isFlaggedForVerification
+      ? 'Auto Filter'
+      : sendPaidDirectToKitchen
+      ? 'Online Payment'
+      : actorName,
+    note: isFlaggedForVerification
+      ? `Held for verification: ${riskResult!.reasons.map((r) => r.label).join(', ')}`
+      : sendPaidDirectToKitchen
+      ? 'Sent directly to Kitchen — paid online in full'
+      : payload.orderType === 'qr_table'
         ? `Placed via Table ${table?.tableNumber || ''} QR Menu`
         : `Order created (${payload.orderType.replace(/_/g, ' ')})`,
   });
@@ -573,9 +653,52 @@ async function placeValidatedOrder(params: {
     }
   }
 
+  if (sendPaidDirectToKitchen) {
+    await deductRecipeInventoryForOrder(tenantId, branch.id, createdOrder.id, 'Online Payment');
+  }
+
   const [hydrated] = await hydrateOrders([createdOrder], tenantId);
 
-  if (!payload.holdOrder) {
+  if (isFlaggedForVerification && riskResult) {
+    const reasonSummary = riskResult.reasons.map((r) => r.label).join(', ');
+    await Promise.all([
+      createNotification({
+        tenantId,
+        branchId: branch.id,
+        targetRole: 'manager',
+        title: `Verification Needed: ${orderNumber} (Risk ${riskResult.riskScore})`,
+        message: `${reasonSummary} — held from Kitchen until verified.`,
+        type: 'order',
+      }),
+      createNotification({
+        tenantId,
+        branchId: branch.id,
+        targetRole: 'waiter',
+        title: `Check Table: ${orderNumber} (${reasonSummary})`,
+        message: `${table ? `Table ${table.tableNumber} · ` : ''}${preparedLines.length} item(s) · ₹${totals.totalInr} — please verify guest before cooking.`,
+        type: 'order',
+      }),
+    ]);
+  } else if (sendPaidDirectToKitchen) {
+    await Promise.all([
+      createNotification({
+        tenantId,
+        branchId: branch.id,
+        targetRole: 'kitchen',
+        title: `Paid Order ${orderNumber} — Direct to Kitchen`,
+        message: `${table ? `Table ${table.tableNumber} · ` : ''}${preparedLines.length} item(s) · ₹${totals.totalInr} (paid online) — ready to prepare.`,
+        type: 'kitchen',
+      }),
+      createNotification({
+        tenantId,
+        branchId: branch.id,
+        targetRole: 'manager',
+        title: `Order ${orderNumber} Sent to Kitchen (Paid Online)`,
+        message: `${table ? `Table ${table.tableNumber} · ` : ''}₹${totals.totalInr} paid online — bypassed pending approval.`,
+        type: 'order',
+      }),
+    ]);
+  } else if (!payload.holdOrder) {
     await createNotification({
       tenantId,
       branchId: branch.id,
@@ -590,13 +713,28 @@ async function placeValidatedOrder(params: {
     tenantId,
     actorEmail,
     actorRole,
-    action: 'ORDER_CREATED',
+    action: isFlaggedForVerification
+      ? 'ORDER_FLAGGED_VERIFICATION'
+      : sendPaidDirectToKitchen
+      ? 'ORDER_SENT_TO_KITCHEN_PAID'
+      : 'ORDER_CREATED',
     entityType: 'order',
     entityId: createdOrder.id,
-    details: `${orderNumber} (${payload.orderType}) total ₹${totals.totalInr}`,
+    details: isFlaggedForVerification && riskResult
+      ? `${orderNumber} held for verification (${riskResult.reasons.map((r) => r.label).join(', ')}, score ${riskResult.riskScore})`
+      : sendPaidDirectToKitchen
+      ? `${orderNumber} sent directly to Kitchen (fully paid online, ₹${totals.totalInr})`
+      : `${orderNumber} (${payload.orderType}) total ₹${totals.totalInr}`,
   });
 
   emitTenantEvent(tenantId, 'order:created', hydrated);
+  if (!payload.holdOrder && !isFlaggedForVerification && !sendPaidDirectToKitchen) {
+    void handleNewOrderAutoAccept({
+      tenantId,
+      orderId: createdOrder.id,
+      createdAt: createdOrder.createdAt,
+    });
+  }
   return hydrated;
 }
 
@@ -1025,6 +1163,20 @@ operationsRouter.patch('/qr/:token/customer-profile', async (req, res) => {
     }
 
     const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+    const restriction = await checkCustomerRestriction({
+      tenantId: target.tenantId,
+      customerId: customerRecord.id,
+      userUid: googleUser.uid,
+      email: googleUser.email,
+      deviceId: extractClientDeviceId(req),
+    });
+    if (restriction.blocked) {
+      return res.status(403).json({
+        code: restriction.status === 'suspended' ? 'CUSTOMER_SUSPENDED' : 'CUSTOMER_BLOCKED',
+        error: restriction.message,
+      });
+    }
+    void recordCustomerDeviceTouch(target.tenantId, customerRecord.id, req);
     const updates: Partial<typeof customers.$inferInsert> = {};
 
     if (typeof parsed.data.fullName === 'string') {
@@ -1139,6 +1291,20 @@ operationsRouter.post('/qr/:token/complaints', async (req, res) => {
     }
 
     const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+    const restriction = await checkCustomerRestriction({
+      tenantId: target.tenantId,
+      customerId: customerRecord.id,
+      userUid: googleUser.uid,
+      email: googleUser.email,
+      deviceId: extractClientDeviceId(req),
+    });
+    if (restriction.blocked) {
+      return res.status(403).json({
+        code: restriction.status === 'suspended' ? 'CUSTOMER_SUSPENDED' : 'CUSTOMER_BLOCKED',
+        error: restriction.message,
+      });
+    }
+    void recordCustomerDeviceTouch(target.tenantId, customerRecord.id, req);
 
     let verifiedOrderId: number | null = null;
     let linkedOrderNumber = '';
@@ -1312,6 +1478,21 @@ operationsRouter.post('/qr/:token/order', async (req: AuthedRequest, res) => {
       });
     }
 
+    const orderRestriction = await checkCustomerRestriction({
+      tenantId: target.tenantId,
+      userUid: googleUser.uid,
+      email: googleUser.email,
+      deviceId: extractClientDeviceId(req),
+    });
+    if (orderRestriction.blocked) {
+      return res.status(403).json({
+        code: orderRestriction.status === 'suspended' ? 'CUSTOMER_SUSPENDED' : 'CUSTOMER_BLOCKED',
+        error: orderRestriction.message,
+      });
+    }
+    const existingOrderCustomer = await findOrCreateQrCustomer(target.tenantId, googleUser);
+    void recordCustomerDeviceTouch(target.tenantId, existingOrderCustomer.id, req);
+
     const bodySchema = z.object({
       orderType: z.enum(['qr_table', 'takeaway', 'delivery']).default('qr_table'),
       tableNumber: z.string().trim().max(24).optional(),
@@ -1368,11 +1549,17 @@ operationsRouter.post('/qr/:token/order', async (req: AuthedRequest, res) => {
       });
     }
 
+    const qrAuditMeta = extractRequestAuditMeta(req);
     let hydrated = await placeValidatedOrder({
       tenantId: target.tenantId,
       actorName: customerRecord.fullName,
       actorEmail: googleUser.email,
       actorRole: 'customer',
+      reqMeta: {
+        deviceId: extractClientDeviceId(req),
+        ipAddress: qrAuditMeta.ipAddress || '',
+        sessionKey: googleUser.uid || googleUser.email,
+      },
       payload: {
         branchId: target.branchId,
         orderType: parsed.data.orderType,
@@ -1451,21 +1638,91 @@ operationsRouter.post('/qr/:token/order', async (req: AuthedRequest, res) => {
 
           const nextPaymentStatus =
             debitAmount >= hydrated.totalInr - 0.01 ? 'paid' : 'partial';
+          const [tenantSettingsRow] = await db
+            .select({ socialLinksJson: tenants.socialLinksJson })
+            .from(tenants)
+            .where(eq(tenants.id, target.tenantId))
+            .limit(1);
+          const tenantOrderRules = normalizeAutoAcceptConfig(
+            tenantSettingsRow?.socialLinksJson?.autoAcceptOrders
+          );
+          const sendPaidDirectToKitchen =
+            nextPaymentStatus === 'paid' &&
+            Boolean(tenantOrderRules.autoSendPaidToKitchen) &&
+            (hydrated.status === 'new' || hydrated.status === 'held');
+          const releaseFromHold =
+            !sendPaidDirectToKitchen &&
+            nextPaymentStatus === 'paid' &&
+            hydrated.status === 'held' &&
+            hydrated.riskAssessment?.verdict === 'flagged';
+          const previousStatus = hydrated.status;
+
           const [updatedOrderRow] = await db
             .update(orders)
             .set({
               paymentStatus: nextPaymentStatus,
+              ...(sendPaidDirectToKitchen
+                ? { status: 'accepted' }
+                : releaseFromHold
+                ? { status: 'new' }
+                : {}),
               updatedAt: new Date(),
             })
             .where(and(eq(orders.id, hydrated.id), eq(orders.tenantId, target.tenantId)))
             .returning();
+
+          if (sendPaidDirectToKitchen && updatedOrderRow) {
+            await clearOrderRiskAsPrepaid(target.tenantId, hydrated.id);
+            await markOrderAutoAccepted(target.tenantId, hydrated.id);
+            await db.insert(orderStatusHistory).values({
+              tenantId: target.tenantId,
+              orderId: hydrated.id,
+              fromStatus: previousStatus,
+              toStatus: 'accepted',
+              changedByName: 'Online Payment',
+              note: 'Sent directly to Kitchen — fully paid online via Customer Wallet',
+            });
+            await deductRecipeInventoryForOrder(
+              target.tenantId,
+              target.branchId,
+              hydrated.id,
+              'Online Payment'
+            );
+            await createNotification({
+              tenantId: target.tenantId,
+              branchId: target.branchId,
+              targetRole: 'kitchen',
+              title: `Paid Order ${hydrated.orderNumber} — Direct to Kitchen`,
+              message: `${customerRecord.fullName} — fully paid via wallet (₹${debitAmount}), ready to prepare.`,
+              type: 'kitchen',
+            });
+          } else if (releaseFromHold && updatedOrderRow) {
+            await clearOrderRiskAsPrepaid(target.tenantId, hydrated.id);
+            await db.insert(orderStatusHistory).values({
+              tenantId: target.tenantId,
+              orderId: hydrated.id,
+              fromStatus: 'held',
+              toStatus: 'new',
+              changedByName: 'Online Payment',
+              note: 'Released automatically — fully paid online via Customer Wallet',
+            });
+          }
 
           if (updatedOrderRow) {
             const [refreshed] = await hydrateOrders([updatedOrderRow], target.tenantId);
             if (refreshed) {
               hydrated = refreshed;
               emitTenantEvent(target.tenantId, 'order:updated', refreshed);
+              emitOrderRoomEvent(refreshed.orderNumber, 'order:updated', refreshed);
             }
+          }
+
+          if (releaseFromHold && updatedOrderRow) {
+            void handleNewOrderAutoAccept({
+              tenantId: target.tenantId,
+              orderId: updatedOrderRow.id,
+              createdAt: updatedOrderRow.createdAt,
+            });
           }
 
           emitTenantEvent(target.tenantId, 'customer:wallet_updated', {
@@ -1796,11 +2053,17 @@ operationsRouter.post(
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid order request.' });
     }
+    const staffAuditMeta = extractRequestAuditMeta(req);
     const hydrated = await placeValidatedOrder({
       tenantId: req.auth!.tenantId,
       actorName: req.auth!.fullName,
       actorEmail: req.auth!.email,
       actorRole: req.auth!.role,
+      reqMeta: {
+        deviceId: extractClientDeviceId(req),
+        ipAddress: staffAuditMeta.ipAddress || '',
+        sessionKey: String(req.auth!.userId),
+      },
       payload: parsed.data,
     });
     res.status(201).json(hydrated);
@@ -1809,6 +2072,113 @@ operationsRouter.post(
     res.status(400).json({ error: msg });
   }
 });
+
+// Configure Auto-Accept Orders & Accept Delay for the restaurant workspace
+operationsRouter.patch(
+  '/orders/auto-accept',
+  requirePermission('orders:accept'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const autoFilterSchema = z
+        .object({
+          enabled: z.boolean().optional(),
+          rateLimitEnabled: z.boolean().optional(),
+          cooldownSeconds: z.number().int().min(30).max(900).optional(),
+          maxOrdersPerCooldown: z.number().int().min(1).max(10).optional(),
+          valueThresholdEnabled: z.boolean().optional(),
+          maxOrderValueInr: z.number().int().min(100).max(100_000).optional(),
+        })
+        .optional();
+      const schema = z.object({
+        enabled: z.boolean(),
+        delaySeconds: z
+          .number()
+          .int()
+          .min(AUTO_ACCEPT_MIN_DELAY_SECONDS)
+          .max(AUTO_ACCEPT_MAX_DELAY_SECONDS),
+        autoSendPaidToKitchen: z.boolean().optional(),
+        autoFilter: autoFilterSchema,
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            `Accept delay must be between ${AUTO_ACCEPT_MIN_DELAY_SECONDS} and ${AUTO_ACCEPT_MAX_DELAY_SECONDS} seconds.`,
+        });
+      }
+
+      const [existingTenant] = await db
+        .select({ socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant not found.' });
+      }
+
+      const prevAutoAccept = existingTenant.socialLinksJson?.autoAcceptOrders;
+      const mergedAutoFilter = {
+        ...(prevAutoAccept?.autoFilter || {}),
+        ...(parsed.data.autoFilter || {}),
+      };
+
+      const nextConfig = normalizeAutoAcceptConfig({
+        enabled: parsed.data.enabled,
+        delaySeconds: parsed.data.delaySeconds,
+        autoSendPaidToKitchen:
+          parsed.data.autoSendPaidToKitchen !== undefined
+            ? parsed.data.autoSendPaidToKitchen
+            : prevAutoAccept?.autoSendPaidToKitchen,
+        autoFilter: mergedAutoFilter,
+        updatedAt: new Date().toISOString(),
+        updatedByName: req.auth!.fullName,
+      });
+
+      const nextSocial = {
+        ...(existingTenant.socialLinksJson || {}),
+        autoAcceptOrders: nextConfig,
+      };
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial })
+        .where(eq(tenants.id, tenantId));
+
+      await syncAutoAcceptForTenant(tenantId, nextConfig);
+
+      void recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'ORDER_RULES_UPDATED',
+        entityType: 'tenant_settings',
+        entityId: tenantId,
+        req,
+        meta: {
+          enabled: nextConfig.enabled,
+          delaySeconds: nextConfig.delaySeconds,
+          autoSendPaidToKitchen: nextConfig.autoSendPaidToKitchen,
+          autoFilterEnabled: nextConfig.autoFilter?.enabled,
+        },
+        details: `Order Rules updated · Auto-Accept ${nextConfig.enabled ? `ON (${formatAcceptDelayLong(nextConfig.delaySeconds)})` : 'OFF'} · Online-Paid Direct to Kitchen ${nextConfig.autoSendPaidToKitchen ? 'ON' : 'OFF'} · Auto Filter ${nextConfig.autoFilter?.enabled ? 'ON' : 'OFF'}`,
+      });
+
+      emitTenantEvent(tenantId, 'tenant:settings_updated', {
+        autoAcceptOrders: nextConfig,
+      });
+
+      res.json({ autoAcceptOrders: nextConfig });
+    } catch (error) {
+      console.error('Update auto-accept settings failed:', error);
+      res.status(500).json({ error: 'Failed to update auto-accept settings.' });
+    }
+  }
+);
 
 // Update Order Status (KDS, Waiter, Delivery, POS Completion + Auto Inventory & Cleaning Trigger!)
 operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => {
@@ -1858,9 +2228,17 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
     const denyTransition = (message: string) =>
       res.status(403).json({ error: message });
 
-    if (nextStatus === 'accepted' && existing.status === 'new') {
-      if (!userHasPermission(actorRole, actorPermissions, 'orders:accept')) {
+    if (nextStatus === 'accepted' && (existing.status === 'new' || existing.status === 'held')) {
+      const allowedApprove =
+        existing.status === 'held'
+          ? userHasAnyPermission(actorRole, actorPermissions, ['orders:accept', 'waiter:serve'])
+          : userHasPermission(actorRole, actorPermissions, 'orders:accept');
+      if (!allowedApprove) {
         return denyTransition('You do not have permission to approve incoming orders.');
+      }
+    } else if (nextStatus === 'accepted' && (existing.status === 'preparing' || existing.status === 'ready')) {
+      if (!userHasAnyPermission(actorRole, actorPermissions, ['kitchen:cook', 'orders:accept'])) {
+        return denyTransition('You do not have permission to return this order to queue.');
       }
     } else if (nextStatus === 'preparing' || nextStatus === 'ready') {
       if (!userHasPermission(actorRole, actorPermissions, 'kitchen:cook')) {
@@ -1885,16 +2263,10 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
         return denyTransition('You do not have permission to complete orders.');
       }
     } else if (nextStatus === 'cancelled') {
-      const allowedCancel =
-        existing.status === 'new'
-          ? userHasPermission(actorRole, actorPermissions, 'orders:accept')
-          : existing.status === 'accepted' || existing.status === 'preparing'
-          ? userHasAnyPermission(actorRole, actorPermissions, ['orders:accept', 'kitchen:cook'])
-          : existing.status === 'ready' || existing.status === 'out_for_delivery'
-          ? userHasAnyPermission(actorRole, actorPermissions, ['orders:accept', 'waiter:serve'])
-          : userHasPermission(actorRole, actorPermissions, 'orders:accept');
-      if (!allowedCancel) {
-        return denyTransition('You do not have permission to cancel this order.');
+      if (!userHasPermission(actorRole, actorPermissions, 'orders:cancel')) {
+        return denyTransition(
+          'You do not have permission to reject or cancel orders.'
+        );
       }
     } else if (nextStatus === 'held' || nextStatus === 'new') {
       if (!userHasAnyPermission(actorRole, actorPermissions, ['orders:place', 'orders:accept'])) {
@@ -1907,8 +2279,13 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
       .set({ status: nextStatus, updatedAt: new Date() })
       .where(eq(orders.id, orderId));
 
+    if (nextStatus !== 'new') {
+      cancelAutoAcceptTimer(orderId);
+    }
+
     // Sync item kitchen statuses cleanly when moving through KDS stages
     const itemStatusMap: Record<string, string | undefined> = {
+      accepted: existing.status === 'preparing' || existing.status === 'ready' ? 'queued' : undefined,
       preparing: 'preparing',
       ready: 'ready',
       served: 'served',
@@ -1919,7 +2296,15 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
       await db
         .update(orderItems)
         .set({ kitchenStatus: itemStatusMap[nextStatus]! })
-        .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId)));
+        .where(
+          nextStatus === 'cancelled'
+            ? and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId))
+            : and(
+                eq(orderItems.orderId, orderId),
+                eq(orderItems.tenantId, tenantId),
+                sql`${orderItems.kitchenStatus} <> 'cancelled'`
+              )
+        );
     }
 
     await db.insert(orderStatusHistory).values({
@@ -1936,13 +2321,23 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
       await deductRecipeInventoryForOrder(tenantId, existing.branchId, orderId, req.auth!.fullName);
     }
 
-    if (nextStatus === 'accepted' && existing.status === 'new') {
+    if (nextStatus === 'accepted' && (existing.status === 'new' || existing.status === 'held')) {
+      if (existing.status === 'held') {
+        await markOrderVerified(tenantId, orderId, req.auth!.fullName);
+      }
       await createNotification({
         tenantId,
         branchId: existing.branchId,
         targetRole: 'kitchen',
-        title: `Order ${existing.orderNumber} Accepted — Sent to Kitchen`,
-        message: `${existing.customerName} — accepted from Live Orders and ready to prepare.`,
+        title:
+          existing.status === 'held'
+            ? `Order ${existing.orderNumber} Verified — Sent to Kitchen`
+            : `Order ${existing.orderNumber} Accepted — Sent to Kitchen`,
+        message: `${existing.customerName} — ${
+          existing.status === 'held'
+            ? `verified by ${req.auth!.fullName}`
+            : 'accepted from Live Orders'
+        } and ready to prepare.`,
         type: 'kitchen',
       });
     }
@@ -2029,14 +2424,18 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
         ? 'Takeaway'
         : hydrated?.customerName || 'Guest';
 
+      const rawReadyNote = (parsed.data.note || '').trim();
+      const chefReadyNote = rawReadyNote.replace(/^chef note:\s*/i, '').trim();
+      const baseReadyMsg = activeDishSummary
+        ? `${activeDishSummary} — ready at kitchen pass for immediate pickup.`
+        : `${hydrated?.customerName || existing.customerName} — ready at kitchen pass for immediate pickup.`;
+
       await createNotification({
         tenantId,
         branchId: existing.branchId,
         targetRole: existing.orderType === 'delivery' ? 'delivery' : 'waiter',
         title: `Pickup Ready: ${tableText} (#${existing.orderNumber})`,
-        message: activeDishSummary
-          ? `${activeDishSummary} — ready at kitchen pass for immediate pickup.`
-          : `${hydrated?.customerName || existing.customerName} — ready at kitchen pass for immediate pickup.`,
+        message: chefReadyNote ? `${baseReadyMsg} · Chef Note: ${chefReadyNote}` : baseReadyMsg,
         type: 'kitchen',
       });
     }
@@ -2048,6 +2447,87 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
   } catch (error) {
     console.error('Update order status failed:', error);
     res.status(500).json({ error: 'Failed to update order status.' });
+  }
+});
+
+// Save a chef handoff note (e.g. ingredient shortage / cooking adjustment) for waiter & manager visibility
+operationsRouter.post('/orders/:orderId/kitchen-note', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const orderId = Number(req.params.orderId);
+    if (!Number.isFinite(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+    const schema = z.object({
+      note: z.string().trim().min(1, 'Please enter a note.').max(300),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid note.' });
+    }
+    if (
+      !userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+        'kitchen:cook',
+        'orders:accept',
+        'waiter:serve',
+      ])
+    ) {
+      return res.status(403).json({ error: 'You do not have permission to add kitchen notes.' });
+    }
+
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    const cleanNote = parsed.data.note.replace(/^chef note:\s*/i, '').trim();
+    if (!cleanNote) {
+      return res.status(400).json({ error: 'Please enter a note.' });
+    }
+
+    await db.insert(orderStatusHistory).values({
+      tenantId,
+      orderId,
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      changedByName: req.auth!.fullName,
+      note: `Chef Note: ${cleanNote}`,
+    });
+
+    await db
+      .update(orders)
+      .set({ updatedAt: new Date() })
+      .where(eq(orders.id, orderId));
+
+    const [updatedOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
+    const [hydrated] = await hydrateOrders([updatedOrder], tenantId);
+
+    if (existing.status === 'ready') {
+      const tableText = hydrated?.tableNumber
+        ? /^table\b/i.test(hydrated.tableNumber.trim())
+          ? hydrated.tableNumber.trim()
+          : `Table ${hydrated.tableNumber.trim()}`
+        : hydrated?.customerName || 'Order';
+      await createNotification({
+        tenantId,
+        branchId: existing.branchId,
+        targetRole: existing.orderType === 'delivery' ? 'delivery' : 'waiter',
+        title: `Chef Note: ${tableText} (#${existing.orderNumber})`,
+        message: cleanNote,
+        type: 'kitchen',
+      });
+    }
+
+    emitTenantEvent(tenantId, 'order:updated', hydrated);
+    emitOrderRoomEvent(existing.orderNumber, 'order:updated', hydrated);
+
+    res.json(hydrated);
+  } catch (error) {
+    console.error('Add kitchen note failed:', error);
+    res.status(500).json({ error: 'Failed to save kitchen note.' });
   }
 });
 
@@ -2208,6 +2688,24 @@ operationsRouter.patch('/orders/:id', async (req: AuthedRequest, res) => {
     }
 
     const data = parsed.data;
+    if (
+      data.status === 'cancelled' &&
+      existing.status !== 'cancelled' &&
+      !userHasPermission(req.auth!.role, req.auth!.permissions, 'orders:cancel')
+    ) {
+      return res.status(403).json({
+        error: 'You do not have permission to reject or cancel orders.',
+      });
+    }
+    if (
+      data.discountInr !== undefined &&
+      Math.abs(data.discountInr - Number(existing.discountInr || 0)) > 0.01 &&
+      !userHasPermission(req.auth!.role, req.auth!.permissions, 'payments:refund')
+    ) {
+      return res.status(403).json({
+        error: 'You do not have permission to apply or modify bill discounts.',
+      });
+    }
     const nextTableId = data.tableId !== undefined ? data.tableId : existing.tableId;
     if (nextTableId !== null) {
       const [tableRow] = await db
@@ -2467,9 +2965,10 @@ operationsRouter.patch('/orders/:id', async (req: AuthedRequest, res) => {
 operationsRouter.delete('/orders/:id', async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
-    const role = (req.auth!.role || '').trim().toLowerCase();
-    if (role !== 'owner' && role !== 'manager' && role !== 'super_admin') {
-      return res.status(403).json({ error: 'Only Owners and Managers can delete orders.' });
+    if (!userHasPermission(req.auth!.role, req.auth!.permissions, 'payments:refund')) {
+      return res.status(403).json({
+        error: 'You do not have permission to void or delete orders.',
+      });
     }
 
     const orderId = Number(req.params.id);
@@ -2534,6 +3033,7 @@ operationsRouter.delete('/orders/:id', async (req: AuthedRequest, res) => {
       details: `Deleted order ${existing.orderNumber} (₹${existing.totalInr}, ${existing.status}/${existing.paymentStatus})`,
     });
 
+    cancelAutoAcceptTimer(orderId);
     emitTenantEvent(tenantId, 'order:updated', { id: orderId, deleted: true });
 
     res.json({ deleted: true, id: orderId, orderNumber: existing.orderNumber });
@@ -2614,7 +3114,19 @@ operationsRouter.patch('/orders/:orderId/items/:itemId', async (req: AuthedReque
           .set({ status: autoStatus, updatedAt: new Date() })
           .where(eq(orders.id, orderId));
 
-        if (autoStatus === 'preparing') {
+        await db.insert(orderStatusHistory).values({
+          tenantId,
+          orderId,
+          fromStatus: existingOrder.status,
+          toStatus: autoStatus,
+          changedByName: req.auth!.fullName,
+          note:
+            autoStatus === 'ready'
+              ? 'All dishes marked done'
+              : 'Updated from dish checklist',
+        });
+
+        if (autoStatus === 'preparing' || autoStatus === 'ready') {
           await deductRecipeInventoryForOrder(tenantId, existingOrder.branchId, orderId, req.auth!.fullName);
         }
       }
@@ -2626,6 +3138,14 @@ operationsRouter.patch('/orders/:orderId/items/:itemId', async (req: AuthedReque
     if (nextItemStatus === 'cancelled' && existingOrder) {
       const targetItem = allItems.find((i) => i.id === itemId);
       const itemAmount = targetItem ? roundInr((targetItem.unitPriceInr || 0) * (targetItem.quantity || 1)) : null;
+      await db.insert(orderStatusHistory).values({
+        tenantId,
+        orderId,
+        fromStatus: existingOrder.status,
+        toStatus: freshOrder.status,
+        changedByName: req.auth!.fullName,
+        note: `Voided item ${targetItem ? `${targetItem.quantity}× ${targetItem.itemName}` : `#${itemId}`}${itemAmount ? ` (₹${itemAmount})` : ''}`,
+      });
       void recordAuditLog({
         tenantId,
         actorUserId: req.auth!.userId,
@@ -2686,6 +3206,556 @@ operationsRouter.patch('/orders/:orderId/items/:itemId', async (req: AuthedReque
   }
 });
 
+// Mark a single dish unavailable / out of stock ("86") on an order:
+// - Removes only that item (keeps other available dishes cooking)
+// - Optionally marks the menu item out_of_stock across QR & POS immediately
+// - Recalculates subtotal, discount, tax, total, paymentStatus & refundDueInr
+// - Auto-cancels order if zero active items remain, or auto-promotes to ready if remaining are all done
+operationsRouter.post(
+  '/orders/:orderId/items/:itemId/unavailable',
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const orderId = Number(req.params.orderId);
+      const itemId = Number(req.params.itemId);
+      if (!Number.isFinite(orderId) || orderId <= 0 || !Number.isFinite(itemId) || itemId <= 0) {
+        return res.status(400).json({ error: 'Invalid order or item ID.' });
+      }
+
+      if (
+        !userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+          'kitchen:cook',
+          'orders:accept',
+          'waiter:serve',
+        ])
+      ) {
+        return res.status(403).json({
+          error: 'You do not have permission to mark items unavailable.',
+        });
+      }
+
+      const schema = z.object({
+        reason: z.string().trim().max(200).optional(),
+        markMenuOutOfStock: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid request payload.' });
+      }
+
+      const reason = parsed.data.reason?.trim() || 'Out of stock';
+      // Menu availability must ONLY be toggled manually from Menu Catalog, never automatically from KDS.
+      const markMenuOutOfStock = false;
+
+      const [existingOrder] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+      if (!existingOrder) {
+        return res.status(404).json({ error: 'Order not found.' });
+      }
+      if (existingOrder.status === 'completed' || existingOrder.status === 'cancelled') {
+        return res.status(400).json({
+          error: 'Cannot modify items on a completed or cancelled order.',
+        });
+      }
+
+      const allItemsBefore = await db
+        .select()
+        .from(orderItems)
+        .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId)));
+      const targetItem = allItemsBefore.find((i) => i.id === itemId);
+      if (!targetItem) {
+        return res.status(404).json({ error: 'Order item not found.' });
+      }
+      if (targetItem.kitchenStatus === 'cancelled') {
+        return res.status(400).json({ error: 'This item is already marked unavailable.' });
+      }
+
+      // 1. Mark only this item cancelled
+      await db
+        .update(orderItems)
+        .set({ kitchenStatus: 'cancelled' })
+        .where(
+          and(
+            eq(orderItems.id, itemId),
+            eq(orderItems.orderId, orderId),
+            eq(orderItems.tenantId, tenantId)
+          )
+        );
+
+      // 2. Optionally 86 the dish on the menu so QR & POS block new orders immediately
+      let markedMenuOutOfStock = false;
+      if (markMenuOutOfStock && targetItem.menuItemId) {
+        await db
+          .update(menuItems)
+          .set({ availabilityStatus: 'out_of_stock' })
+          .where(
+            and(eq(menuItems.id, targetItem.menuItemId), eq(menuItems.tenantId, tenantId))
+          );
+        markedMenuOutOfStock = true;
+        emitTenantEvent(tenantId, 'menu:updated', {
+          id: targetItem.menuItemId,
+          availabilityStatus: 'out_of_stock',
+        });
+      }
+
+      // 3. Recalculate bill accurately from remaining active items
+      const [tenantRow] = await db
+        .select({ taxRatePercent: tenants.taxRatePercent, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId));
+      const taxRate = Number(tenantRow?.taxRatePercent ?? 5);
+      const taxInclusive = Boolean(
+        (tenantRow?.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive
+      );
+
+      const remainingActiveItems = allItemsBefore.filter(
+        (i) => i.id !== itemId && i.kitchenStatus !== 'cancelled'
+      );
+
+      const calcLineTotal = (item: typeof targetItem) => {
+        const addonsUnit = (Array.isArray(item.addonsJson) ? item.addonsJson : []).reduce(
+          (sum, a) => sum + (Number((a as { price?: number }).price) || 0),
+          0
+        );
+        return roundInr((Number(item.unitPriceInr) + addonsUnit) * item.quantity);
+      };
+
+      const removedAmountInr = calcLineTotal(targetItem);
+      const nextSubtotal = roundInr(
+        remainingActiveItems.reduce((sum, item) => sum + calcLineTotal(item), 0)
+      );
+      const nextDiscount = roundInr(Math.min(nextSubtotal, existingOrder.discountInr));
+      const nextDelivery = remainingActiveItems.length === 0 ? 0 : roundInr(existingOrder.deliveryChargeInr);
+      const nextService = remainingActiveItems.length === 0 ? 0 : roundInr(existingOrder.serviceChargeInr);
+      const taxable = roundInr(Math.max(0, nextSubtotal - nextDiscount));
+      const nextTax =
+        remainingActiveItems.length === 0 || taxRate <= 0
+          ? 0
+          : taxInclusive
+          ? roundInr(taxable - taxable / (1 + taxRate / 100))
+          : roundInr((taxable * taxRate) / 100);
+      const nextTotal =
+        remainingActiveItems.length === 0
+          ? 0
+          : taxInclusive
+          ? roundInr(taxable + nextDelivery + nextService)
+          : roundInr(taxable + nextTax + nextDelivery + nextService);
+
+      const completedPayments = await db
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.orderId, orderId),
+            eq(payments.tenantId, tenantId),
+            eq(payments.status, 'completed')
+          )
+        );
+      const totalPaid = roundInr(completedPayments.reduce((s, p) => s + p.amountInr, 0));
+      const refundDueInr = Math.max(0, roundInr(totalPaid - nextTotal));
+      const nextPaymentStatus =
+        existingOrder.paymentStatus === 'refunded'
+          ? 'refunded'
+          : totalPaid >= nextTotal - 0.5 && nextTotal > 0
+          ? 'paid'
+          : totalPaid > 0
+          ? 'partial'
+          : 'unpaid';
+
+      // 4. Smart parent status handling
+      let nextOrderStatus = existingOrder.status;
+      let orderAutoCancelled = false;
+      let orderAutoReady = false;
+      if (remainingActiveItems.length === 0) {
+        nextOrderStatus = 'cancelled';
+        orderAutoCancelled = true;
+      } else if (
+        (existingOrder.status === 'accepted' || existingOrder.status === 'preparing') &&
+        remainingActiveItems.every((i) => i.kitchenStatus === 'ready' || i.kitchenStatus === 'served')
+      ) {
+        nextOrderStatus = 'ready';
+        orderAutoReady = true;
+      }
+
+      await db
+        .update(orders)
+        .set({
+          status: nextOrderStatus,
+          subtotalInr: nextSubtotal,
+          discountInr: nextDiscount,
+          taxInr: nextTax,
+          deliveryChargeInr: nextDelivery,
+          serviceChargeInr: nextService,
+          totalInr: nextTotal,
+          paymentStatus: nextPaymentStatus,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, orderId));
+
+      if (orderAutoCancelled) {
+        cancelAutoAcceptTimer(orderId);
+      }
+      if (orderAutoReady) {
+        await deductRecipeInventoryForOrder(tenantId, existingOrder.branchId, orderId, req.auth!.fullName);
+      }
+
+      // 5. History entry + Audit log
+      const historyParts = [
+        `Item unavailable: ${targetItem.quantity}× ${targetItem.itemName} — ${reason} (₹${removedAmountInr} removed)`,
+      ];
+      if (refundDueInr > 0) {
+        historyParts.push(`Refund due: ₹${refundDueInr}`);
+      }
+      if (markedMenuOutOfStock) {
+        historyParts.push('Menu marked Out of Stock');
+      }
+      if (orderAutoCancelled) {
+        historyParts.push('Order auto-cancelled (no items left)');
+      } else if (orderAutoReady) {
+        historyParts.push('Remaining items all ready — moved to Ready');
+      }
+
+      await db.insert(orderStatusHistory).values({
+        tenantId,
+        orderId,
+        fromStatus: existingOrder.status,
+        toStatus: nextOrderStatus,
+        changedByName: req.auth!.fullName,
+        note: historyParts.join(' · '),
+      });
+
+      void recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'ORDER_ITEM_CANCELLED',
+        entityType: 'order_item',
+        entityId: `${orderId}:${itemId}`,
+        amountInr: removedAmountInr,
+        req,
+        meta: {
+          orderNumber: existingOrder.orderNumber,
+          itemName: targetItem.itemName,
+          quantity: targetItem.quantity,
+          unitPriceInr: targetItem.unitPriceInr,
+          reason,
+          markedMenuOutOfStock,
+          previousTotalInr: existingOrder.totalInr,
+          newTotalInr: nextTotal,
+          refundDueInr,
+          orderAutoCancelled,
+        },
+        details: historyParts.join(' · '),
+      });
+
+      // 6. Real-time notification for Waiter, Cashier & Manager
+      const [freshOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
+      const [hydrated] = await hydrateOrders([freshOrder], tenantId);
+      const tableText = hydrated?.tableNumber
+        ? /^table\b/i.test(hydrated.tableNumber.trim())
+          ? hydrated.tableNumber.trim()
+          : `Table ${hydrated.tableNumber.trim()}`
+        : hydrated?.customerName || 'Guest';
+
+      const notifMsgParts = [
+        `${targetItem.quantity}× ${targetItem.itemName} removed (${reason}).`,
+        orderAutoCancelled
+          ? 'No items left — entire order cancelled.'
+          : `Updated bill: ₹${nextTotal}. Other dishes continue.`,
+      ];
+      if (refundDueInr > 0) {
+        notifMsgParts.push(`Refund due: ₹${refundDueInr} (already paid ₹${totalPaid}).`);
+      }
+
+      await createNotification({
+        tenantId,
+        branchId: existingOrder.branchId,
+        targetRole: 'all',
+        title: `Item Unavailable: ${tableText} (#${existingOrder.orderNumber})`,
+        message: notifMsgParts.join(' '),
+        type: 'kitchen',
+      });
+
+      emitTenantEvent(tenantId, 'order:updated', hydrated);
+      emitOrderRoomEvent(freshOrder.orderNumber, 'order:updated', hydrated);
+
+      res.json({
+        ...hydrated,
+        removedAmountInr,
+        refundDueInr,
+        orderAutoCancelled,
+        orderAutoReady,
+        markedMenuOutOfStock,
+      });
+    } catch (error) {
+      console.error('Mark order item unavailable failed:', error);
+      res.status(500).json({ error: 'Failed to mark item unavailable.' });
+    }
+  }
+);
+
+// Restore / re-add a previously cancelled dish back to an active order:
+// - Restores kitchenStatus to 'queued' (if order is accepted) or 'preparing'
+// - Moves a 'ready' order back to 'preparing' so kitchen cooks the restored dish
+// - Optionally marks the menu item back 'available' if it was 'out_of_stock'
+// - Recalculates subtotal, discount, tax, total, and paymentStatus accurately
+operationsRouter.post(
+  '/orders/:orderId/items/:itemId/restore',
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const orderId = Number(req.params.orderId);
+      const itemId = Number(req.params.itemId);
+      if (!Number.isFinite(orderId) || orderId <= 0 || !Number.isFinite(itemId) || itemId <= 0) {
+        return res.status(400).json({ error: 'Invalid order or item ID.' });
+      }
+
+      if (
+        !userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+          'kitchen:cook',
+          'orders:accept',
+          'waiter:serve',
+        ])
+      ) {
+        return res.status(403).json({
+          error: 'You do not have permission to restore cancelled items.',
+        });
+      }
+
+      const schema = z.object({
+        markMenuAvailable: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid request payload.' });
+      }
+      const markMenuAvailable = false;
+      void parsed.data.markMenuAvailable;
+
+      const [existingOrder] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+      if (!existingOrder) {
+        return res.status(404).json({ error: 'Order not found.' });
+      }
+      if (existingOrder.status === 'completed' || existingOrder.status === 'cancelled') {
+        return res.status(400).json({
+          error: 'Cannot restore items on a completed or cancelled order.',
+        });
+      }
+
+      const allItemsBefore = await db
+        .select()
+        .from(orderItems)
+        .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId)));
+      const targetItem = allItemsBefore.find((i) => i.id === itemId);
+      if (!targetItem) {
+        return res.status(404).json({ error: 'Order item not found.' });
+      }
+      if (targetItem.kitchenStatus !== 'cancelled') {
+        return res.status(400).json({ error: 'This item is already active on the order.' });
+      }
+
+      const restoredItemStatus =
+        existingOrder.status === 'new' || existingOrder.status === 'accepted'
+          ? 'queued'
+          : 'preparing';
+
+      await db
+        .update(orderItems)
+        .set({ kitchenStatus: restoredItemStatus })
+        .where(
+          and(
+            eq(orderItems.id, itemId),
+            eq(orderItems.orderId, orderId),
+            eq(orderItems.tenantId, tenantId)
+          )
+        );
+
+      // Optionally mark the menu item available again if it was out_of_stock
+      let markedMenuAvailable = false;
+      if (markMenuAvailable && targetItem.menuItemId) {
+        const [menuRow] = await db
+          .select({ id: menuItems.id, availabilityStatus: menuItems.availabilityStatus })
+          .from(menuItems)
+          .where(and(eq(menuItems.id, targetItem.menuItemId), eq(menuItems.tenantId, tenantId)));
+        if (menuRow && menuRow.availabilityStatus === 'out_of_stock') {
+          await db
+            .update(menuItems)
+            .set({ availabilityStatus: 'available' })
+            .where(and(eq(menuItems.id, targetItem.menuItemId), eq(menuItems.tenantId, tenantId)));
+          markedMenuAvailable = true;
+          emitTenantEvent(tenantId, 'menu:updated', {
+            id: targetItem.menuItemId,
+            availabilityStatus: 'available',
+          });
+        }
+      }
+
+      // Recalculate bill accurately from all active items including the restored dish
+      const [tenantRow] = await db
+        .select({ taxRatePercent: tenants.taxRatePercent, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId));
+      const taxRate = Number(tenantRow?.taxRatePercent ?? 5);
+      const taxInclusive = Boolean(
+        (tenantRow?.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive
+      );
+
+      const calcLineTotal = (item: typeof targetItem) => {
+        const addonsUnit = (Array.isArray(item.addonsJson) ? item.addonsJson : []).reduce(
+          (sum, a) => sum + (Number((a as { price?: number }).price) || 0),
+          0
+        );
+        return roundInr((Number(item.unitPriceInr) + addonsUnit) * item.quantity);
+      };
+
+      const activeItemsAfter = allItemsBefore.filter(
+        (i) => i.id === itemId || i.kitchenStatus !== 'cancelled'
+      );
+      const restoredAmountInr = calcLineTotal(targetItem);
+      const nextSubtotal = roundInr(
+        activeItemsAfter.reduce((sum, item) => sum + calcLineTotal(item), 0)
+      );
+      const nextDiscount = roundInr(Math.min(nextSubtotal, existingOrder.discountInr));
+      const nextDelivery = roundInr(existingOrder.deliveryChargeInr);
+      const nextService = roundInr(existingOrder.serviceChargeInr);
+      const taxable = roundInr(Math.max(0, nextSubtotal - nextDiscount));
+      const nextTax =
+        taxRate <= 0
+          ? 0
+          : taxInclusive
+          ? roundInr(taxable - taxable / (1 + taxRate / 100))
+          : roundInr((taxable * taxRate) / 100);
+      const nextTotal = taxInclusive
+        ? roundInr(taxable + nextDelivery + nextService)
+        : roundInr(taxable + nextTax + nextDelivery + nextService);
+
+      const completedPayments = await db
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.orderId, orderId),
+            eq(payments.tenantId, tenantId),
+            eq(payments.status, 'completed')
+          )
+        );
+      const totalPaid = roundInr(completedPayments.reduce((s, p) => s + p.amountInr, 0));
+      const nextPaymentStatus =
+        existingOrder.paymentStatus === 'refunded'
+          ? 'refunded'
+          : totalPaid >= nextTotal - 0.5 && nextTotal > 0
+          ? 'paid'
+          : totalPaid > 0
+          ? 'partial'
+          : 'unpaid';
+
+      // If ticket was sitting at Ready pass, move it back to Preparing so kitchen cooks the restored dish
+      let nextOrderStatus = existingOrder.status;
+      let orderMovedToPrep = false;
+      if (existingOrder.status === 'ready') {
+        nextOrderStatus = 'preparing';
+        orderMovedToPrep = true;
+      }
+
+      await db
+        .update(orders)
+        .set({
+          status: nextOrderStatus,
+          subtotalInr: nextSubtotal,
+          discountInr: nextDiscount,
+          taxInr: nextTax,
+          deliveryChargeInr: nextDelivery,
+          serviceChargeInr: nextService,
+          totalInr: nextTotal,
+          paymentStatus: nextPaymentStatus,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, orderId));
+
+      const historyParts = [
+        `Item restored: ${targetItem.quantity}× ${targetItem.itemName} (+₹${restoredAmountInr} added back)`,
+      ];
+      if (markedMenuAvailable) {
+        historyParts.push('Menu marked Available');
+      }
+      if (orderMovedToPrep) {
+        historyParts.push('Order moved back to Preparing');
+      }
+
+      await db.insert(orderStatusHistory).values({
+        tenantId,
+        orderId,
+        fromStatus: existingOrder.status,
+        toStatus: nextOrderStatus,
+        changedByName: req.auth!.fullName,
+        note: historyParts.join(' · '),
+      });
+
+      void recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'ORDER_ITEM_RESTORED',
+        entityType: 'order_item',
+        entityId: `${orderId}:${itemId}`,
+        amountInr: restoredAmountInr,
+        req,
+        meta: {
+          orderNumber: existingOrder.orderNumber,
+          itemName: targetItem.itemName,
+          quantity: targetItem.quantity,
+          unitPriceInr: targetItem.unitPriceInr,
+          markedMenuAvailable,
+          orderMovedToPrep,
+          previousTotalInr: existingOrder.totalInr,
+          newTotalInr: nextTotal,
+        },
+        details: historyParts.join(' · '),
+      });
+
+      const [freshOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
+      const [hydrated] = await hydrateOrders([freshOrder], tenantId);
+      const tableText = hydrated?.tableNumber
+        ? /^table\b/i.test(hydrated.tableNumber.trim())
+          ? hydrated.tableNumber.trim()
+          : `Table ${hydrated.tableNumber.trim()}`
+        : hydrated?.customerName || 'Guest';
+
+      await createNotification({
+        tenantId,
+        branchId: existingOrder.branchId,
+        targetRole: 'all',
+        title: `Dish Restored: ${tableText} (#${existingOrder.orderNumber})`,
+        message: `${targetItem.quantity}× ${targetItem.itemName} added back. Updated bill: ₹${nextTotal}.${orderMovedToPrep ? ' Ticket returned to Preparing.' : ''}`,
+        type: 'kitchen',
+      });
+
+      emitTenantEvent(tenantId, 'order:updated', hydrated);
+      emitOrderRoomEvent(freshOrder.orderNumber, 'order:updated', hydrated);
+
+      res.json({
+        ...hydrated,
+        restoredAmountInr,
+        markedMenuAvailable,
+        orderMovedToPrep,
+      });
+    } catch (error) {
+      console.error('Restore order item failed:', error);
+      res.status(500).json({ error: 'Failed to restore item.' });
+    }
+  }
+);
+
+
 // Record Payment (supports Split, Partial, and Discounted Full Settlement without changing order status)
 operationsRouter.post(
   '/orders/:id/payments',
@@ -2738,6 +3808,14 @@ operationsRouter.post(
     const shortfallInr = roundInr(Math.max(0, currentBalanceDueInr - enteredAmountInr));
     const discountAdjustmentInr =
       parsed.data.settleWithDiscount && shortfallInr > 0.01 ? shortfallInr : 0;
+    if (
+      discountAdjustmentInr > 0.01 &&
+      !userHasPermission(req.auth!.role, req.auth!.permissions, 'payments:refund')
+    ) {
+      return res.status(403).json({
+        error: 'You do not have permission to apply settlement discounts.',
+      });
+    }
     const nextTotalInr = roundInr(Math.max(0, order.totalInr - discountAdjustmentInr));
     const nextDiscountInr = roundInr(order.discountInr + discountAdjustmentInr);
 
@@ -2846,10 +3924,10 @@ operationsRouter.post(
   }
 });
 
-// Refund Order Payment (Requires Owner/Manager/Cashier/Accountant — supports Wallet, Cash, UPI & custom partial refund closing)
+// Refund Order Payment (Requires payments:refund permission — Owner/Manager by default)
 operationsRouter.post(
   '/orders/:id/refund',
-  requireRoles(['manager', 'cashier', 'accountant']),
+  requirePermission('payments:refund'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -3086,6 +4164,16 @@ operationsRouter.post(
 // Transfer Order Between Tables
 operationsRouter.post('/orders/:id/transfer-table', async (req: AuthedRequest, res) => {
   try {
+    if (
+      !userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+        'tables:view',
+        'tables:manage',
+        'orders:accept',
+        'waiter:serve',
+      ])
+    ) {
+      return res.status(403).json({ error: 'You do not have permission to move orders between tables.' });
+    }
     const tenantId = req.auth!.tenantId;
     const orderId = Number(req.params.id);
     const targetTableId = Number(req.body?.targetTableId);
@@ -3241,7 +4329,7 @@ operationsRouter.get('/table-zones', async (req: AuthedRequest, res) => {
   }
 });
 
-operationsRouter.post('/table-zones', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+operationsRouter.post('/table-zones', requirePermission('tables:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -3353,7 +4441,7 @@ operationsRouter.get('/table-zones/:id/qr', async (req: AuthedRequest, res) => {
   }
 });
 
-operationsRouter.patch('/table-zones/:id', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+operationsRouter.patch('/table-zones/:id', requirePermission('tables:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const zoneId = Number(req.params.id);
@@ -3417,7 +4505,7 @@ operationsRouter.patch('/table-zones/:id', requireRoles(['manager']), async (req
   }
 });
 
-operationsRouter.delete('/table-zones/:id', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+operationsRouter.delete('/table-zones/:id', requirePermission('tables:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const zoneId = Number(req.params.id);
@@ -3477,7 +4565,7 @@ operationsRouter.get('/tables', async (req: AuthedRequest, res) => {
   }
 });
 
-operationsRouter.post('/tables', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+operationsRouter.post('/tables', requirePermission('tables:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -3568,7 +4656,7 @@ operationsRouter.post('/tables', requireRoles(['manager']), async (req: AuthedRe
   }
 });
 
-operationsRouter.patch('/tables/:id', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+operationsRouter.patch('/tables/:id', requirePermission('tables:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const tableId = Number(req.params.id);
@@ -3662,7 +4750,7 @@ operationsRouter.patch('/tables/:id', requireRoles(['manager']), async (req: Aut
   }
 });
 
-operationsRouter.delete('/tables/:id', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+operationsRouter.delete('/tables/:id', requirePermission('tables:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const tableId = Number(req.params.id);
@@ -3687,6 +4775,16 @@ operationsRouter.delete('/tables/:id', requireRoles(['manager']), async (req: Au
 
 operationsRouter.patch('/tables/:id/status', async (req: AuthedRequest, res) => {
   try {
+    if (
+      !userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+        'tables:view',
+        'tables:manage',
+        'tables:clean',
+        'waiter:serve',
+      ])
+    ) {
+      return res.status(403).json({ error: 'You do not have permission to update table status.' });
+    }
     const tenantId = req.auth!.tenantId;
     const tableId = Number(req.params.id);
     const schema = z.object({

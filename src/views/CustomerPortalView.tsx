@@ -19,6 +19,7 @@ import { useAppStore } from '../store/useAppStore';
 import { ModalDialog, DishImage } from '../components/ui/Primitives';
 import { CustomSelect } from '../components/ui/CustomSelect';
 import { RestoCraftLogo } from '../components/brand/RestoCraftBrand';
+import { getCustomerDeviceHeaders } from '../lib/device-info';
 
 interface PublicRestaurant {
   id: number;
@@ -138,9 +139,10 @@ export function CustomerPortalView() {
           ? { fullName, phone, email, password }
           : { email, password };
 
+      const deviceHeaders = await getCustomerDeviceHeaders();
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...deviceHeaders },
         credentials: 'include',
         body: JSON.stringify(body),
       });
@@ -206,9 +208,10 @@ export function CustomerPortalView() {
     if (!bookingRestaurant || !bookingBranchId) return;
     setBookingLoading(true);
     try {
+      const deviceHeaders = await getCustomerDeviceHeaders();
       const res = await fetch('/api/customer/reservations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...deviceHeaders },
         body: JSON.stringify({
           tenantId: bookingRestaurant.id,
           branchId: bookingBranchId,

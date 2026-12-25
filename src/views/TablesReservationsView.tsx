@@ -46,19 +46,25 @@ import {
 } from '../components/tables/TableVisual';
 import { useAppStore } from '../store/useAppStore';
 import { EmptyState, ModalDialog, PageHeader, SkeletonBlock } from '../components/ui/Primitives';
+import { userHasPermission } from '../lib/team-roles';
 import type { Branch, DiningTable, DiningZone, TableShape, Tenant } from '../types/restaurant';
 
 export function TablesReservationsView({
   tenant,
   branches,
+  userRole = 'owner',
+  userPermissions,
 }: {
   tenant?: Tenant;
   branches: Branch[];
+  userRole?: string;
+  userPermissions?: string[] | null;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { activeTenantId, activeBranchId, addToast } = useAppStore();
   const effectiveBranchId = activeBranchId || branches[0]?.id || 1;
+  const canManageTables = userHasPermission(userRole, userPermissions, 'tables:manage');
 
   // Filters & search
   const [selectedZoneFilter, setSelectedZoneFilter] = useState<string>('all');
@@ -133,6 +139,7 @@ export function TablesReservationsView({
   } | null>(null);
   const [qrPreviewTab, setQrPreviewTab] = useState<'qr' | 'standee'>('standee');
   const [downloadingVariant, setDownloadingVariant] = useState<'qr' | 'standee' | null>(null);
+  const [previewOccupancyMode, setPreviewOccupancyMode] = useState<'empty' | 'mixed' | 'full'>('mixed');
 
   const { data: zones = [], isLoading: zonesLoading } = useQuery<DiningZone[]>({
     queryKey: ['table-zones', activeTenantId, effectiveBranchId],
@@ -164,6 +171,39 @@ export function TablesReservationsView({
     }
     return hasSearch ? baseGroups.filter((g) => g.tables.length > 0) : baseGroups;
   }, [zones, filteredTables, selectedZoneFilter, searchQuery]);
+
+  const hasLiveTableOccupancy = useMemo(
+    () => tables.some((t) => t.status === 'occupied' || (t.currentGuests || 0) > 0),
+    [tables]
+  );
+
+  // Maps table order to deterministic visual occupancy so empty & occupied chairs are previewed
+  // seamlessly whenever live occupancy data hasn't started flowing yet.
+  const tableOccupancyMap = useMemo(() => {
+    const map = new Map<number, number>();
+    tables.forEach((t, idx) => {
+      if (hasLiveTableOccupancy) {
+        if (t.status === 'occupied') {
+          map.set(t.id, t.currentGuests > 0 ? Math.min(t.capacity, t.currentGuests) : t.capacity);
+        } else {
+          map.set(t.id, 0);
+        }
+        return;
+      }
+      const cap = Math.max(1, t.capacity || 4);
+      const slot = idx % 5;
+      if (slot === 0 || slot === 2) {
+        map.set(t.id, 0); // Completely empty table
+      } else if (slot === 3) {
+        map.set(t.id, cap); // Fully seated table
+      } else if (slot === 1) {
+        map.set(t.id, Math.max(1, Math.min(cap, Math.round(cap * 0.67)))); // Partially seated
+      } else {
+        map.set(t.id, Math.max(1, Math.floor(cap / 2))); // Half seated
+      }
+    });
+    return map;
+  }, [tables, hasLiveTableOccupancy]);
 
   const floorMetrics = useMemo(() => {
     let totalSeats = 0;
@@ -537,31 +577,37 @@ export function TablesReservationsView({
     <div className="space-y-6 pb-8">
       <PageHeader
         title="Tables & Areas"
-        description="Organize your rooms, halls, and floors, print Area QR codes (where guests enter their table number), or table-locked QR codes."
+        description={
+          canManageTables
+            ? 'Organize your rooms, halls, and floors, print Area QR codes (where guests enter their table number), or table-locked QR codes.'
+            : 'View your live floor layout, room seating, and print Area or Table QR codes.'
+        }
         actions={
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                setNewZoneName('');
-                setNewZoneDesc('');
-                setZoneFormError('');
-                setNewZoneModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 hover:border-stone-300 dark:hover:border-stone-600 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all whitespace-nowrap"
-            >
-              <Layers className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" />
-              New Area / Room
-            </button>
-            <button
-              type="button"
-              onClick={() => openAddTableModal()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Table
-            </button>
-          </>
+          canManageTables ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewZoneName('');
+                  setNewZoneDesc('');
+                  setZoneFormError('');
+                  setNewZoneModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 hover:border-stone-300 dark:hover:border-stone-600 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all whitespace-nowrap"
+              >
+                <Layers className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" />
+                New Area / Room
+              </button>
+              <button
+                type="button"
+                onClick={() => openAddTableModal()}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Table
+              </button>
+            </>
+          ) : undefined
         }
       />
 
@@ -744,29 +790,31 @@ export function TablesReservationsView({
             title="No rooms or tables created yet"
             description="Start by creating a room or dining area (like Ground Floor, AC Hall, VIP Room, or Rooftop) and add tables inside it."
             action={
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewZoneName('');
-                    setNewZoneDesc('');
-                    setZoneFormError('');
-                    setNewZoneModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-xs transition-colors"
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  Create First Area / Room
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAddTableModal()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add Table
-                </button>
-              </div>
+              canManageTables ? (
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewZoneName('');
+                      setNewZoneDesc('');
+                      setZoneFormError('');
+                      setNewZoneModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-xs transition-colors"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    Create First Area / Room
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAddTableModal()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Table
+                  </button>
+                </div>
+              ) : undefined
             }
           />
         </div>
@@ -838,15 +886,17 @@ export function TablesReservationsView({
                       <span>Area QR</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => openAddTableModal(group.name)}
-                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-white dark:bg-[#181F26] border border-stone-200/90 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 hover:border-stone-300 dark:hover:border-stone-600 transition-all whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5 shrink-0 text-stone-500 dark:text-stone-400" />
-                    <span>Add Table</span>
-                  </button>
-                  {group.zone && (
+                  {canManageTables && (
+                    <button
+                      type="button"
+                      onClick={() => openAddTableModal(group.name)}
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-white dark:bg-[#181F26] border border-stone-200/90 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 hover:border-stone-300 dark:hover:border-stone-600 transition-all whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0 text-stone-500 dark:text-stone-400" />
+                      <span>Add Table</span>
+                    </button>
+                  )}
+                  {canManageTables && group.zone && (
                     <div className="relative shrink-0" data-action-menu-root>
                       <button
                         type="button"
@@ -913,14 +963,16 @@ export function TablesReservationsView({
                       Guests can scan the Area QR above and enter their table number, or add individual tables below.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openAddTableModal(group.name)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Table to {group.name}
-                  </button>
+                  {canManageTables && (
+                    <button
+                      type="button"
+                      onClick={() => openAddTableModal(group.name)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Table to {group.name}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
@@ -962,43 +1014,45 @@ export function TablesReservationsView({
                             </div>
                           </div>
 
-                          <div className="relative shrink-0 -mr-1 -mt-1" data-action-menu-root>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const key = `table-${table.id}`;
-                                setOpenMenuKey((cur) => (cur === key ? null : key));
-                              }}
-                              aria-label={`More actions for ${displayName}`}
-                              aria-haspopup="menu"
-                              aria-expanded={openMenuKey === `table-${table.id}`}
-                              data-testid={`table-menu-btn-${table.id}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 dark:text-stone-500 hover:text-stone-800 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
-                            >
-                              <MoreVertical className="w-4 h-4" />
-                            </button>
-
-                            {openMenuKey === `table-${table.id}` && (
-                              <div
-                                role="menu"
-                                className="absolute right-0 mt-1 w-44 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] shadow-lg py-1 z-30"
+                          {canManageTables && (
+                            <div className="relative shrink-0 -mr-1 -mt-1" data-action-menu-root>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const key = `table-${table.id}`;
+                                  setOpenMenuKey((cur) => (cur === key ? null : key));
+                                }}
+                                aria-label={`More actions for ${displayName}`}
+                                aria-haspopup="menu"
+                                aria-expanded={openMenuKey === `table-${table.id}`}
+                                data-testid={`table-menu-btn-${table.id}`}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 dark:text-stone-500 hover:text-stone-800 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
                               >
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenMenuKey(null);
-                                    setDeletingTable(table);
-                                  }}
-                                  data-testid={`table-delete-menuitem-${table.id}`}
-                                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2"
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
+
+                              {openMenuKey === `table-${table.id}` && (
+                                <div
+                                  role="menu"
+                                  className="absolute right-0 mt-1 w-44 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] shadow-lg py-1 z-30"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Delete Table</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenMenuKey(null);
+                                      setDeletingTable(table);
+                                    }}
+                                    data-testid={`table-delete-menuitem-${table.id}`}
+                                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete Table</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {/* Subtle Dotted Architectural Table Blueprint Stage */}
@@ -1008,6 +1062,8 @@ export function TablesReservationsView({
                               shape={table.shape}
                               tableNumber={table.tableNumber}
                               capacity={table.capacity}
+                              occupiedSeats={tableOccupancyMap.get(table.id) ?? 0}
+                              tableStatus={table.status}
                               size="card"
                             />
                           </div>
@@ -1026,16 +1082,18 @@ export function TablesReservationsView({
                             <span>Table QR</span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => openEditTableModal(table)}
-                            aria-label={`Edit ${displayName}`}
-                            title="Edit Table"
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-stone-100/80 hover:bg-stone-200/70 dark:bg-stone-800/70 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 text-xs font-semibold transition-all whitespace-nowrap"
-                          >
-                            <Pencil className="w-3.5 h-3.5 shrink-0 text-stone-500 dark:text-stone-400" />
-                            <span>Edit</span>
-                          </button>
+                          {canManageTables && (
+                            <button
+                              type="button"
+                              onClick={() => openEditTableModal(table)}
+                              aria-label={`Edit ${displayName}`}
+                              title="Edit Table"
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-stone-100/80 hover:bg-stone-200/70 dark:bg-stone-800/70 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 text-xs font-semibold transition-all whitespace-nowrap"
+                            >
+                              <Pencil className="w-3.5 h-3.5 shrink-0 text-stone-500 dark:text-stone-400" />
+                              <span>Edit</span>
+                            </button>
+                          )}
                         </div>
                       </article>
                     );
@@ -1287,11 +1345,19 @@ export function TablesReservationsView({
             const safePreviewSeats = Number.isFinite(parsedPreviewSeats)
               ? Math.max(1, Math.min(50, parsedPreviewSeats))
               : 4;
+            const previewOccupied =
+              previewOccupancyMode === 'empty'
+                ? 0
+                : previewOccupancyMode === 'full'
+                ? safePreviewSeats
+                : safePreviewSeats <= 1
+                ? 1
+                : Math.max(1, Math.floor(safePreviewSeats / 2));
             return (
-              <div className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/90 dark:bg-stone-950/60 px-4 py-3.5 flex flex-col items-center gap-2">
-                <div className="w-full flex items-center justify-between text-[11px] font-medium text-stone-500 dark:text-stone-400">
+              <div className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/90 dark:bg-stone-950/60 px-4 py-3.5 flex flex-col items-center gap-2.5">
+                <div className="w-full flex items-center justify-between gap-2 text-[11px] font-medium text-stone-500 dark:text-stone-400">
                   <span>Live Table Preview</span>
-                  <span className="font-mono-num text-stone-700 dark:text-stone-200 font-semibold">
+                  <span className="font-mono-num text-stone-700 dark:text-stone-200 font-semibold truncate">
                     {normalizedTableInput ? `Table ${normalizedTableInput}` : 'New Table'} ·{' '}
                     {safePreviewSeats} {safePreviewSeats === 1 ? 'seat' : 'seats'} ·{' '}
                     {getTableShapeLabel(tableShape)}
@@ -1302,14 +1368,76 @@ export function TablesReservationsView({
                   sides={tableSeatSides}
                   tableNumber={normalizedTableInput || '?'}
                   capacity={safePreviewSeats}
+                  occupiedSeats={previewOccupied}
                   size="preview"
                 />
-                <div className="flex items-center gap-1.5 text-[11px] text-stone-500 dark:text-stone-400">
-                  <span className="w-2 h-2 rounded-full bg-amber-600 dark:bg-amber-400 inline-block" />
-                  <span>
-                    Each dot represents 1 guest seat ({safePreviewSeats}{' '}
-                    {safePreviewSeats === 1 ? 'person' : 'people'})
-                  </span>
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <div className="flex items-center gap-3 text-[11px] text-stone-500 dark:text-stone-400">
+                    <span className="inline-flex items-center gap-1">
+                      <svg viewBox="0 0 18 16" className="w-3.5 h-3 shrink-0" aria-hidden="true">
+                        <path
+                          d="M 2 9 C 2.5 13 5.5 14.5 9 14.5 C 12.5 14.5 15.5 13 16 9"
+                          fill="none"
+                          className="stroke-amber-700 dark:stroke-amber-400"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                        />
+                        <rect
+                          x="4"
+                          y="6.2"
+                          width="10"
+                          height="5.2"
+                          rx="2.6"
+                          className="fill-stone-700 dark:fill-slate-300"
+                        />
+                        <circle
+                          cx="9"
+                          cy="5.2"
+                          r="3"
+                          className="fill-stone-900 dark:fill-stone-800 stroke-[#E4C2A2] dark:stroke-[#E8CCB0]"
+                          strokeWidth="0.9"
+                        />
+                      </svg>
+                      <span>Seated</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <svg viewBox="0 0 18 16" className="w-3.5 h-3 shrink-0" aria-hidden="true">
+                        <rect
+                          x="3.5"
+                          y="3"
+                          width="11"
+                          height="8"
+                          rx="2.2"
+                          className="fill-stone-100 stroke-stone-300 dark:fill-slate-800 dark:stroke-slate-500"
+                          strokeWidth="1.2"
+                        />
+                        <path
+                          d="M 2 9.5 C 2.5 13.2 5.5 14.5 9 14.5 C 12.5 14.5 15.5 13.2 16 9.5"
+                          fill="none"
+                          className="stroke-stone-400 dark:stroke-slate-500"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <span>Empty</span>
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 p-0.5 text-[10.5px] font-semibold">
+                    {(['empty', 'mixed', 'full'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setPreviewOccupancyMode(mode)}
+                        className={`px-2 py-0.5 rounded-md capitalize transition-colors ${
+                          previewOccupancyMode === mode
+                            ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900'
+                            : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
+                        }`}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             );

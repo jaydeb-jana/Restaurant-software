@@ -8,7 +8,7 @@ interface CategoryTabsBarProps {
   totalItemsCount: number;
   categoryItemCounts: Map<number, number>;
   onSelectCategory: (catId: number | 'all') => void;
-  onManageCategory: (cat: MenuCategory) => void;
+  onManageCategory?: (cat: MenuCategory) => void;
 }
 
 export function CategoryTabsBar({
@@ -157,19 +157,21 @@ export function CategoryTabsBar({
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => onManageCategory(c)}
-                aria-label={`Manage category ${c.name}`}
-                title="Rename, hide, or delete category"
-                className={`p-1 mr-1 rounded-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 ${
-                  active
-                    ? 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-200/70 dark:hover:bg-stone-800 opacity-100'
-                    : 'text-stone-400 dark:text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 opacity-55 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100'
-                }`}
-              >
-                <MoreVertical className="w-3.5 h-3.5" />
-              </button>
+              {onManageCategory && (
+                <button
+                  type="button"
+                  onClick={() => onManageCategory(c)}
+                  aria-label={`Manage category ${c.name}`}
+                  title="Rename, hide, or delete category"
+                  className={`p-1 mr-1 rounded-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 ${
+                    active
+                      ? 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-200/70 dark:hover:bg-stone-800 opacity-100'
+                      : 'text-stone-400 dark:text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 opacity-55 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100'
+                  }`}
+                >
+                  <MoreVertical className="w-3.5 h-3.5" />
+                </button>
+              )}
 
               {active && (
                 <span

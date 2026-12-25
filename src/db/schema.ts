@@ -110,6 +110,42 @@ export const tenants = pgTable('tenants', {
         officialWebhookVerifyToken?: string;
         qrGatewayPin?: string;
       };
+      paymentGateways?: {
+        defaultProvider?: 'none' | 'razorpay' | 'pay0';
+        razorpay?: {
+          configured: boolean;
+          enabled: boolean;
+          mode: 'test' | 'live';
+          keyId: string;
+          hasKeySecret: boolean;
+          keySecretMasked: string;
+          hasWebhookSecret: boolean;
+          webhookSecretMasked: string;
+          autoCapture: boolean;
+          lastTestedAt: string | null;
+          lastTestStatus: 'ok' | 'error' | null;
+          lastTestMessage: string;
+          updatedAt: string | null;
+        };
+        pay0?: {
+          configured: boolean;
+          enabled: boolean;
+          baseUrl: string;
+          merchantLabel: string;
+          redirectUrl: string;
+          hasUserToken: boolean;
+          userTokenMasked: string;
+          lastTestedAt: string | null;
+          lastTestStatus: 'ok' | 'error' | null;
+          lastTestMessage: string;
+          updatedAt: string | null;
+        };
+      };
+      paymentGatewaySecrets?: {
+        razorpayKeySecret?: string;
+        razorpayWebhookSecret?: string;
+        pay0UserToken?: string;
+      };
       websiteGallery?: Array<{
         id: string;
         url: string;
@@ -130,6 +166,21 @@ export const tenants = pgTable('tenants', {
         customSubdomains?: boolean;
         aiAdvisor?: boolean;
         loyaltyWallets?: boolean;
+      };
+      autoAcceptOrders?: {
+        enabled: boolean;
+        delaySeconds: number;
+        autoSendPaidToKitchen?: boolean;
+        autoFilter?: {
+          enabled: boolean;
+          rateLimitEnabled: boolean;
+          cooldownSeconds: number;
+          maxOrdersPerCooldown: number;
+          valueThresholdEnabled: boolean;
+          maxOrderValueInr: number;
+        };
+        updatedAt?: string;
+        updatedByName?: string;
       };
     }>()
     .notNull()
@@ -379,6 +430,15 @@ export const customers = pgTable('customers', {
   preferences: text('preferences').notNull().default(''),
   marketingConsent: boolean('marketing_consent').notNull().default(true),
   birthday: text('birthday').notNull().default(''),
+  accessStatus: text('access_status').notNull().default('active'), // active | blocked | suspended
+  blockScope: text('block_scope').notNull().default(''), // '' | account | device | both
+  suspendedUntil: timestamp('suspended_until'),
+  restrictionReason: text('restriction_reason').notNull().default(''),
+  lastDeviceId: text('last_device_id').notNull().default(''),
+  lastDeviceName: text('last_device_name').notNull().default(''),
+  lastIp: text('last_ip').notNull().default(''),
+  restrictedAt: timestamp('restricted_at'),
+  restrictedByName: text('restricted_by_name').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -467,6 +527,62 @@ export const orderItems = pgTable('order_items', {
   kitchenStatus: text('kitchen_status').notNull().default('queued'), // queued | preparing | ready | served | cancelled
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// 16b. Order Fraud / Strike Risk Profiles (Phone, Device, IP)
+export const orderRiskProfiles = pgTable(
+  'order_risk_profiles',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    targetType: text('target_type').notNull(), // phone | device | ip
+    targetKey: text('target_key').notNull(),
+    riskScore: integer('risk_score').notNull().default(0),
+    strikeCount: integer('strike_count').notNull().default(0),
+    lastReason: text('last_reason').notNull().default(''),
+    lastOrderNumber: text('last_order_number').notNull().default(''),
+    lastStrikeAt: timestamp('last_strike_at'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_order_risk_profiles_lookup').on(table.tenantId, table.targetType, table.targetKey),
+  ]
+);
+
+// 16c. Per-Order Risk Assessment & Verification Log
+export const orderRiskAssessments = pgTable(
+  'order_risk_assessments',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    orderId: integer('order_id')
+      .references(() => orders.id, { onDelete: 'cascade' })
+      .notNull(),
+    riskScore: integer('risk_score').notNull().default(0),
+    verdict: text('verdict').notNull().default('clean'), // clean | flagged
+    reasonsJson: jsonb('reasons_json')
+      .$type<Array<{ code: string; label: string; detail: string; score: number }>>()
+      .notNull()
+      .default([]),
+    deviceId: text('device_id').notNull().default(''),
+    ipAddress: text('ip_address').notNull().default(''),
+    sessionKey: text('session_key').notNull().default(''),
+    phoneNormalized: text('phone_normalized').notNull().default(''),
+    tableKey: text('table_key').notNull().default(''),
+    autoAccepted: boolean('auto_accepted').notNull().default(false),
+    verifiedAt: timestamp('verified_at'),
+    verifiedByName: text('verified_by_name').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_order_risk_assessments_order').on(table.tenantId, table.orderId),
+    index('idx_order_risk_assessments_recent').on(table.tenantId, table.createdAt),
+    index('idx_order_risk_assessments_table').on(table.tenantId, table.tableKey, table.createdAt),
+  ]
+);
 
 // 17. Order Status Audit History
 export const orderStatusHistory = pgTable('order_status_history', {
@@ -996,3 +1112,19 @@ export const platformMessagingSettings = pgTable('platform_messaging_settings', 
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// 40. Customer Device Restrictions (Blocks or temporarily suspends specific customer devices per tenant)
+export const customerDeviceRestrictions = pgTable('customer_device_restrictions', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id')
+    .references(() => tenants.id, { onDelete: 'cascade' })
+    .notNull(),
+  customerId: integer('customer_id').references(() => customers.id, { onDelete: 'cascade' }),
+  deviceId: text('device_id').notNull(),
+  deviceName: text('device_name').notNull().default(''),
+  status: text('status').notNull().default('blocked'), // blocked | suspended
+  suspendedUntil: timestamp('suspended_until'),
+  reason: text('reason').notNull().default(''),
+  createdByName: text('created_by_name').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

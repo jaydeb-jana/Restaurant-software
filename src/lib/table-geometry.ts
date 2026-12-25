@@ -389,17 +389,18 @@ export function computeTableSeatLayout(
 
   const dotRadius =
     renderedSeats <= 6
-      ? 6.0
+      ? 7.2
       : renderedSeats <= 12
-      ? 5.4
+      ? 6.4
       : renderedSeats <= 24
-      ? 4.8
+      ? 5.6
       : renderedSeats <= 36
-      ? 4.4
-      : 4.1;
-  const minSpacing = dotRadius * 2 + 5.2;
-  const dotGap = dotRadius + 6.5;
-  const outerPad = dotRadius + 6;
+      ? 5.0
+      : 4.5;
+  // Clearance tuned for top-down dining chairs with seated guests (~3.4r wide, ~3.1r deep)
+  const minSpacing = dotRadius * 3.7 + 3.2;
+  const dotGap = dotRadius * 1.3 + 2.6;
+  const outerPad = dotRadius * 1.85 + 4.5;
 
   const seats: SeatDot[] = [];
 
@@ -538,16 +539,16 @@ export function computeTableSeatLayout(
   if (shape === 'bar') {
     // Strictly single-side counter: ALL 1..50 seats sit ONLY along the front (bottom) edge.
     const barDotRadius =
-      renderedSeats <= 8 ? 6.0 : renderedSeats <= 16 ? 5.2 : renderedSeats <= 28 ? 4.6 : 4.2;
-    const barMinSpacing = barDotRadius * 2 + 4.4;
-    const barDotGap = barDotRadius + 6.5;
-    const barOuterPad = barDotRadius + 6;
-    const edgeInset = 8;
+      renderedSeats <= 8 ? 7.0 : renderedSeats <= 16 ? 6.0 : renderedSeats <= 28 ? 5.2 : 4.5;
+    const barMinSpacing = barDotRadius * 3.7 + 3.0;
+    const barDotGap = barDotRadius * 1.3 + 2.6;
+    const barOuterPad = barDotRadius * 1.85 + 4.5;
+    const edgeInset = 10;
 
-    const width = Math.max(148, Math.ceil((renderedSeats + 1) * barMinSpacing + edgeInset * 2));
-    const height = Math.max(40, Math.min(68, Math.round(width * 0.14)));
+    const width = Math.max(156, Math.ceil((renderedSeats + 1) * barMinSpacing + edgeInset * 2));
+    const height = Math.max(42, Math.min(72, Math.round(width * 0.14)));
     const viewBoxWidth = Math.ceil(width + barOuterPad * 2 + 8);
-    const topSpace = barOuterPad + 6;
+    const topSpace = Math.max(16, Math.round(barDotRadius * 2 + 4));
     const bottomSpace = barDotGap + barOuterPad + 2;
     const viewBoxHeight = Math.ceil(height + topSpace + bottomSpace);
     const centerX = viewBoxWidth / 2;

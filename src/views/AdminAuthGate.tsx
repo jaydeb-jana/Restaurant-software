@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { signOut } from 'firebase/auth';
 import { useQueryClient } from '@tanstack/react-query';
-import { Shield, Eye, EyeOff, Lock, Mail, Activity, FileCheck2, KeyRound } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, Activity, FileCheck2, KeyRound } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { useAppStore } from '../store/useAppStore';
+import { AdminBrandLogo } from '../components/admin/AdminBrandLogo';
 
 interface AdminAuthStatus {
   envPasscodeConfigured: boolean;
@@ -150,16 +151,14 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
 
         {/* Top Brand */}
         <div className="relative z-10 flex items-center justify-between">
-          <div className="inline-flex items-center gap-3">
-            <span className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 text-white flex items-center justify-center backdrop-blur-xs">
-              <Shield className="w-4.5 h-4.5" />
-            </span>
+          <div className="inline-flex items-center gap-3.5">
+            <AdminBrandLogo size="lg" surface="dark" />
             <div>
-              <div className="text-sm font-semibold tracking-tight text-white leading-tight">
+              <div className="text-[15px] font-semibold tracking-tight text-white leading-tight">
                 RestoCraft
               </div>
-              <div className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-slate-400">
-                Admin Console
+              <div className="text-[10.5px] font-medium uppercase tracking-[0.14em] text-slate-400 mt-0.5">
+                Admin Portal
               </div>
             </div>
           </div>
@@ -216,21 +215,21 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
 
       {/* Right Authentication Panel */}
       <main className="lg:col-span-7 flex flex-col justify-between px-5 sm:px-8 py-6">
-        <div className="flex lg:hidden items-center gap-2.5">
-          <span className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center">
-            <Shield className="w-4 h-4" />
-          </span>
-          <span className="text-sm font-semibold tracking-tight">RestoCraft Admin</span>
-        </div>
-
         <div className="w-full max-w-[460px] mx-auto my-auto py-8">
           <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-7 sm:p-10 space-y-7 shadow-[0_8px_30px_rgba(15,23,42,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)]">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                <Shield className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
-                <span>Platform Administration</span>
+            <div className="space-y-3">
+              <div className="flex items-center gap-3.5">
+                <AdminBrandLogo size="xl" />
+                <div className="min-w-0 leading-tight">
+                  <div className="text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                    RestoCraft
+                  </div>
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Admin Portal
+                  </div>
+                </div>
               </div>
-              <h1 className="text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className="text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 pt-1">
                 {loadingStatus
                   ? 'Loading console...'
                   : isSetup

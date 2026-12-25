@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  BellRing,
   CheckCheck,
   ChefHat,
   Maximize2,
+  MessageSquareText,
   Minimize2,
   RefreshCw,
+  RotateCcw,
   Search,
   Volume2,
   VolumeX,
@@ -15,8 +18,10 @@ import {
 import { apiFetch } from '../lib/api';
 import {
   computeKdsTelemetry,
+  computeTableAddonMeta,
   getCookingTimerState,
-  getOrderPrepStartMs,
+  getLatestKitchenNote,
+  getOrderKitchenStartMs,
   getOrderTargetPrepMins,
   matchesKdsSearchAndDish,
   partitionKdsOrders,
@@ -72,6 +77,17 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
 
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [busyOrderIds, setBusyOrderIds] = useState<Set<number>>(new Set());
+  const itemToggleSeqRef = useRef(0);
+  const pendingItemToggleRef = useRef<
+    Map<
+      number,
+      {
+        orderId: number;
+        status: 'queued' | 'preparing' | 'ready';
+        seq: number;
+      }
+    >
+  >(new Map());
   const [batchAccepting, setBatchAccepting] = useState(false);
   const [printingTicket, setPrintingTicket] = useState<OrderRecord | null>(null);
   const [printingStage, setPrintingStage] = useState<KdsStageKey>('incoming');
@@ -80,6 +96,33 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
   const [rejectingTicket, setRejectingTicket] = useState<OrderRecord | null>(null);
   const [rejectReason, setRejectReason] = useState(QUICK_REJECT_REASONS[0]);
   const [rejectSubmitting, setRejectSubmitting] = useState(false);
+
+  // Move back from Ready -> Preparing confirmation modal state
+  const [steppingBackTicket, setSteppingBackTicket] = useState<OrderRecord | null>(null);
+  const [stepBackSubmitting, setStepBackSubmitting] = useState(false);
+
+  // Order Ready (with optional chef handoff note) & Edit Chef Note modal state
+  const [noteModalTicket, setNoteModalTicket] = useState<OrderRecord | null>(null);
+  const [noteModalMode, setNoteModalMode] = useState<'mark_ready' | 'edit_note'>('mark_ready');
+  const [chefNoteText, setChefNoteText] = useState('');
+  const [noteSubmitting, setNoteSubmitting] = useState(false);
+
+  // Single-item Out of Stock / Unavailable ("86") modal state
+  const [unavailTarget, setUnavailTarget] = useState<{
+    ticket: OrderRecord;
+    item: OrderRecord['items'][number];
+  } | null>(null);
+  const [unavailReason, setUnavailReason] = useState('Out of stock');
+  const [markMenuOutOfStock, setMarkMenuOutOfStock] = useState(true);
+  const [unavailSubmitting, setUnavailSubmitting] = useState(false);
+
+  // Restore previously cancelled dish modal state
+  const [restoreTarget, setRestoreTarget] = useState<{
+    ticket: OrderRecord;
+    item: OrderRecord['items'][number];
+  } | null>(null);
+  const [restoreMenuAvailable, setRestoreMenuAvailable] = useState(true);
+  const [restoreSubmitting, setRestoreSubmitting] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
@@ -111,7 +154,15 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
       if (e.key === '/' && !isTyping) {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (e.key === 'Escape' && isFullscreenOverlay && !rejectingTicket) {
+      } else if (
+        e.key === 'Escape' &&
+        isFullscreenOverlay &&
+        !rejectingTicket &&
+        !steppingBackTicket &&
+        !noteModalTicket &&
+        !unavailTarget &&
+        !restoreTarget
+      ) {
         setIsFullscreenOverlay(false);
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
@@ -120,7 +171,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isFullscreenOverlay, rejectingTicket]);
+  }, [isFullscreenOverlay, rejectingTicket, steppingBackTicket, noteModalTicket, unavailTarget, restoreTarget]);
 
   // Sync browser native fullscreen exits (e.g. pressing Esc)
   useEffect(() => {
@@ -169,6 +220,12 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
   // Unaccepted 'new' orders NEVER enter KDS.
   const { incoming, preparing, ready } = useMemo(
     () => partitionKdsOrders(ordersList),
+    [ordersList]
+  );
+
+  // Detect add-on orders placed for tables that already have an earlier active/seated order
+  const tableAddonMap = useMemo(
+    () => computeTableAddonMeta(ordersList),
     [ordersList]
   );
 
@@ -221,9 +278,11 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
     return (order: OrderRecord, stage: KdsStageKey) => {
       if (!matchesKdsSearchAndDish(order, searchQuery, null)) return false;
       if (overdueOnly) {
-        if (stage !== 'preparing') return false;
+        if (stage === 'ready') return false;
+        const startMs = getOrderKitchenStartMs(order);
+        if (!Number.isFinite(startMs)) return false;
         const timer = getCookingTimerState(
-          getOrderPrepStartMs(order),
+          startMs,
           nowMs,
           getOrderTargetPrepMins(order, menuPrepTimeMap, nonCookedItemIds)
         );
@@ -340,6 +399,12 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
   }
 
   async function advanceOrder(orderId: number, status: string, note?: string) {
+    // Discard any pending optimistic dish toggles for this order so a stage change always wins
+    for (const [pendingItemId, entry] of pendingItemToggleRef.current.entries()) {
+      if (entry.orderId === orderId) {
+        pendingItemToggleRef.current.delete(pendingItemId);
+      }
+    }
     setOrderBusy(orderId, true);
     try {
       await apiFetch(`/api/orders/${orderId}/status`, {
@@ -350,7 +415,9 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
 
-      if (status === 'preparing') {
+      if (status === 'accepted') {
+        addToast({ type: 'info', title: 'Order moved back to queue' });
+      } else if (status === 'preparing') {
         setSelectedIds((prev) => prev.filter((id) => id !== orderId));
         addToast({ type: 'success', title: 'Cooking started — live timer running' });
       } else if (status === 'ready') {
@@ -368,6 +435,118 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
       });
     } finally {
       setOrderBusy(orderId, false);
+    }
+  }
+
+  async function handleToggleItemReady(
+    orderId: number,
+    itemId: number,
+    nextStatus: 'queued' | 'preparing' | 'ready'
+  ) {
+    const ordersQueryKey = ['orders', activeTenantId, activeBranchId] as const;
+    const seq = ++itemToggleSeqRef.current;
+
+    // Capture current status before flipping so we can roll back instantly on failure
+    const currentOrders = queryClient.getQueryData<OrderRecord[]>(ordersQueryKey) || [];
+    const targetOrder = currentOrders.find((o) => o.id === orderId);
+    const targetItem = targetOrder?.items?.find((i) => i.id === itemId);
+    const prevStatus = targetItem?.kitchenStatus ?? (nextStatus === 'ready' ? 'queued' : 'ready');
+
+    pendingItemToggleRef.current.set(itemId, {
+      orderId,
+      status: nextStatus,
+      seq,
+    });
+
+    // 1. Instant optimistic UI flip (0ms, Instagram-style)
+    queryClient.setQueryData<OrderRecord[]>(ordersQueryKey, (old) => {
+      if (!Array.isArray(old)) return old;
+      return old.map((order) => {
+        if (order.id !== orderId) return order;
+        return {
+          ...order,
+          items: order.items.map((item) =>
+            item.id === itemId ? { ...item, kitchenStatus: nextStatus } : item
+          ),
+        };
+      });
+    });
+
+    // 2. Send request in background; rollback & resync if anything fails
+    try {
+      const res = await apiFetch<OrderRecord & { autoCompletedOrder?: boolean }>(
+        `/api/orders/${orderId}/items/${itemId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ kitchenStatus: nextStatus }),
+        }
+      );
+
+      const currentPending = pendingItemToggleRef.current.get(itemId);
+      if (currentPending?.seq === seq) {
+        pendingItemToggleRef.current.delete(itemId);
+      }
+
+      // Check if any item on this same order still has a newer in-flight toggle
+      const hasPendingSibling = Array.from(pendingItemToggleRef.current.values()).some(
+        (entry) => entry.orderId === orderId
+      );
+
+      if (res && typeof res === 'object' && 'id' in res && Array.isArray(res.items)) {
+        const { autoCompletedOrder, ...serverOrder } = res;
+        queryClient.setQueryData<OrderRecord[]>(ordersQueryKey, (old) => {
+          if (!Array.isArray(old)) return old;
+          return old.map((order) => {
+            if (order.id !== orderId) return order;
+            if (!hasPendingSibling) {
+              return serverOrder;
+            }
+            // Merge server order while keeping concurrent optimistic item toggles intact
+            return {
+              ...serverOrder,
+              status: order.status,
+              items: serverOrder.items.map((item) => {
+                const pending = pendingItemToggleRef.current.get(item.id);
+                return pending ? { ...item, kitchenStatus: pending.status } : item;
+              }),
+            };
+          });
+        });
+
+        if (autoCompletedOrder && !hasPendingSibling) {
+          queryClient.invalidateQueries({ queryKey: ['inventory'] });
+          queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          addToast({
+            type: 'success',
+            title: 'All dishes ready — ticket moved to Ready',
+          });
+        }
+      } else if (!hasPendingSibling) {
+        await queryClient.invalidateQueries({ queryKey: ordersQueryKey });
+      }
+    } catch (err: unknown) {
+      // Only revert if no newer tap replaced this item's state
+      const currentPending = pendingItemToggleRef.current.get(itemId);
+      if (currentPending?.seq === seq) {
+        pendingItemToggleRef.current.delete(itemId);
+        queryClient.setQueryData<OrderRecord[]>(ordersQueryKey, (old) => {
+          if (!Array.isArray(old)) return old;
+          return old.map((order) => {
+            if (order.id !== orderId) return order;
+            return {
+              ...order,
+              items: order.items.map((item) =>
+                item.id === itemId ? { ...item, kitchenStatus: prevStatus } : item
+              ),
+            };
+          });
+        });
+        void queryClient.invalidateQueries({ queryKey: ordersQueryKey });
+      }
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not save dish status — reverted',
+      });
     }
   }
 
@@ -411,6 +590,167 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
       setRejectReason(QUICK_REJECT_REASONS[0]);
     } finally {
       setRejectSubmitting(false);
+    }
+  }
+
+  async function handleConfirmStepBack() {
+    if (!steppingBackTicket || stepBackSubmitting) return;
+    setStepBackSubmitting(true);
+    try {
+      await advanceOrder(
+        steppingBackTicket.id,
+        'preparing',
+        'Returned to prep from pass'
+      );
+      setSteppingBackTicket(null);
+    } finally {
+      setStepBackSubmitting(false);
+    }
+  }
+
+  function openReadyNoteModal(ticket: OrderRecord, mode: 'mark_ready' | 'edit_note') {
+    setNoteModalMode(mode);
+    setNoteModalTicket(ticket);
+    setChefNoteText(getLatestKitchenNote(ticket) || '');
+  }
+
+  async function handleSubmitChefNoteModal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!noteModalTicket || noteSubmitting) return;
+    const trimmed = chefNoteText.trim();
+    if (noteModalMode === 'edit_note' && !trimmed) {
+      addToast({ type: 'error', title: 'Please write a short note first.' });
+      return;
+    }
+
+    setNoteSubmitting(true);
+    try {
+      if (noteModalMode === 'mark_ready') {
+        await advanceOrder(
+          noteModalTicket.id,
+          'ready',
+          trimmed ? `Chef Note: ${trimmed}` : undefined
+        );
+      } else {
+        await apiFetch(`/api/orders/${noteModalTicket.id}/kitchen-note`, {
+          method: 'POST',
+          body: JSON.stringify({ note: trimmed }),
+        });
+        await queryClient.invalidateQueries({ queryKey: ['orders'] });
+        addToast({
+          type: 'success',
+          title: 'Chef note saved & shared with staff',
+        });
+      }
+      setNoteModalTicket(null);
+      setChefNoteText('');
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not save chef note',
+      });
+    } finally {
+      setNoteSubmitting(false);
+    }
+  }
+
+  function openItemUnavailableModal(
+    ticket: OrderRecord,
+    item: OrderRecord['items'][number]
+  ) {
+    setUnavailTarget({ ticket, item });
+    setUnavailReason('Out of stock');
+    setMarkMenuOutOfStock(false);
+  }
+
+  async function handleConfirmItemUnavailable(e: React.FormEvent) {
+    e.preventDefault();
+    if (!unavailTarget || unavailSubmitting) return;
+    setUnavailSubmitting(true);
+    try {
+      const { ticket, item } = unavailTarget;
+      const res = await apiFetch<{
+        removedAmountInr?: number;
+        refundDueInr?: number;
+        orderAutoCancelled?: boolean;
+        orderAutoReady?: boolean;
+      }>(`/api/orders/${ticket.id}/items/${item.id}/unavailable`, {
+        method: 'POST',
+        body: JSON.stringify({
+          reason: unavailReason.trim() || 'Out of stock',
+          markMenuOutOfStock: false,
+        }),
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+
+      const descParts: string[] = [];
+      if (res?.orderAutoCancelled) descParts.push('No items left — order cancelled.');
+      else if (res?.orderAutoReady) descParts.push('Remaining items are all ready — moved to Ready.');
+      else descParts.push('Removed from this order only. Menu stock unchanged.');
+      if (res?.refundDueInr && res.refundDueInr > 0) {
+        descParts.push(`Refund due: ₹${res.refundDueInr}.`);
+      }
+
+      addToast({
+        type: 'info',
+        title: `Removed ${item.quantity}× ${item.itemName}`,
+        description: descParts.join(' '),
+      });
+      setUnavailTarget(null);
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not remove unavailable item',
+      });
+    } finally {
+      setUnavailSubmitting(false);
+    }
+  }
+
+  function openRestoreItemModal(
+    ticket: OrderRecord,
+    item: OrderRecord['items'][number]
+  ) {
+    setRestoreTarget({ ticket, item });
+    setRestoreMenuAvailable(false);
+  }
+
+  async function handleConfirmRestoreItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!restoreTarget || restoreSubmitting) return;
+    setRestoreSubmitting(true);
+    try {
+      const { ticket, item } = restoreTarget;
+      const res = await apiFetch<{
+        orderMovedToPrep?: boolean;
+      }>(`/api/orders/${ticket.id}/items/${item.id}/restore`, {
+        method: 'POST',
+        body: JSON.stringify({
+          markMenuAvailable: false,
+        }),
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+
+      const descParts: string[] = ['Dish added back to ticket and bill updated.'];
+      if (res?.orderMovedToPrep) descParts.push('Moved back to Preparing.');
+
+      addToast({
+        type: 'success',
+        title: `Restored ${item.quantity}× ${item.itemName}`,
+        description: descParts.join(' '),
+      });
+      setRestoreTarget(null);
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not restore dish',
+      });
+    } finally {
+      setRestoreSubmitting(false);
     }
   }
 
@@ -518,19 +858,23 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
         aria-label="Kitchen performance summary"
         className="grid grid-cols-2 sm:grid-cols-3 bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
       >
-        <div className="px-5 py-3.5 border-r border-stone-100 dark:border-stone-800">
+        <div className="px-4 sm:px-5 py-3.5 border-r border-stone-100 dark:border-stone-800">
           <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Active Tickets
           </div>
           <div className="mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums text-stone-900 dark:text-stone-100">
             {telemetry.activeTickets}
           </div>
-          <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500 font-mono-num">
-            {incoming.length} queue · {preparing.length} prep · {ready.length} pass
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-stone-400 dark:text-stone-500 font-mono-num">
+            <span className="whitespace-nowrap">{incoming.length} queue</span>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">{preparing.length} prep</span>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">{ready.length} pass</span>
           </div>
         </div>
 
-        <div className="px-5 py-3.5 sm:border-r border-stone-100 dark:border-stone-800">
+        <div className="px-4 sm:px-5 py-3.5 sm:border-r border-stone-100 dark:border-stone-800">
           <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Pending Dishes
           </div>
@@ -542,7 +886,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
           </div>
         </div>
 
-        <div className="col-span-2 sm:col-span-1 px-5 py-3.5 border-t sm:border-t-0 border-stone-100 dark:border-stone-800">
+        <div className="col-span-2 sm:col-span-1 px-4 sm:px-5 py-3.5 border-t sm:border-t-0 border-stone-100 dark:border-stone-800">
           <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400">
             Urgent / Overdue
           </div>
@@ -577,7 +921,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search table, #ORD or dish... (/)"
+            placeholder="Search table, #ORD or dish..."
             aria-label="Search active kitchen tickets"
             className="w-full h-9 pl-9 pr-8 text-xs rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
           />
@@ -632,10 +976,10 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
           {activeSelectedIds.length > 0 && (
             <div
               data-testid="kds-batch-bar"
-              className="px-3.5 py-2.5 rounded-xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200/85 dark:border-amber-900/50 flex items-center justify-between gap-2.5"
+              className="px-3.5 py-2.5 rounded-xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200/85 dark:border-amber-900/50 flex flex-wrap items-center justify-between gap-2.5"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-xs font-semibold text-stone-800 dark:text-stone-100 truncate">
+              <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                <span className="text-xs font-semibold text-stone-800 dark:text-stone-100 leading-snug">
                   {activeSelectedIds.length}{' '}
                   {activeSelectedIds.length === 1 ? 'ticket' : 'tickets'} selected
                 </span>
@@ -693,31 +1037,51 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
                   showStageHeader
                   nowMs={nowMs}
                   targetPrepMins={getOrderTargetPrepMins(ticket, menuPrepTimeMap, nonCookedItemIds)}
+                  addonMeta={tableAddonMap.get(ticket.id) || null}
                   nonCookedItemIds={nonCookedItemIds}
                   selected={stage === 'incoming' && activeSelectedIds.includes(ticket.id)}
                   busy={batchAccepting || busyOrderIds.has(ticket.id)}
                   onToggleSelect={stage === 'incoming' ? toggleSelect : undefined}
+                  onToggleItemReady={stage === 'preparing' ? handleToggleItemReady : undefined}
+                  onMarkItemUnavailable={
+                    stage === 'incoming' || stage === 'preparing'
+                      ? openItemUnavailableModal
+                      : undefined
+                  }
+                  onRestoreItem={openRestoreItemModal}
                   onAccept={
                     stage === 'incoming'
                       ? (id) => advanceOrder(id, 'preparing')
                       : undefined
                   }
-                  onReject={
-                    stage === 'incoming'
-                      ? (t) => {
-                          setRejectingTicket(t);
-                          setRejectReason(QUICK_REJECT_REASONS[0]);
+                  onReturnToQueue={
+                    stage === 'preparing'
+                      ? (id) => advanceOrder(id, 'accepted', 'Returned to queue by kitchen')
+                      : undefined
+                  }
+                  onReject={(t) => {
+                    setRejectingTicket(t);
+                    setRejectReason(QUICK_REJECT_REASONS[0]);
+                  }}
+                  onMarkReady={
+                    stage === 'preparing'
+                      ? (id) => {
+                          const found = preparing.find((o) => o.id === id);
+                          if (found) openReadyNoteModal(found, 'mark_ready');
                         }
                       : undefined
                   }
-                  onMarkReady={
-                    stage === 'preparing'
-                      ? (id) => advanceOrder(id, 'ready')
+                  onKitchenNote={
+                    stage === 'preparing' || stage === 'ready'
+                      ? (t) => openReadyNoteModal(t, 'edit_note')
                       : undefined
                   }
                   onStepBackToPrep={
                     stage === 'ready'
-                      ? (id) => advanceOrder(id, 'preparing', 'Returned to prep from pass')
+                      ? (id) => {
+                          const found = ready.find((o) => o.id === id);
+                          if (found) setSteppingBackTicket(found);
+                        }
                       : undefined
                   }
                   onRelease={
@@ -810,6 +1174,389 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
             </div>
           </form>
         )}
+      </ModalDialog>
+
+      {/* Move Ready Order Back to Preparing Confirmation Modal */}
+      <ModalDialog
+        open={Boolean(steppingBackTicket)}
+        onClose={() => !stepBackSubmitting && setSteppingBackTicket(null)}
+        title="Move Back to Preparing?"
+        subtitle={
+          steppingBackTicket
+            ? `${
+                steppingBackTicket.tableNumber
+                  ? /^table\b/i.test(steppingBackTicket.tableNumber.trim())
+                    ? steppingBackTicket.tableNumber.trim()
+                    : `Table ${steppingBackTicket.tableNumber.trim()}`
+                  : 'Order'
+              } · #${steppingBackTicket.orderNumber}`
+            : undefined
+        }
+        maxWidth="max-w-md"
+      >
+        {steppingBackTicket && (
+          <div data-testid="kds-back-confirm-modal" className="space-y-4">
+            <p className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+              This order is already marked <span className="font-semibold text-emerald-700 dark:text-emerald-400">Ready</span>. Are you sure you want to move it back to <span className="font-semibold text-stone-900 dark:text-stone-100">Preparing</span>?
+            </p>
+            <div className="px-3 py-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300">
+              The order timer will keep running and will not reset.
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={stepBackSubmitting}
+                onClick={() => setSteppingBackTicket(null)}
+                className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={stepBackSubmitting}
+                data-testid="kds-confirm-back-btn"
+                onClick={() => void handleConfirmStepBack()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {stepBackSubmitting ? 'Moving Back...' : 'Yes, Move Back'}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+
+      {/* Order Ready / Chef Handoff Note Modal */}
+      <ModalDialog
+        open={Boolean(noteModalTicket)}
+        onClose={() => !noteSubmitting && setNoteModalTicket(null)}
+        title={noteModalMode === 'mark_ready' ? 'Mark Order Ready' : 'Chef Note'}
+        subtitle={
+          noteModalTicket
+            ? `${
+                noteModalTicket.tableNumber
+                  ? /^table\b/i.test(noteModalTicket.tableNumber.trim())
+                    ? noteModalTicket.tableNumber.trim()
+                    : `Table ${noteModalTicket.tableNumber.trim()}`
+                  : 'Order'
+              } · #${noteModalTicket.orderNumber}`
+            : undefined
+        }
+        maxWidth="max-w-md"
+      >
+        {noteModalTicket && (() => {
+          const activeCount = (noteModalTicket.items || [])
+            .filter((i) => i.kitchenStatus !== 'cancelled')
+            .reduce((sum, i) => sum + Math.max(1, Number(i.quantity) || 1), 0);
+
+          return (
+            <form onSubmit={handleSubmitChefNoteModal} className="space-y-4">
+              {noteModalMode === 'mark_ready' && (
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                      {activeCount} {activeCount === 1 ? 'dish' : 'dishes'} ready for pickup
+                    </div>
+                    <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                      Waiter will be notified immediately
+                    </div>
+                  </div>
+                  <div className="w-8 h-8 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
+                    <BellRing className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="kds-chef-note-input"
+                    className="inline-flex items-center gap-2 text-xs font-semibold text-stone-800 dark:text-stone-200"
+                  >
+                    <span>Chef Note</span>
+                    {noteModalMode === 'mark_ready' && (
+                      <span className="px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-[10px] font-medium text-stone-500 dark:text-stone-400">
+                        Optional
+                      </span>
+                    )}
+                  </label>
+                  <span className="text-[11px] font-mono-num tabular-nums text-stone-400 dark:text-stone-500">
+                    {chefNoteText.length}/300
+                  </span>
+                </div>
+
+                <textarea
+                  id="kds-chef-note-input"
+                  data-testid="kds-chef-note-input"
+                  rows={3}
+                  maxLength={300}
+                  value={chefNoteText}
+                  onChange={(e) => setChefNoteText(e.target.value)}
+                  placeholder="e.g. Tomatoes finished so added less..."
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-stone-200/90 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900/70 focus:bg-white dark:focus:bg-stone-900 text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition-colors resize-none"
+                />
+
+                <p className="flex items-start gap-1.5 pt-0.5 text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
+                  <MessageSquareText className="w-3.5 h-3.5 shrink-0 mt-0.5 text-stone-400" />
+                  <span>
+                    {noteModalMode === 'mark_ready'
+                      ? 'Leave blank to skip, or add a note for Waiter & Manager.'
+                      : 'Shared on the Ready ticket and pickup notification.'}
+                  </span>
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2 border-t border-stone-100 dark:border-stone-800">
+                <button
+                  type="button"
+                  disabled={noteSubmitting}
+                  onClick={() => setNoteModalTicket(null)}
+                  className="h-11 px-4 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors cursor-pointer shrink-0"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={noteSubmitting}
+                  data-testid="kds-chef-note-submit-btn"
+                  className="flex-1 h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/25 ring-2 ring-emerald-600/15 transition-all cursor-pointer"
+                >
+                  {noteModalMode === 'mark_ready' ? (
+                    <>
+                      <BellRing className="w-4 h-4" />
+                      {noteSubmitting ? 'Marking Ready...' : 'Mark Ready'}
+                    </>
+                  ) : (
+                    <>
+                      <MessageSquareText className="w-4 h-4" />
+                      {noteSubmitting ? 'Saving Note...' : 'Save Note'}
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
+      </ModalDialog>
+
+      {/* Single-Item Out of Stock / Unavailable ("86") Modal */}
+      <ModalDialog
+        open={Boolean(unavailTarget)}
+        onClose={() => !unavailSubmitting && setUnavailTarget(null)}
+        title="Mark Dish Unavailable"
+        subtitle={
+          unavailTarget
+            ? `${
+                unavailTarget.ticket.tableNumber
+                  ? /^table\b/i.test(unavailTarget.ticket.tableNumber.trim())
+                    ? unavailTarget.ticket.tableNumber.trim()
+                    : `Table ${unavailTarget.ticket.tableNumber.trim()}`
+                  : 'Order'
+              } · #${unavailTarget.ticket.orderNumber}`
+            : undefined
+        }
+        maxWidth="max-w-md"
+      >
+        {unavailTarget && (() => {
+          const { ticket, item } = unavailTarget;
+          const remainingCount = (ticket.items || []).filter(
+            (i) => i.id !== item.id && i.kitchenStatus !== 'cancelled'
+          ).length;
+          const itemLineTotal = Math.max(0, Number(item.lineTotalInr) || 0);
+          const isLastItem = remainingCount === 0;
+          const approxNewSubtotal = Math.max(0, Number(ticket.subtotalInr) - itemLineTotal);
+          const approxRatio =
+            Number(ticket.subtotalInr) > 0
+              ? approxNewSubtotal / Number(ticket.subtotalInr)
+              : 0;
+          const approxNewTotal = isLastItem
+            ? 0
+            : Math.max(0, Math.round(Number(ticket.totalInr) * approxRatio * 100) / 100);
+          const paidSoFar = Math.max(0, Number(ticket.paidInr) || 0);
+          const approxRefundDue = Math.max(0, Math.round((paidSoFar - approxNewTotal) * 100) / 100);
+
+          const quickReasons = ['Out of stock', 'Ingredient finished', 'Equipment issue'];
+
+          return (
+            <form onSubmit={handleConfirmItemUnavailable} className="space-y-4">
+              <div className="px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-900/70 border border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 break-words">
+                    <span className="text-amber-700 dark:text-amber-400 font-mono-num mr-1.5">
+                      {item.quantity}×
+                    </span>
+                    {item.itemName}
+                  </div>
+                  {item.variantName && (
+                    <div className="text-xs text-stone-500 dark:text-stone-400">
+                      {item.variantName}
+                    </div>
+                  )}
+                </div>
+                <span className="text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 shrink-0">
+                  ₹{itemLineTotal.toFixed(0)}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Reason
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {quickReasons.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setUnavailReason(r)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11.5px] font-medium transition-colors cursor-pointer ${
+                        unavailReason === r
+                          ? 'border-red-600 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300'
+                          : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={unavailReason}
+                  onChange={(e) => setUnavailReason(e.target.value)}
+                  placeholder="Enter short reason..."
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-red-600/20 focus:border-red-600"
+                />
+              </div>
+
+              <div className="px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-900/60 border border-stone-200/80 dark:border-stone-800 text-[11.5px] text-stone-600 dark:text-stone-300 leading-snug">
+                This removes the dish from <strong className="font-semibold text-stone-800 dark:text-stone-100">this order only</strong>. Menu availability will <strong className="font-semibold text-stone-800 dark:text-stone-100">not change</strong> unless updated in Menu Catalog.
+              </div>
+
+              <div className="px-3.5 py-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 space-y-1 text-xs text-amber-900 dark:text-amber-200">
+                <div className="font-semibold">
+                  {isLastItem
+                    ? 'Last dish on ticket — the entire order will be cancelled.'
+                    : `${remainingCount} other ${remainingCount === 1 ? 'dish' : 'dishes'} will stay active & keep cooking.`}
+                </div>
+                <div className="text-[11.5px] font-mono-num">
+                  Bill updates automatically (est. ₹{Number(ticket.totalInr).toFixed(0)} → ₹{approxNewTotal.toFixed(0)})
+                </div>
+                {approxRefundDue > 0.5 && (
+                  <div className="text-[11.5px] font-bold text-red-700 dark:text-red-400">
+                    Already paid ₹{paidSoFar.toFixed(0)} — ~₹{approxRefundDue.toFixed(0)} refund due for Manager/Cashier.
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2 border-t border-stone-100 dark:border-stone-800">
+                <button
+                  type="button"
+                  disabled={unavailSubmitting}
+                  onClick={() => setUnavailTarget(null)}
+                  className="h-10 px-4 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+                >
+                  Keep Dish
+                </button>
+                <button
+                  type="submit"
+                  disabled={unavailSubmitting}
+                  data-testid="kds-confirm-unavail-btn"
+                  className="flex-1 h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                  {unavailSubmitting
+                    ? 'Removing...'
+                    : isLastItem
+                    ? 'Remove & Cancel Order'
+                    : 'Remove Dish'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
+      </ModalDialog>
+
+      {/* Restore Cancelled Dish Modal */}
+      <ModalDialog
+        open={Boolean(restoreTarget)}
+        onClose={() => !restoreSubmitting && setRestoreTarget(null)}
+        title="Restore Dish to Order"
+        subtitle={
+          restoreTarget
+            ? `${
+                restoreTarget.ticket.tableNumber
+                  ? /^table\b/i.test(restoreTarget.ticket.tableNumber.trim())
+                    ? restoreTarget.ticket.tableNumber.trim()
+                    : `Table ${restoreTarget.ticket.tableNumber.trim()}`
+                  : 'Order'
+              } · #${restoreTarget.ticket.orderNumber}`
+            : undefined
+        }
+        maxWidth="max-w-md"
+      >
+        {restoreTarget && (() => {
+          const { ticket, item } = restoreTarget;
+          const itemLineTotal = Math.max(0, Number(item.lineTotalInr) || 0);
+          const isReadyTicket = ticket.status === 'ready';
+
+          return (
+            <form onSubmit={handleConfirmRestoreItem} className="space-y-4">
+              <div className="px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-900/70 border border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 break-words">
+                    <span className="text-emerald-700 dark:text-emerald-400 font-mono-num mr-1.5">
+                      {item.quantity}×
+                    </span>
+                    {item.itemName}
+                  </div>
+                  {item.variantName && (
+                    <div className="text-xs text-stone-500 dark:text-stone-400">
+                      {item.variantName}
+                    </div>
+                  )}
+                </div>
+                <span className="text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 shrink-0">
+                  +₹{itemLineTotal.toFixed(0)}
+                </span>
+              </div>
+
+              <div className="px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-900/60 border border-stone-200/80 dark:border-stone-800 text-[11.5px] text-stone-600 dark:text-stone-300 leading-snug">
+                This restores the dish to <strong className="font-semibold text-stone-800 dark:text-stone-100">this order only</strong>. Menu stock status stays unchanged.
+              </div>
+
+              <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/60 space-y-1 text-xs text-emerald-900 dark:text-emerald-200">
+                <div className="font-semibold">
+                  This dish will be added back to the active ticket and bill recalculated automatically.
+                </div>
+                {isReadyTicket && (
+                  <div className="text-[11.5px] font-medium text-emerald-800 dark:text-emerald-300">
+                    Since this order is at the Ready pass, it will move back to Preparing for cooking.
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2 border-t border-stone-100 dark:border-stone-800">
+                <button
+                  type="button"
+                  disabled={restoreSubmitting}
+                  onClick={() => setRestoreTarget(null)}
+                  className="h-10 px-4 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={restoreSubmitting}
+                  data-testid="kds-confirm-restore-btn"
+                  className="flex-1 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  {restoreSubmitting ? 'Restoring...' : 'Restore Dish'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
       </ModalDialog>
       </div>
 

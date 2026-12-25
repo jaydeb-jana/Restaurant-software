@@ -34,6 +34,7 @@ import {
   teamInvitations,
   customerComplaints,
   customerWalletTransactions,
+  customerDeviceRestrictions,
 } from '../../db/schema.ts';
 import crypto from 'crypto';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
@@ -57,6 +58,7 @@ import {
   ALL_PERMISSION_KEYS,
   ASSIGNABLE_TEAM_ROLE_IDS,
   AssignableTeamRoleId,
+  TEAM_INVITE_TTL_MS,
   canEditOrRemoveTarget,
   getAssignableRoles,
   getDefaultPermissionsForRole,
@@ -101,6 +103,7 @@ import {
   type WhatsAppQrLinkedAccount,
   type WhatsAppQrSlotNumber,
 } from '../../lib/whatsapp-account.ts';
+import { paymentGatewaysRouter } from './paymentGateways.ts';
 
 function sanitizeTenantForClient<T extends { socialLinksJson?: unknown }>(tenant: T): T {
   return {
@@ -110,6 +113,7 @@ function sanitizeTenantForClient<T extends { socialLinksJson?: unknown }>(tenant
 }
 
 export const managementRouter = Router();
+managementRouter.use(paymentGatewaysRouter);
 
 // ---------- WORKSPACE BOOTSTRAP ----------
 
@@ -1769,30 +1773,56 @@ managementRouter.get('/crm', async (req: AuthedRequest, res) => {
       );
     }
 
-    const enrichedCustomers = customerRows.map((c) => ({
-      id: c.id,
-      fullName: c.fullName,
-      email: c.email,
-      phone: c.phone,
-      avatarUrl: c.avatarUrl || '',
-      isGoogleVerified: Boolean(c.userUid && c.userUid.trim().length > 0),
-      walletBalanceInr: roundInr(Number(c.walletBalanceInr || 0)),
-      loyaltyPoints: c.loyaltyPoints,
-      membershipTier: c.membershipTier,
-      totalSpentInr: roundInr(
-        Math.max(Number(c.totalSpentInr || 0), orderSpendLiveByCustomer.get(c.id) || 0)
-      ),
-      orderCount: Math.max(c.orderCount || 0, orderCountLiveByCustomer.get(c.id) || 0),
-      preferences: c.preferences,
-      marketingConsent: c.marketingConsent,
-      birthday: c.birthday,
-      createdAt: c.createdAt,
-      complaintsCount: complaintsByCustomer.get(c.id) || 0,
-      walletTxCount: walletTxByCustomer.get(c.id) || 0,
-      feedbackCount: feedbackByCustomer.get(c.id) || 0,
-      lastOrderAt: lastOrderAtByCustomer.get(c.id)?.toISOString() || null,
-      orderDates: Array.from(orderDatesByCustomer.get(c.id) || []),
-    }));
+    const nowMs = Date.now();
+    const enrichedCustomers = customerRows.map((c) => {
+      const isExpiredSuspend =
+        c.accessStatus === 'suspended' &&
+        c.suspendedUntil != null &&
+        new Date(c.suspendedUntil).getTime() <= nowMs;
+      const effectiveAccessStatus = isExpiredSuspend
+        ? 'active'
+        : c.accessStatus === 'blocked' || c.accessStatus === 'suspended'
+        ? c.accessStatus
+        : 'active';
+      return {
+        id: c.id,
+        fullName: c.fullName,
+        email: c.email,
+        phone: c.phone,
+        avatarUrl: c.avatarUrl || '',
+        isGoogleVerified: Boolean(c.userUid && c.userUid.trim().length > 0),
+        walletBalanceInr: roundInr(Number(c.walletBalanceInr || 0)),
+        loyaltyPoints: c.loyaltyPoints,
+        membershipTier: c.membershipTier,
+        totalSpentInr: roundInr(
+          Math.max(Number(c.totalSpentInr || 0), orderSpendLiveByCustomer.get(c.id) || 0)
+        ),
+        orderCount: Math.max(c.orderCount || 0, orderCountLiveByCustomer.get(c.id) || 0),
+        preferences: c.preferences,
+        marketingConsent: c.marketingConsent,
+        birthday: c.birthday,
+        createdAt: c.createdAt,
+        complaintsCount: complaintsByCustomer.get(c.id) || 0,
+        walletTxCount: walletTxByCustomer.get(c.id) || 0,
+        feedbackCount: feedbackByCustomer.get(c.id) || 0,
+        lastOrderAt: lastOrderAtByCustomer.get(c.id)?.toISOString() || null,
+        orderDates: Array.from(orderDatesByCustomer.get(c.id) || []),
+        accessStatus: effectiveAccessStatus,
+        blockScope: effectiveAccessStatus === 'active' ? '' : c.blockScope || 'account',
+        suspendedUntil:
+          effectiveAccessStatus === 'suspended' && c.suspendedUntil
+            ? new Date(c.suspendedUntil).toISOString()
+            : null,
+        restrictionReason: effectiveAccessStatus === 'active' ? '' : c.restrictionReason || '',
+        lastDeviceId: c.lastDeviceId || '',
+        lastDeviceName: c.lastDeviceName || '',
+        restrictedAt:
+          effectiveAccessStatus !== 'active' && c.restrictedAt
+            ? new Date(c.restrictedAt).toISOString()
+            : null,
+        restrictedByName: effectiveAccessStatus === 'active' ? '' : c.restrictedByName || '',
+      };
+    });
 
     const summary = summarizeCustomerDirectory(enrichedCustomers);
 
@@ -2218,6 +2248,266 @@ managementRouter.post(
   }
 );
 
+managementRouter.patch(
+  '/crm/customers/:id/rank',
+  requireRoles(['owner', 'manager']),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const customerId = Number(req.params.id);
+      if (!Number.isInteger(customerId) || customerId <= 0) {
+        return res.status(400).json({ error: 'Invalid customer ID.' });
+      }
+
+      const schema = z.object({
+        rank: z.enum(['regular', 'good', 'premium', 'vip']),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Choose a valid customer rank.' });
+      }
+
+      const rankToDbValue: Record<'regular' | 'good' | 'premium' | 'vip', string> = {
+        regular: 'Normal',
+        good: 'Good',
+        premium: 'Premium',
+        vip: 'VIP',
+      };
+      const rankToLabel: Record<'regular' | 'good' | 'premium' | 'vip', string> = {
+        regular: 'Normal',
+        good: 'Good Customer',
+        premium: 'Premium Customer',
+        vip: 'VIP Customer',
+      };
+
+      const [existing] = await db
+        .select()
+        .from(customers)
+        .where(and(eq(customers.id, customerId), eq(customers.tenantId, tenantId)))
+        .limit(1);
+      if (!existing) {
+        return res.status(404).json({ error: 'Customer not found.' });
+      }
+
+      const nextDbValue = rankToDbValue[parsed.data.rank];
+      const [updated] = await db
+        .update(customers)
+        .set({ membershipTier: nextDbValue })
+        .where(and(eq(customers.id, customerId), eq(customers.tenantId, tenantId)))
+        .returning();
+
+      await recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'customer_rank_updated',
+        entityType: 'customer',
+        entityId: String(customerId),
+        req,
+        meta: {
+          customerName: existing.fullName,
+          previousRank: existing.membershipTier,
+          nextRank: nextDbValue,
+        },
+        details: `Updated customer rank for ${existing.fullName} to ${rankToLabel[parsed.data.rank]}`,
+      });
+
+      emitTenantEvent(tenantId, 'customer:rank_updated', {
+        customerId,
+        membershipTier: nextDbValue,
+      });
+
+      res.json({
+        customer: {
+          ...updated,
+          isGoogleVerified: Boolean(updated.userUid && updated.userUid.trim().length > 0),
+        },
+      });
+    } catch (error) {
+      console.error('Update customer rank failed:', error);
+      res.status(500).json({ error: 'Failed to update customer ranking.' });
+    }
+  }
+);
+
+managementRouter.patch(
+  '/crm/customers/:id/access',
+  requireRoles(['owner', 'manager']),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const customerId = Number(req.params.id);
+      if (!Number.isInteger(customerId) || customerId <= 0) {
+        return res.status(400).json({ error: 'Invalid customer ID.' });
+      }
+
+      const schema = z.object({
+        action: z.enum(['block', 'suspend', 'unblock']),
+        scope: z.enum(['account', 'device', 'both']).optional(),
+        durationHours: z.number().finite().positive().max(24 * 365).optional(),
+        suspendedUntil: z.string().trim().max(64).optional(),
+        reason: z.string().trim().max(240).optional().default(''),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid access restriction request.' });
+      }
+
+      const { action, reason } = parsed.data;
+      const scope = parsed.data.scope || 'account';
+
+      let computedUntil: Date | null = null;
+      if (action === 'suspend') {
+        if (parsed.data.suspendedUntil) {
+          const parsedDate = new Date(parsed.data.suspendedUntil);
+          if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now() + 30_000) {
+            return res.status(400).json({ error: 'Choose a valid future date and time.' });
+          }
+          computedUntil = parsedDate;
+        } else if (parsed.data.durationHours) {
+          computedUntil = new Date(Date.now() + parsed.data.durationHours * 3600_000);
+        } else {
+          return res.status(400).json({ error: 'Select a suspension duration.' });
+        }
+      }
+
+      const [existing] = await db
+        .select()
+        .from(customers)
+        .where(and(eq(customers.id, customerId), eq(customers.tenantId, tenantId)))
+        .limit(1);
+      if (!existing) {
+        return res.status(404).json({ error: 'Customer not found.' });
+      }
+
+      const actorName = req.auth!.fullName || req.auth!.email || 'Owner';
+      const now = new Date();
+
+      const updated = await db.transaction(async (tx) => {
+        if (action === 'unblock') {
+          await tx
+            .delete(customerDeviceRestrictions)
+            .where(
+              and(
+                eq(customerDeviceRestrictions.tenantId, tenantId),
+                eq(customerDeviceRestrictions.customerId, customerId)
+              )
+            );
+          const [row] = await tx
+            .update(customers)
+            .set({
+              accessStatus: 'active',
+              blockScope: '',
+              suspendedUntil: null,
+              restrictionReason: '',
+              restrictedAt: null,
+              restrictedByName: '',
+            })
+            .where(and(eq(customers.id, customerId), eq(customers.tenantId, tenantId)))
+            .returning();
+          return row;
+        }
+
+        // Sync device restriction rows cleanly
+        await tx
+          .delete(customerDeviceRestrictions)
+          .where(
+            and(
+              eq(customerDeviceRestrictions.tenantId, tenantId),
+              eq(customerDeviceRestrictions.customerId, customerId)
+            )
+          );
+
+        if ((scope === 'device' || scope === 'both') && existing.lastDeviceId) {
+          await tx.insert(customerDeviceRestrictions).values({
+            tenantId,
+            customerId,
+            deviceId: existing.lastDeviceId,
+            deviceName: existing.lastDeviceName || '',
+            status: action === 'suspend' ? 'suspended' : 'blocked',
+            suspendedUntil: action === 'suspend' ? computedUntil : null,
+            reason,
+            createdByName: actorName,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+
+        const [row] = await tx
+          .update(customers)
+          .set({
+            accessStatus: action === 'suspend' ? 'suspended' : 'blocked',
+            blockScope: scope,
+            suspendedUntil: action === 'suspend' ? computedUntil : null,
+            restrictionReason: reason,
+            restrictedAt: now,
+            restrictedByName: actorName,
+          })
+          .where(and(eq(customers.id, customerId), eq(customers.tenantId, tenantId)))
+          .returning();
+        return row;
+      });
+
+      const scopeLabel =
+        scope === 'both' ? 'Account & Device' : scope === 'device' ? 'Device' : 'Account';
+      await recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action:
+          action === 'unblock'
+            ? 'customer_unblocked'
+            : action === 'suspend'
+            ? 'customer_suspended'
+            : 'customer_blocked',
+        entityType: 'customer',
+        entityId: String(customerId),
+        req,
+        meta: {
+          customerName: existing.fullName,
+          action,
+          scope: action === 'unblock' ? '' : scope,
+          suspendedUntil: computedUntil ? computedUntil.toISOString() : null,
+          reason,
+        },
+        details:
+          action === 'unblock'
+            ? `Restored access for ${existing.fullName}`
+            : action === 'suspend'
+            ? `Temporarily suspended ${existing.fullName} (${scopeLabel}) until ${computedUntil?.toLocaleString('en-IN')}`
+            : `Blocked ${existing.fullName} (${scopeLabel})${reason ? ` — ${reason}` : ''}`,
+      });
+
+      emitTenantEvent(tenantId, 'customer:access_updated', {
+        customerId,
+        accessStatus: updated.accessStatus,
+        blockScope: updated.blockScope,
+        suspendedUntil: updated.suspendedUntil ? new Date(updated.suspendedUntil).toISOString() : null,
+      });
+
+      res.json({
+        customer: {
+          ...updated,
+          isGoogleVerified: Boolean(updated.userUid && updated.userUid.trim().length > 0),
+          accessStatus: updated.accessStatus,
+          blockScope: updated.blockScope,
+          suspendedUntil: updated.suspendedUntil
+            ? new Date(updated.suspendedUntil).toISOString()
+            : null,
+          restrictedAt: updated.restrictedAt ? new Date(updated.restrictedAt).toISOString() : null,
+        },
+      });
+    } catch (error) {
+      console.error('Update customer access failed:', error);
+      res.status(500).json({ error: 'Failed to update customer access.' });
+    }
+  }
+);
+
 managementRouter.post('/crm/coupons', requireRoles(['manager']), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
@@ -2600,7 +2890,7 @@ managementRouter.post('/team/invites', requirePermission('team:manage'), async (
     }
 
     const token = crypto.randomBytes(24).toString('base64url');
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + TEAM_INVITE_TTL_MS);
     const chosenPermissions = sanitizeAssignablePermissionsForActor(
       actor.role,
       actor.permissions,
@@ -2643,6 +2933,11 @@ managementRouter.post('/team/invites', requirePermission('team:manage'), async (
       entityType: 'team_invitation',
       entityId: String(createdInvite.id),
       details: `Invited ${createdInvite.email} (${createdInvite.phone}) as ${createdInvite.role} with ${chosenPermissions.length} permission(s)`,
+    });
+
+    emitTenantEvent(tenantId, 'team:updated', {
+      type: 'invite_created',
+      inviteId: createdInvite.id,
     });
 
     res.status(201).json({
@@ -2691,6 +2986,11 @@ managementRouter.delete('/team/invites/:id', requirePermission('team:manage'), a
       entityType: 'team_invitation',
       entityId: String(id),
       details: `Revoked invite for ${existing.email}`,
+    });
+
+    emitTenantEvent(tenantId, 'team:updated', {
+      type: 'invite_revoked',
+      inviteId: id,
     });
 
     res.json({ ok: true, id });
@@ -2825,9 +3125,21 @@ managementRouter.patch('/team/:id', requirePermission('team:manage'), async (req
       details: `Updated ${updated.fullName}: role ${target.role} → ${updated.role}, status ${target.status} → ${updated.status}${parsed.data.permissions !== undefined ? ' · permissions edited' : ''}${parsed.data.newPassword ? ' · password reset' : ''}`,
     });
 
+    const effectivePermissions = resolveEffectivePermissions(
+      updated.role,
+      updated.permissionsJson
+    );
+
+    emitTenantEvent(tenantId, 'team:member_updated', {
+      userId: updated.id,
+      role: updated.role,
+      status: updated.status,
+      effectivePermissions,
+    });
+
     res.json({
       ...updated,
-      effectivePermissions: resolveEffectivePermissions(updated.role, updated.permissionsJson),
+      effectivePermissions,
     });
   } catch (error) {
     console.error('Update team member failed:', error);
@@ -2877,6 +3189,10 @@ managementRouter.delete('/team/:id', requirePermission('team:manage'), async (re
       entityType: 'user',
       entityId: String(id),
       details: `Removed ${target.fullName} (${target.email})`,
+    });
+
+    emitTenantEvent(tenantId, 'team:member_deleted', {
+      userId: id,
     });
 
     res.json({ ok: true, id });

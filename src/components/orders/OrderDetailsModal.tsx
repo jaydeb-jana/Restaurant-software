@@ -10,6 +10,7 @@ import {
   CreditCard,
   StickyNote,
   CheckCircle2,
+  Ban,
 } from 'lucide-react';
 import { ModalDialog } from '../ui/Primitives';
 import { formatInr } from '../../lib/restaurant-engine';
@@ -19,6 +20,8 @@ import {
   canPrintOrderInvoice,
   formatOrderTypeDisplay,
   formatPaymentStatusLabel,
+  getCancelledItemDetailsMap,
+  getOrderPartialCancellationSummary,
 } from '../../lib/orders-helpers';
 import type { OrderRecord, Tenant } from '../../types/restaurant';
 
@@ -27,10 +30,13 @@ interface OrderDetailsModalProps {
   tenant?: Tenant;
   canDelete: boolean;
   canRefund: boolean;
+  canCollectPayment?: boolean;
   onClose: () => void;
   onCollectPayment: (order: OrderRecord) => void;
   onRefund: (order: OrderRecord) => void;
   onDelete: (order: OrderRecord) => void;
+  onRestoreItem?: (order: OrderRecord, item: OrderRecord['items'][number]) => void;
+  restoringItemId?: number | null;
 }
 
 function formatDateTime(iso: string): string {
@@ -52,10 +58,13 @@ export function OrderDetailsModal({
   tenant,
   canDelete,
   canRefund,
+  canCollectPayment = true,
   onClose,
   onCollectPayment,
   onRefund,
   onDelete,
+  onRestoreItem,
+  restoringItemId = null,
 }: OrderDetailsModalProps) {
   if (!order) return null;
 
@@ -66,7 +75,7 @@ export function OrderDetailsModal({
 
   const isPaid = order.paymentStatus === 'paid';
   const isRefunded = order.paymentStatus === 'refunded';
-  const showCollectPayment = canCollectOrderPayment(order);
+  const showCollectPayment = canCollectPayment && canCollectOrderPayment(order);
   const awaitingAcceptanceForPayment =
     (order.status === 'new' || order.status === 'held') &&
     !isPaid &&
@@ -81,6 +90,11 @@ export function OrderDetailsModal({
   const refundHistoryEntry = isRefunded
     ? [...(order.statusHistory || [])].reverse().find((h) => /^Refunded\b/i.test(h.note || ''))
     : undefined;
+
+  const cancelSummary = getOrderPartialCancellationSummary(order);
+  const cancelDetailsMap = getCancelledItemDetailsMap(order);
+  const isPartiallyCancelled =
+    order.status !== 'cancelled' && cancelSummary.cancelledCount > 0;
 
   return (
     <ModalDialog
@@ -166,6 +180,43 @@ export function OrderDetailsModal({
           </div>
         )}
 
+        {/* Partial Kitchen Cancellation Summary Callout */}
+        {isPartiallyCancelled && (
+          <div
+            data-testid="details-partial-cancel-summary"
+            className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl bg-red-50/85 dark:bg-red-950/30 border border-red-200/90 dark:border-red-900/60 text-xs text-red-950 dark:text-red-200"
+          >
+            <Ban className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="font-bold">
+                Partial Order Cancellation · {cancelSummary.cancelledCount}{' '}
+                {cancelSummary.cancelledCount === 1 ? 'dish' : 'dishes'} cancelled by Kitchen
+              </div>
+              <ul className="space-y-0.5 text-red-900/90 dark:text-red-200/90">
+                {cancelSummary.details.map((d) => (
+                  <li key={d.itemId} className="break-words">
+                    <span className="font-semibold">
+                      {d.quantity}× {d.itemName}
+                    </span>{' '}
+                    ({formatInr(d.removedAmountInr)} removed) — {d.reason}
+                    {d.markedMenuOutOfStock ? ' · Menu marked Out of Stock' : ''}
+                    <span className="text-[11px] text-red-700/80 dark:text-red-300/80">
+                      {' '}
+                      · by {d.changedByName}
+                      {d.createdAt ? ` · ${formatDateTime(d.createdAt)}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {cancelSummary.refundDueInr > 0 && (
+                <div className="pt-0.5 font-bold text-red-700 dark:text-red-300">
+                  Refund Due (Overpaid): {formatInr(cancelSummary.refundDueInr)}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Customer & Logistics Details */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div className="space-y-1.5">
@@ -240,29 +291,52 @@ export function OrderDetailsModal({
             <div className="divide-y divide-stone-100 dark:divide-stone-800">
               {(order.items || []).map((item) => {
                 const cancelled = item.kitchenStatus === 'cancelled';
+                const cancelDetail = cancelled ? cancelDetailsMap.get(item.id) : undefined;
                 return (
                   <div
                     key={item.id}
                     className={`px-4 py-3 flex items-start justify-between gap-3 ${
-                      cancelled ? 'opacity-50 line-through' : ''
+                      cancelled
+                        ? 'bg-red-50/60 dark:bg-red-950/20 border-l-2 border-l-red-400 dark:border-l-red-700'
+                        : ''
                     }`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
-                        <span className="text-xs font-bold font-mono-num text-amber-700 dark:text-amber-400">
+                        <span
+                          className={`text-xs font-bold font-mono-num ${
+                            cancelled
+                              ? 'text-red-500 dark:text-red-400 line-through'
+                              : 'text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
                           {item.quantity}x
                         </span>
-                        <span className="text-sm font-medium text-stone-900 dark:text-stone-100">
+                        <span
+                          className={`text-sm font-medium ${
+                            cancelled
+                              ? 'text-stone-500 dark:text-stone-400 line-through decoration-red-400/80'
+                              : 'text-stone-900 dark:text-stone-100'
+                          }`}
+                        >
                           {item.itemName}
                         </span>
                         {item.variantName && (
-                          <span className="text-xs text-stone-500 dark:text-stone-400">
+                          <span
+                            className={`text-xs text-stone-500 dark:text-stone-400 ${
+                              cancelled ? 'line-through' : ''
+                            }`}
+                          >
                             ({item.variantName})
                           </span>
                         )}
                       </div>
                       {Array.isArray(item.addonsJson) && item.addonsJson.length > 0 && (
-                        <div className="mt-0.5 pl-6 text-xs text-stone-500 dark:text-stone-400">
+                        <div
+                          className={`mt-0.5 pl-6 text-xs text-stone-500 dark:text-stone-400 ${
+                            cancelled ? 'line-through' : ''
+                          }`}
+                        >
                           + {item.addonsJson.map((a) => `${a.name} (${formatInr(a.price)})`).join(', ')}
                         </div>
                       )}
@@ -271,14 +345,65 @@ export function OrderDetailsModal({
                           Note: {item.specialInstructions}
                         </div>
                       )}
+                      {cancelled && cancelDetail && (
+                        <div className="mt-1.5 pl-6 space-y-0.5 text-xs text-red-800 dark:text-red-300">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-950/70 border border-red-200 dark:border-red-800/70 text-[10px] font-bold uppercase tracking-wide text-red-700 dark:text-red-300">
+                              Cancelled by Kitchen
+                            </span>
+                            {cancelDetail.markedMenuOutOfStock && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-white/80 dark:bg-stone-900 border border-red-200/80 dark:border-red-800/60 text-[10px] font-semibold text-red-700 dark:text-red-300">
+                                Menu Out of Stock
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <span className="font-semibold">Reason:</span>{' '}
+                            <span>{cancelDetail.reason}</span>
+                          </div>
+                          <div className="text-[11px] text-red-700/75 dark:text-red-400/75">
+                            by {cancelDetail.changedByName}
+                            {cancelDetail.createdAt
+                              ? ` · ${formatDateTime(cancelDetail.createdAt)}`
+                              : ''}
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-sm font-semibold font-mono-num text-stone-900 dark:text-stone-100">
+                      <div
+                        className={`text-sm font-semibold font-mono-num ${
+                          cancelled
+                            ? 'text-red-500 dark:text-red-400 line-through'
+                            : 'text-stone-900 dark:text-stone-100'
+                        }`}
+                      >
                         {formatInr(item.lineTotalInr)}
                       </div>
-                      <div className="text-[11px] capitalize text-stone-500 dark:text-stone-400">
-                        {item.kitchenStatus}
+                      <div
+                        className={`text-[11px] ${
+                          cancelled
+                            ? 'font-semibold text-red-600 dark:text-red-400'
+                            : 'capitalize text-stone-500 dark:text-stone-400'
+                        }`}
+                      >
+                        {cancelled ? 'Not billed' : item.kitchenStatus}
                       </div>
+                      {cancelled &&
+                        onRestoreItem &&
+                        order.status !== 'completed' &&
+                        order.status !== 'cancelled' && (
+                          <button
+                            type="button"
+                            disabled={restoringItemId === item.id}
+                            data-testid={`details-restore-item-btn-${item.id}`}
+                            onClick={() => onRestoreItem(order, item)}
+                            className="mt-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-md border border-emerald-200 dark:border-emerald-800/80 bg-white dark:bg-stone-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{restoringItemId === item.id ? 'Restoring...' : 'Restore'}</span>
+                          </button>
+                        )}
                     </div>
                   </div>
                 );
@@ -287,6 +412,14 @@ export function OrderDetailsModal({
 
             {/* Totals Breakdown */}
             <div className="bg-stone-50/80 dark:bg-stone-900/50 border-t border-stone-200 dark:border-stone-800 px-4 py-3 space-y-1.5 text-xs">
+              {isPartiallyCancelled && (
+                <div className="flex justify-between text-red-700 dark:text-red-400">
+                  <span>Cancelled Items (Excluded from Subtotal)</span>
+                  <span className="font-mono-num font-medium line-through">
+                    {formatInr(cancelSummary.removedAmountInr)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-stone-600 dark:text-stone-400">
                 <span>Subtotal</span>
                 <span className="font-mono-num font-medium">{formatInr(order.subtotalInr)}</span>
@@ -329,6 +462,14 @@ export function OrderDetailsModal({
                   {formatInr(order.paidInr)}
                 </span>
               </div>
+              {order.paidInr > order.totalInr + 0.5 && order.paymentStatus !== 'refunded' && (
+                <div className="flex justify-between text-red-700 dark:text-red-400 font-bold pt-1 border-t border-red-200/70 dark:border-red-900/50">
+                  <span>Refund Due (Overpaid)</span>
+                  <span className="font-mono-num">
+                    {formatInr(order.paidInr - order.totalInr)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>

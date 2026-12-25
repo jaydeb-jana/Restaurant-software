@@ -17,8 +17,10 @@ import {
   XCircle,
   Lock,
   Banknote,
+  Ban,
   Smartphone,
   RotateCcw,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
@@ -43,11 +45,14 @@ import {
   filterAndSearchOrders,
   formatOrderTypeDisplay,
   formatPaymentStatusLabel,
+  getCancelledItemDetailsMap,
   getInvoicePayableQrAmount,
+  getOrderPartialCancellationSummary,
   isOrderStatusLocked,
   resolveDefaultRefundMethod,
   shouldShowInlineRefundButton,
   splitIncomingNewOrders,
+  splitPendingVerificationOrders,
   type OrderStatusKey,
   type OrderStatusTab,
   type RefundMethod,
@@ -71,17 +76,28 @@ import { OrderDetailsModal } from '../components/orders/OrderDetailsModal';
 import { CollectPaymentModal } from '../components/orders/CollectPaymentModal';
 import { OrderPrintReceipt } from '../components/orders/OrderPrintReceipt';
 import { IncomingNewOrdersQueue } from '../components/orders/IncomingNewOrdersQueue';
+import { PendingVerificationQueue } from '../components/orders/PendingVerificationQueue';
+import { AutoAcceptModal } from '../components/orders/AutoAcceptModal';
+import {
+  formatAcceptDelayShort,
+  normalizeAutoAcceptConfig,
+  type AutoAcceptOrdersConfig,
+  type AutoFilterConfig,
+} from '../lib/auto-accept';
+import { userHasPermission } from '../lib/team-roles';
 import type { Branch, OrderRecord, Tenant } from '../types/restaurant';
 
 interface OrdersViewProps {
   tenant?: Tenant;
   branches: Branch[];
   userRole: string;
+  userPermissions?: string[] | null;
 }
 
 const STATUS_TABS: Array<{ key: OrderStatusTab; label: string }> = [
   { key: 'all', label: 'All Orders' },
   { key: 'new', label: 'New' },
+  { key: 'verification', label: 'Pending Verification' },
   { key: 'accepted', label: 'Accepted' },
   { key: 'preparing', label: 'Preparing' },
   { key: 'ready', label: 'Ready' },
@@ -100,6 +116,20 @@ function formatFullTimestamp(iso: string): string {
     });
   } catch {
     return iso;
+  }
+}
+
+function formatShortTime(iso: string): string {
+  if (!iso) return '';
+  try {
+    const dt = new Date(iso);
+    if (!Number.isFinite(dt.getTime())) return '';
+    return dt.toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
   }
 }
 
@@ -140,7 +170,7 @@ function getRowAccentBorder(status: OrderStatusKey): string {
   }
 }
 
-export function OrdersView({ tenant, userRole }: OrdersViewProps) {
+export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProps) {
   const navigate = useNavigate();
   const { tab: routeTab } = useParams<{ tab?: string }>();
   const qc = useQueryClient();
@@ -172,6 +202,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
   const [deletingOrder, setDeletingOrder] = useState<OrderRecord | null>(null);
   const [printingOrder, setPrintingOrder] = useState<OrderRecord | null>(null);
   const [busyIncomingOrderId, setBusyIncomingOrderId] = useState<number | null>(null);
+  const [autoAcceptModalOpen, setAutoAcceptModalOpen] = useState(false);
 
   // Refund modal form state
   const [refundMethod, setRefundMethod] = useState<RefundMethod>('cash');
@@ -182,8 +213,20 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
   // Track seen order IDs so live incoming orders chime automatically
   const seenOrderIdsRef = useRef<Set<number> | null>(null);
 
-  const canDelete = canDeleteOrders(userRole);
-  const canRefund = canRefundRole(userRole);
+  const canAcceptOrders = userHasPermission(userRole, userPermissions, 'orders:accept');
+  const canCancelOrders = userHasPermission(userRole, userPermissions, 'orders:cancel');
+  const canCollectPayment = userHasPermission(userRole, userPermissions, 'payments:collect');
+  const canOpenPos =
+    userHasPermission(userRole, userPermissions, 'orders:place') ||
+    canAcceptOrders ||
+    canCollectPayment;
+  const canDelete = canDeleteOrders(userRole, userPermissions);
+  const canRefund = canRefundRole(userRole, userPermissions);
+  const canConfigureAutoAccept = canAcceptOrders;
+  const autoAcceptConfig = useMemo(
+    () => normalizeAutoAcceptConfig(tenant?.socialLinksJson?.autoAcceptOrders),
+    [tenant?.socialLinksJson?.autoAcceptOrders]
+  );
 
   // Build server query string matching dateRange + branch
   const ordersQueryString = useMemo(() => {
@@ -288,16 +331,25 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
     [allOrders]
   );
 
+  const { pendingVerification: pendingVerificationOrders } = useMemo(
+    () => splitPendingVerificationOrders(allOrders),
+    [allOrders]
+  );
+
   const regularVisibleOrders = useMemo(
-    () => splitIncomingNewOrders(visibleOrders).restOrders,
+    () =>
+      splitPendingVerificationOrders(splitIncomingNewOrders(visibleOrders).restOrders).restOrders,
     [visibleOrders]
   );
 
   const hasSecondaryFilters = paymentFilter !== 'all' || searchQuery.trim().length > 0;
 
   const statusOptions: CustomSelectOption[] = useMemo(
-    () => ACTIONABLE_ORDER_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
-    []
+    () =>
+      ACTIONABLE_ORDER_STATUS_OPTIONS.filter((o) =>
+        o.value === 'cancelled' ? canCancelOrders : canAcceptOrders
+      ).map((o) => ({ value: o.value, label: o.label })),
+    [canAcceptOrders, canCancelOrders]
   );
 
   const invalidateAllOrderViews = () => {
@@ -319,9 +371,11 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
       note?: string;
     }) => {
       setBusyIncomingOrderId(orderId);
+      const bodyPayload: Record<string, unknown> = { status };
+      if (note) bodyPayload.note = note;
       return apiFetch<OrderRecord>(`/api/orders/${orderId}/status`, {
         method: 'PATCH',
-        body: JSON.stringify(note ? { status, note } : { status }),
+        body: JSON.stringify(bodyPayload),
       });
     },
     onSuccess: (updated, vars) => {
@@ -376,6 +430,48 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
     },
     onError: (err: Error) => {
       addToast({ type: 'error', title: 'Accept all failed', description: err.message });
+    },
+  });
+
+  // 1c. Save Auto-Accept Orders & Accept Delay settings
+  const autoAcceptMutation = useMutation({
+    mutationFn: (payload: {
+      enabled: boolean;
+      delaySeconds: number;
+      autoSendPaidToKitchen?: boolean;
+      autoFilter?: AutoFilterConfig;
+    }) =>
+      apiFetch<{ autoAcceptOrders: AutoAcceptOrdersConfig }>('/api/orders/auto-accept', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (res) => {
+      const saved = normalizeAutoAcceptConfig(res.autoAcceptOrders);
+      qc.setQueriesData({ queryKey: ['bootstrap'] }, (prev: unknown) => {
+        if (!prev || typeof prev !== 'object') return prev;
+        const data = prev as { tenant?: Tenant };
+        if (!data.tenant) return prev;
+        return {
+          ...data,
+          tenant: {
+            ...data.tenant,
+            socialLinksJson: {
+              ...(data.tenant.socialLinksJson || {}),
+              autoAcceptOrders: saved,
+            },
+          },
+        };
+      });
+      qc.invalidateQueries({ queryKey: ['bootstrap'] });
+      setAutoAcceptModalOpen(false);
+      addToast({
+        type: 'success',
+        title: 'Order Rules saved',
+        description: `Paid → Kitchen ${saved.autoSendPaidToKitchen !== false ? 'ON' : 'OFF'} · Auto Accept ${saved.enabled ? formatAcceptDelayShort(saved.delaySeconds) : 'OFF'} · Auto Filter ${saved.autoFilter?.enabled ? 'ON' : 'OFF'}.`,
+      });
+    },
+    onError: (err: Error) => {
+      addToast({ type: 'error', title: 'Could not save Auto Accept', description: err.message });
     },
   });
 
@@ -517,6 +613,35 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
     },
     onError: (err: Error) => {
       addToast({ type: 'error', title: 'Delete failed', description: err.message });
+    },
+  });
+
+  // 6. Restore a previously cancelled dish from Order Details
+  const restoreItemMutation = useMutation({
+    mutationFn: ({ orderId, itemId }: { orderId: number; itemId: number }) =>
+      apiFetch<OrderRecord & { orderMovedToPrep?: boolean }>(
+        `/api/orders/${orderId}/items/${itemId}/restore`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ markMenuAvailable: false }),
+        }
+      ),
+    onSuccess: (updated, vars) => {
+      invalidateAllOrderViews();
+      if (detailsOrder?.id === updated.id) setDetailsOrder(updated);
+      const restoredDish = (updated.items || []).find((i) => i.id === vars.itemId);
+      addToast({
+        type: 'success',
+        title: restoredDish
+          ? `Restored ${restoredDish.quantity}× ${restoredDish.itemName}`
+          : 'Dish restored',
+        description: `Updated bill: ${formatInr(updated.totalInr)}.${
+          updated.orderMovedToPrep ? ' Order moved back to Preparing.' : ''
+        }`,
+      });
+    },
+    onError: (err: Error) => {
+      addToast({ type: 'error', title: 'Restore failed', description: err.message });
     },
   });
 
@@ -664,49 +789,69 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => navigate('/pos')}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Order</span>
-            </button>
+            {canConfigureAutoAccept && (
+              <button
+                type="button"
+                onClick={() => setAutoAcceptModalOpen(true)}
+                data-testid="orders-auto-accept-btn"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold transition-all whitespace-nowrap shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400 shrink-0" />
+                <span>Order Rules</span>
+                {autoAcceptConfig.enabled && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"
+                    aria-label="Auto Accept active"
+                  />
+                )}
+              </button>
+            )}
+
+            {canOpenPos && (
+              <button
+                type="button"
+                onClick={() => navigate('/pos')}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Order</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Minimal Unified KPI Strip */}
         <div className="bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <div className="px-5 py-3.5 min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
+          <div className="px-4 sm:px-5 py-3.5 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 break-words leading-snug">
               Orders ({periodLabel})
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className="text-[22px] leading-tight font-semibold tracking-tight font-mono-num text-stone-900 dark:text-stone-100">
                 {summary.totalOrders}
               </span>
-              <span className="text-[11px] text-stone-400 dark:text-stone-500 truncate">
+              <span className="text-[11px] text-stone-400 dark:text-stone-500 leading-snug">
                 {summary.completedCount} done · {summary.cancelledCount} cancelled
               </span>
             </div>
           </div>
 
-          <div className="px-5 py-3.5 min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
+          <div className="px-4 sm:px-5 py-3.5 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 break-words leading-snug">
               Order Value
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-[22px] leading-tight font-semibold tracking-tight font-mono-num text-stone-900 dark:text-stone-100">
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="text-[22px] leading-tight font-semibold tracking-tight font-mono-num text-stone-900 dark:text-stone-100 break-words">
                 {formatInr(summary.grossRevenueInr)}
               </span>
             </div>
           </div>
 
-          <div className="px-5 py-3.5 min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
+          <div className="px-4 sm:px-5 py-3.5 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 break-words leading-snug">
               Active In Progress
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span
                 className={`text-[22px] leading-tight font-semibold tracking-tight font-mono-num ${
                   summary.activeCount > 0
@@ -716,19 +861,19 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
               >
                 {summary.activeCount}
               </span>
-              <span className="text-[11px] text-stone-400 dark:text-stone-500 truncate">
+              <span className="text-[11px] text-stone-400 dark:text-stone-500 leading-snug">
                 {summary.statusTabCounts.new} new · {summary.statusTabCounts.preparing} cooking
               </span>
             </div>
           </div>
 
-          <div className="px-5 py-3.5 min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
+          <div className="px-4 sm:px-5 py-3.5 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 break-words leading-snug">
               Pending Collection
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span
-                className={`text-[22px] leading-tight font-semibold tracking-tight font-mono-num ${
+                className={`text-[22px] leading-tight font-semibold tracking-tight font-mono-num break-words ${
                   summary.unpaidBalanceInr > 0
                     ? 'text-red-600 dark:text-red-400'
                     : 'text-emerald-700 dark:text-emerald-400'
@@ -740,12 +885,33 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
           </div>
         </div>
 
+        {/* Pending Verification Queue (Auto Filter Flagged Orders — Blocked from Kitchen) */}
+        {!isLoading &&
+          pendingVerificationOrders.length > 0 &&
+          (statusTab === 'verification' || statusTab === 'all') && (
+            <PendingVerificationQueue
+              orders={pendingVerificationOrders}
+              busyOrderId={busyIncomingOrderId}
+              canApprove={canAcceptOrders}
+              canReject={canCancelOrders}
+              onApprove={(ord) => statusMutation.mutate({ orderId: ord.id, status: 'accepted', note: 'Verified & sent to kitchen' })}
+              onReject={(ord) => {
+                setRejectingOrder(ord);
+                setRejectReason('');
+              }}
+              onViewDetails={(ord) => setDetailsOrder(ord)}
+            />
+          )}
+
         {/* Dedicated Top Incoming New Orders Queue (Always Separate at Top with Accept / Reject) */}
-        {!isLoading && incomingNewOrders.length > 0 && (
+        {!isLoading && incomingNewOrders.length > 0 && statusTab !== 'verification' && (
           <IncomingNewOrdersQueue
             orders={incomingNewOrders}
             busyOrderId={busyIncomingOrderId}
             acceptingAll={acceptAllMutation.isPending}
+            autoAcceptConfig={autoAcceptConfig}
+            canAccept={canAcceptOrders}
+            canReject={canCancelOrders}
             onAccept={(ord) => statusMutation.mutate({ orderId: ord.id, status: 'accepted' })}
             onReject={(ord) => {
               setRejectingOrder(ord);
@@ -753,20 +919,21 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
             }}
             onAcceptAll={(ordersToAccept) => acceptAllMutation.mutate(ordersToAccept)}
             onViewDetails={(ord) => setDetailsOrder(ord)}
+            onOpenAutoAcceptSettings={canConfigureAutoAccept ? () => setAutoAcceptModalOpen(true) : undefined}
           />
         )}
 
         {/* Search + Date Range + Payment Filter Control Card + Underline Status Tabs */}
         <div className="space-y-3">
           <div className="flex flex-col xl:flex-row xl:items-center gap-2.5">
-            <div className="flex items-center gap-2 flex-1 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
               <div className="relative flex-1 min-w-0">
                 <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search Order ID, Customer, Phone, or Dish..."
+                  placeholder="Search order ID, customer, phone, or dish..."
                   aria-label="Search orders"
                   data-testid="orders-search-input"
                   className="w-full h-9 pl-9 pr-8 rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-xs sm:text-[13px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
@@ -790,7 +957,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                 options={PAYMENT_STATUS_FILTER_OPTIONS}
                 ariaLabel="Filter by payment status"
                 testId="orders-payment-filter"
-                className="w-[132px] sm:w-[144px] shrink-0"
+                className="w-full sm:w-[152px] shrink-0"
               />
             </div>
 
@@ -838,11 +1005,15 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                     <span>{tab.label}</span>
                     {count > 0 && (
                       <span
-                        className={`text-[11px] font-mono-num ${
-                          active
-                            ? 'text-amber-700 dark:text-amber-400 font-semibold'
-                            : 'text-stone-400 dark:text-stone-500'
-                        }`}
+                        className={
+                          tab.key === 'verification'
+                            ? 'inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full bg-red-600 text-white text-[10.5px] font-semibold font-mono-num'
+                            : `text-[11px] font-mono-num ${
+                                active
+                                  ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                  : 'text-stone-400 dark:text-stone-500'
+                              }`
+                        }
                       >
                         {count}
                       </span>
@@ -865,19 +1036,26 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
           <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-5">
             <SkeletonBlock rows={6} />
           </div>
-        ) : statusTab === 'new' && incomingNewOrders.length > 0 ? null : regularVisibleOrders.length === 0 ? (
-          incomingNewOrders.length > 0 && statusTab === 'all' && !hasSecondaryFilters ? null : (
+        ) : (statusTab === 'new' && incomingNewOrders.length > 0) ||
+          (statusTab === 'verification' && pendingVerificationOrders.length > 0) ? null : regularVisibleOrders.length === 0 ? (
+          (incomingNewOrders.length > 0 || pendingVerificationOrders.length > 0) &&
+          statusTab === 'all' &&
+          !hasSecondaryFilters ? null : (
             <section className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden">
               <EmptyState
                 title={
-                  statusTab === 'new'
+                  statusTab === 'verification'
+                    ? 'No orders awaiting verification'
+                    : statusTab === 'new'
                     ? 'No new orders awaiting approval'
                     : allOrders.length === 0
                     ? `No orders found for ${periodLabel}`
                     : 'No orders match your current filters'
                 }
                 description={
-                  statusTab === 'new'
+                  statusTab === 'verification'
+                    ? 'Guest orders held by Rate Limit or Order Amount Threshold appear here instead of going to the Kitchen.'
+                    : statusTab === 'new'
                     ? 'Any new incoming order will automatically appear at the top with Accept and Reject controls.'
                     : allOrders.length === 0
                     ? 'Orders placed from POS Billing, Table QR menus, or your storefront appear here immediately with an audio chime. Switch the date filter or create a new order.'
@@ -895,14 +1073,16 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                           View All Time
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => navigate('/pos')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Create Order in POS</span>
-                      </button>
+                      {canOpenPos && (
+                        <button
+                          type="button"
+                          onClick={() => navigate('/pos')}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Create Order in POS</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <button
@@ -943,9 +1123,13 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                       const latestPay = getLatestPayment(ord);
                       const statusLocked = isOrderStatusLocked(ord.status);
                       const isCancelledOrder = ord.status === 'cancelled';
-                      const canPay = canCollectOrderPayment(ord);
-                      const showInlineRefund = shouldShowInlineRefundButton(ord, userRole);
+                      const canPay = canCollectPayment && canCollectOrderPayment(ord);
+                      const showInlineRefund = shouldShowInlineRefundButton(ord, userRole, userPermissions);
                       const statusMeta = ORDER_STATUS_META[ord.status];
+                      const cancelSummary = getOrderPartialCancellationSummary(ord);
+                      const cancelDetailsMap = getCancelledItemDetailsMap(ord);
+                      const isPartiallyCancelled =
+                        !isCancelledOrder && cancelSummary.cancelledCount > 0;
 
                       return (
                         <tr
@@ -973,6 +1157,12 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5">
                               {formatFullTimestamp(ord.createdAt)}
                             </div>
+                            {ord.riskAssessment?.autoAccepted && (
+                              <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                                Auto-Accepted · Clean
+                              </div>
+                            )}
                             {ord.priority !== 'normal' && (
                               <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
@@ -995,20 +1185,20 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                 {getGuestInitials(ord.customerName)}
                               </span>
                               <div className="min-w-0 flex-1">
-                                <div className="font-semibold text-[13px] text-stone-900 dark:text-stone-100 truncate">
+                                <div className="font-semibold text-[13px] text-stone-900 dark:text-stone-100 break-words leading-snug">
                                   {ord.customerName || 'Walk-in Guest'}
                                 </div>
                                 {ord.customerPhone && (
-                                  <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5 truncate">
+                                  <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5 break-all">
                                     {ord.customerPhone}
                                   </div>
                                 )}
-                                <div className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-[11px]">
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                                   <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-stone-100/90 dark:bg-stone-800/80 text-[10.5px] font-medium text-stone-600 dark:text-stone-300">
                                     {formatOrderTypeDisplay(ord.orderType)}
                                   </span>
                                   {ord.tableNumber && (
-                                    <span className="text-[10.5px] font-medium text-stone-500 dark:text-stone-400">
+                                    <span className="text-[10.5px] font-medium text-stone-500 dark:text-stone-400 break-words">
                                       {formatTableLabel(ord.tableNumber)}
                                     </span>
                                   )}
@@ -1017,31 +1207,63 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             </div>
                           </td>
 
-                          {/* 3. ORDERED ITEMS (Calm Minimal Dish List) */}
-                          <td className="py-3.5 px-2 align-top min-w-[170px] max-w-[240px]">
-                            <div className="space-y-1">
+                          {/* 3. ORDERED ITEMS (Clear Partial Kitchen Cancellation Details) */}
+                          <td className="py-3.5 px-2 align-top min-w-[200px] max-w-[290px]">
+                            {isPartiallyCancelled && (
+                              <div
+                                data-testid={`desktop-partial-cancel-banner-${ord.orderNumber}`}
+                                className="mb-1.5 px-2 py-1 rounded-md bg-red-50 dark:bg-red-950/35 border border-red-200/80 dark:border-red-900/50 text-[10.5px] font-semibold text-red-700 dark:text-red-300 flex items-center gap-1 leading-snug"
+                              >
+                                <Ban className="w-3 h-3 shrink-0" />
+                                <span>
+                                  Partial Cancel · {cancelSummary.cancelledCount}{' '}
+                                  {cancelSummary.cancelledCount === 1 ? 'item' : 'items'} removed (
+                                  -{formatInr(cancelSummary.removedAmountInr)})
+                                </span>
+                              </div>
+                            )}
+                            <div className="space-y-1.5">
                               {(ord.items || []).map((item) => {
+                                const isItemOnlyCancelled =
+                                  !isCancelledOrder && item.kitchenStatus === 'cancelled';
                                 const isCancelledItem =
                                   isCancelledOrder || item.kitchenStatus === 'cancelled';
+                                const cancelDetail = isCancelledItem
+                                  ? cancelDetailsMap.get(item.id)
+                                  : undefined;
+                                const cancelTime = cancelDetail?.createdAt
+                                  ? formatShortTime(cancelDetail.createdAt)
+                                  : '';
                                 return (
                                   <div
                                     key={item.id}
-                                    className={`leading-snug ${isCancelledItem ? 'opacity-50' : ''}`}
+                                    data-testid={
+                                      isItemOnlyCancelled
+                                        ? `desktop-cancelled-item-${item.id}`
+                                        : undefined
+                                    }
+                                    className={`leading-snug ${
+                                      isItemOnlyCancelled
+                                        ? 'rounded-md bg-red-50/65 dark:bg-red-950/25 border-l-2 border-red-400 dark:border-red-700 pl-2 pr-2 py-1.5'
+                                        : isCancelledItem
+                                        ? 'opacity-55'
+                                        : ''
+                                    }`}
                                   >
                                     <div className="flex items-baseline gap-1.5 text-[12.5px]">
                                       <span
                                         className={`font-semibold font-mono-num shrink-0 min-w-[20px] ${
                                           isCancelledItem
-                                            ? 'text-stone-400 dark:text-stone-500'
+                                            ? 'text-red-500 dark:text-red-400 line-through'
                                             : 'text-stone-400 dark:text-stone-500'
                                         }`}
                                       >
                                         {item.quantity}×
                                       </span>
                                       <span
-                                        className={`font-medium ${
+                                        className={`font-medium min-w-0 flex-1 ${
                                           isCancelledItem
-                                            ? 'text-stone-500 dark:text-stone-400'
+                                            ? 'text-stone-500 dark:text-stone-400 line-through decoration-red-400/80'
                                             : 'text-stone-800 dark:text-stone-100'
                                         }`}
                                       >
@@ -1053,9 +1275,18 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                           </span>
                                         )}
                                       </span>
+                                      {isItemOnlyCancelled && (
+                                        <span className="text-[10.5px] font-mono-num text-red-500 dark:text-red-400 line-through shrink-0">
+                                          {formatInr(item.lineTotalInr)}
+                                        </span>
+                                      )}
                                     </div>
                                     {Array.isArray(item.addonsJson) && item.addonsJson.length > 0 && (
-                                      <div className="pl-6 mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
+                                      <div
+                                        className={`pl-6 mt-0.5 text-[11px] text-stone-400 dark:text-stone-500 ${
+                                          isCancelledItem ? 'line-through' : ''
+                                        }`}
+                                      >
                                         {item.addonsJson
                                           .map((a) => `+ ${a.name} (${formatInr(a.price)})`)
                                           .join(', ')}
@@ -1064,6 +1295,28 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                                     {item.specialInstructions && (
                                       <div className="pl-6 mt-0.5 text-[11px] text-amber-700 dark:text-amber-400">
                                         Note: {item.specialInstructions}
+                                      </div>
+                                    )}
+                                    {isItemOnlyCancelled && cancelDetail && (
+                                      <div className="pl-6 mt-1 space-y-0.5 text-[10.5px] text-red-800 dark:text-red-300">
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-red-100 dark:bg-red-950/70 border border-red-200 dark:border-red-800/70 text-[9.5px] font-bold uppercase tracking-wide text-red-700 dark:text-red-300">
+                                            Cancelled by Kitchen
+                                          </span>
+                                          {cancelDetail.markedMenuOutOfStock && (
+                                            <span className="text-[9.5px] font-semibold text-red-600 dark:text-red-400">
+                                              · Menu Out of Stock
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div>
+                                          <span className="font-semibold">Reason:</span>{' '}
+                                          <span>{cancelDetail.reason}</span>
+                                        </div>
+                                        <div className="text-[10px] text-red-700/75 dark:text-red-400/75">
+                                          by {cancelDetail.changedByName}
+                                          {cancelTime ? ` · ${cancelTime}` : ''} · Not billed
+                                        </div>
                                       </div>
                                     )}
                                   </div>
@@ -1089,6 +1342,11 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             {ord.discountInr > 0 && (
                               <div className="text-[10.5px] font-mono-num text-emerald-700 dark:text-emerald-400 mt-0.5">
                                 -{formatInr(ord.discountInr)} disc
+                              </div>
+                            )}
+                            {isPartiallyCancelled && cancelSummary.refundDueInr > 0 && (
+                              <div className="text-[10.5px] font-mono-num font-bold text-red-600 dark:text-red-400 mt-0.5">
+                                Refund {formatInr(cancelSummary.refundDueInr)}
                               </div>
                             )}
                           </td>
@@ -1126,7 +1384,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             </div>
 
                             {latestPay?.referenceNo && latestPay.method !== 'cash' && (
-                              <div className="mt-0.5 text-[10.5px] font-mono-num text-stone-400 dark:text-stone-500 max-w-[145px] truncate">
+                              <div className="mt-0.5 text-[10.5px] font-mono-num text-stone-400 dark:text-stone-500 break-all max-w-[165px]">
                                 UTR: {latestPay.referenceNo}
                               </div>
                             )}
@@ -1160,28 +1418,30 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                           </td>
 
                           {/* 6. STATUS (Locked Badge for Completed/Cancelled; Tinted Select for Active Orders) */}
-                          <td className="py-3.5 px-1.5 align-top w-[124px]">
-                            {statusLocked ? (
+                          <td className="py-3.5 px-1.5 align-top min-w-[132px]">
+                            {statusLocked || statusOptions.length === 0 ? (
                               <div
                                 data-testid={`order-status-locked-${ord.orderNumber}`}
                                 title={
                                   ord.status === 'completed'
                                     ? 'Order completed — status locked'
-                                    : 'Order cancelled — status locked'
+                                    : ord.status === 'cancelled'
+                                    ? 'Order cancelled — status locked'
+                                    : 'Read-only status'
                                 }
-                                className={`inline-flex items-center justify-between gap-1 w-full px-2 py-1.5 rounded-lg border text-[11.5px] font-semibold select-none ${
+                                className={`inline-flex items-center justify-between gap-1.5 w-full px-2 py-1.5 rounded-lg border text-[11.5px] font-semibold select-none ${
                                   statusMeta?.badgeClass || ''
                                 }`}
                               >
                                 <span className="inline-flex items-center gap-1 min-w-0">
                                   {ord.status === 'completed' ? (
                                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                  ) : (
+                                  ) : ord.status === 'cancelled' ? (
                                     <XCircle className="w-3.5 h-3.5 shrink-0" />
-                                  )}
-                                  <span className="truncate">{statusMeta?.label || ord.status}</span>
+                                  ) : null}
+                                  <span className="leading-tight break-words">{statusMeta?.label || ord.status}</span>
                                 </span>
-                                <Lock className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                                {statusLocked && <Lock className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />}
                               </div>
                             ) : (
                               <CustomSelect
@@ -1257,9 +1517,13 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                 const latestPay = getLatestPayment(ord);
                 const statusLocked = isOrderStatusLocked(ord.status);
                 const isCancelledOrder = ord.status === 'cancelled';
-                const canPay = canCollectOrderPayment(ord);
-                const showInlineRefund = shouldShowInlineRefundButton(ord, userRole);
+                const canPay = canCollectPayment && canCollectOrderPayment(ord);
+                const showInlineRefund = shouldShowInlineRefundButton(ord, userRole, userPermissions);
                 const statusMeta = ORDER_STATUS_META[ord.status];
+                const cancelSummary = getOrderPartialCancellationSummary(ord);
+                const cancelDetailsMap = getCancelledItemDetailsMap(ord);
+                const isPartiallyCancelled =
+                  !isCancelledOrder && cancelSummary.cancelledCount > 0;
 
                 return (
                   <article
@@ -1318,9 +1582,9 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                     </div>
 
                     {/* Guest & Service Row */}
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800/80">
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    <div className="flex flex-wrap items-start justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800/80">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 break-words leading-snug">
                           {ord.customerName || 'Walk-in Guest'}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -1328,85 +1592,213 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             {formatOrderTypeDisplay(ord.orderType)}
                           </span>
                           {ord.tableNumber && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/60 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/60 text-[10px] font-semibold text-rose-700 dark:text-rose-300 break-words">
                               {formatTableLabel(ord.tableNumber)}
                             </span>
                           )}
                           {ord.customerPhone && (
-                            <span className="text-[11px] font-mono-num text-stone-500 dark:text-stone-400">
+                            <span className="text-[11px] font-mono-num text-stone-500 dark:text-stone-400 break-all">
                               {ord.customerPhone}
                             </span>
                           )}
                         </div>
                       </div>
                       {latestPay?.referenceNo && latestPay.method !== 'cash' && (
-                        <div className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-900/60 text-[10px] font-mono-num font-semibold text-amber-900 dark:text-amber-200 shrink-0 max-w-[140px] truncate">
+                        <div className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-900/60 text-[10px] font-mono-num font-semibold text-amber-900 dark:text-amber-200 break-all">
                           UTR: {latestPay.referenceNo}
                         </div>
                       )}
                     </div>
 
-                    {/* Clear, Bold, Easy-to-Read Dishes Box */}
-                    <div className="rounded-xl bg-stone-50/90 dark:bg-stone-900/60 border border-stone-200/70 dark:border-stone-800 px-3.5 py-2.5 divide-y divide-stone-200/60 dark:divide-stone-800/70">
-                      {(ord.items || []).map((item) => {
-                        const cancelled = isCancelledOrder || item.kitchenStatus === 'cancelled';
-                        return (
-                          <div
-                            key={item.id}
-                            className={`py-1.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3 ${
-                              cancelled ? 'opacity-60' : ''
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-start gap-2">
-                                <span
-                                  className={`inline-flex items-center justify-center min-w-[24px] px-1.5 py-0.5 rounded-md text-xs font-bold font-mono-num shrink-0 border ${
-                                    cancelled
-                                      ? 'bg-stone-100 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-500 dark:text-stone-400'
-                                      : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60 text-amber-800 dark:text-amber-300'
-                                  }`}
-                                >
-                                  {item.quantity}×
-                                </span>
-                                <span className="text-[14px] font-semibold text-stone-900 dark:text-stone-100 leading-snug break-words pt-0.5">
-                                  {item.itemName}
-                                  {item.variantName && (
-                                    <span className="font-normal text-xs text-stone-500 dark:text-stone-400">
-                                      {' '}
-                                      ({item.variantName})
-                                    </span>
-                                  )}
-                                </span>
-                              </div>
-                              {Array.isArray(item.addonsJson) && item.addonsJson.length > 0 && (
-                                <div className="pl-8 mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-                                  {item.addonsJson
-                                    .map((a) => `+ ${a.name} (${formatInr(a.price)})`)
-                                    .join(', ')}
-                                </div>
-                              )}
-                              {item.specialInstructions && (
-                                <div className="pl-8 mt-0.5 text-xs text-amber-700 dark:text-amber-400">
-                                  Note: {item.specialInstructions}
-                                </div>
-                              )}
-                            </div>
-                            <span className="text-xs font-semibold font-mono-num text-stone-600 dark:text-stone-400 shrink-0 pt-0.5">
-                              {formatInr(item.lineTotalInr)}
-                            </span>
+                    {/* Partial Kitchen Cancellation Summary Strip */}
+                    {isPartiallyCancelled && (
+                      <div
+                        data-testid={`mobile-partial-cancel-banner-${ord.orderNumber}`}
+                        className="px-3 py-2 rounded-xl bg-stone-50 dark:bg-stone-900/70 border border-stone-200/90 dark:border-stone-800 border-l-[3px] border-l-red-400 dark:border-l-red-500 flex items-start gap-2 text-xs text-stone-800 dark:text-stone-200"
+                      >
+                        <Ban className="w-3.5 h-3.5 text-red-500 dark:text-red-400 shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1 leading-snug">
+                          <div className="font-semibold text-stone-900 dark:text-stone-100">
+                            {cancelSummary.cancelledCount}{' '}
+                            {cancelSummary.cancelledCount === 1 ? 'dish' : 'dishes'} cancelled by Kitchen
                           </div>
+                          <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                            {formatInr(cancelSummary.removedAmountInr)} excluded from bill
+                            {cancelSummary.refundDueInr > 0
+                              ? ` · Refund due ${formatInr(cancelSummary.refundDueInr)}`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Clear, Bold, Easy-to-Read Dishes Box (Active First, Cancelled Cleanly Below) */}
+                    <div className="rounded-xl overflow-hidden bg-stone-50/90 dark:bg-stone-900/60 border border-stone-200/75 dark:border-stone-800">
+                      {(() => {
+                        const rawCardItems = ord.items || [];
+                        const activeCardItems = isCancelledOrder
+                          ? rawCardItems
+                          : rawCardItems.filter((i) => i.kitchenStatus !== 'cancelled');
+                        const cancelledCardItems = isCancelledOrder
+                          ? []
+                          : rawCardItems.filter((i) => i.kitchenStatus === 'cancelled');
+
+                        return (
+                          <>
+                            {activeCardItems.length > 0 && (
+                              <div className="px-3.5 py-2.5 divide-y divide-stone-200/60 dark:divide-stone-800/70">
+                                {activeCardItems.map((item) => (
+                                  <div
+                                    key={item.id}
+                                    className={`py-2 first:pt-0.5 last:pb-0.5 flex items-start justify-between gap-3 ${
+                                      isCancelledOrder ? 'opacity-60' : ''
+                                    }`}
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-start gap-2">
+                                        <span
+                                          className={`inline-flex items-center justify-center min-w-[24px] px-1.5 py-0.5 rounded-md text-xs font-bold font-mono-num shrink-0 border ${
+                                            isCancelledOrder
+                                              ? 'bg-stone-100 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-500 dark:text-stone-400'
+                                              : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60 text-amber-800 dark:text-amber-300'
+                                          }`}
+                                        >
+                                          {item.quantity}×
+                                        </span>
+                                        <span
+                                          className={`text-[14px] font-semibold leading-snug break-words pt-0.5 ${
+                                            isCancelledOrder
+                                              ? 'text-stone-500 dark:text-stone-400 line-through'
+                                              : 'text-stone-900 dark:text-stone-100'
+                                          }`}
+                                        >
+                                          {item.itemName}
+                                          {item.variantName && (
+                                            <span className="font-normal text-xs text-stone-500 dark:text-stone-400">
+                                              {' '}
+                                              ({item.variantName})
+                                            </span>
+                                          )}
+                                        </span>
+                                      </div>
+                                      {Array.isArray(item.addonsJson) && item.addonsJson.length > 0 && (
+                                        <div
+                                          className={`pl-8 mt-0.5 text-xs text-stone-500 dark:text-stone-400 ${
+                                            isCancelledOrder ? 'line-through' : ''
+                                          }`}
+                                        >
+                                          {item.addonsJson
+                                            .map((a) => `+ ${a.name} (${formatInr(a.price)})`)
+                                            .join(', ')}
+                                        </div>
+                                      )}
+                                      {item.specialInstructions && (
+                                        <div className="pl-8 mt-0.5 text-xs text-amber-700 dark:text-amber-400">
+                                          Note: {item.specialInstructions}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <span className="text-xs font-semibold font-mono-num text-stone-600 dark:text-stone-400 shrink-0 pt-0.5">
+                                      {formatInr(item.lineTotalInr)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {cancelledCardItems.length > 0 && (
+                              <div className="border-t border-stone-200/80 dark:border-stone-800 bg-stone-100/65 dark:bg-stone-950/45 px-3 py-2.5 space-y-2">
+                                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.05em] text-stone-500 dark:text-stone-400">
+                                  <Ban className="w-3 h-3 text-red-500 dark:text-red-400 shrink-0" />
+                                  <span>Cancelled · {cancelledCardItems.length}</span>
+                                </div>
+                                {cancelledCardItems.map((item) => {
+                                  const cancelDetail = cancelDetailsMap.get(item.id);
+                                  const cancelTime = cancelDetail?.createdAt
+                                    ? formatShortTime(cancelDetail.createdAt)
+                                    : '';
+                                  return (
+                                    <div
+                                      key={item.id}
+                                      data-testid={`mobile-cancelled-item-${item.id}`}
+                                      className="rounded-lg bg-white dark:bg-[#181F26] border border-stone-200/85 dark:border-stone-800 border-l-[3px] border-l-red-400 dark:border-l-red-500 px-3 py-2 space-y-1.5"
+                                    >
+                                      <div className="flex items-start justify-between gap-2.5">
+                                        <div className="min-w-0 flex items-start gap-2">
+                                          <span className="font-mono-num text-xs font-bold shrink-0 text-stone-400 dark:text-stone-500 line-through pt-0.5">
+                                            {item.quantity}×
+                                          </span>
+                                          <div className="min-w-0">
+                                            <div className="text-[13.5px] font-semibold text-stone-500 dark:text-stone-400 line-through decoration-stone-400 dark:decoration-stone-500 leading-snug break-words">
+                                              {item.itemName}
+                                            </div>
+                                            {item.variantName && (
+                                              <div className="text-[11px] text-stone-400 dark:text-stone-500 line-through">
+                                                {item.variantName}
+                                              </div>
+                                            )}
+                                          </div>
+                                        </div>
+                                        <div className="text-right shrink-0">
+                                          <div className="text-xs font-semibold font-mono-num text-stone-400 dark:text-stone-500 line-through">
+                                            {formatInr(item.lineTotalInr)}
+                                          </div>
+                                          <div className="text-[9.5px] font-semibold text-red-600 dark:text-red-400">
+                                            Not billed
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      {cancelDetail && (
+                                        <div className="pt-1.5 border-t border-stone-100 dark:border-stone-800/80 flex items-center justify-between gap-2 text-[11px]">
+                                          <div className="min-w-0 text-stone-600 dark:text-stone-300 leading-snug">
+                                            <span className="font-semibold text-stone-500 dark:text-stone-400">
+                                              Reason:
+                                            </span>{' '}
+                                            <span>{cancelDetail.reason}</span>
+                                            <span className="text-stone-400 dark:text-stone-500">
+                                              {' '}
+                                              · {cancelDetail.changedByName}
+                                              {cancelTime ? ` · ${cancelTime}` : ''}
+                                            </span>
+                                          </div>
+                                          {!isOrderStatusLocked(ord.status) && (
+                                            <button
+                                              type="button"
+                                              disabled={restoreItemMutation.isPending}
+                                              data-testid={`mobile-restore-item-btn-${item.id}`}
+                                              onClick={() =>
+                                                restoreItemMutation.mutate({
+                                                  orderId: ord.id,
+                                                  itemId: item.id,
+                                                })
+                                              }
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold shrink-0 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                            >
+                                              <RotateCcw className="w-3 h-3" />
+                                              <span>Restore</span>
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </>
                         );
-                      })}
+                      })()}
                     </div>
 
                     {/* Visible Outside Refund Banner ONLY for Cancelled Paid Orders */}
                     {showInlineRefund && (
-                      <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/90 dark:border-amber-900/60">
-                        <div className="min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/90 dark:border-amber-900/60">
+                        <div className="min-w-0 flex-1">
                           <div className="text-[11px] font-semibold text-amber-900 dark:text-amber-200 leading-tight">
                             Paid order cancelled
                           </div>
-                          <div className="text-[10.5px] text-amber-800/80 dark:text-amber-300/80 truncate">
+                          <div className="text-[10.5px] text-amber-800/80 dark:text-amber-300/80 leading-snug break-words">
                             {formatInr(ord.paidInr)} received · refund pending
                           </div>
                         </div>
@@ -1425,7 +1817,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                     {/* Footer Controls: Locked Badge or Status Select + Print / View / Pay / Delete */}
                     <div className="flex items-center gap-1.5 pt-0.5">
                       <div className="flex-1 min-w-0">
-                        {statusLocked ? (
+                        {statusLocked || statusOptions.length === 0 ? (
                           <div
                             data-testid={`mobile-status-locked-${ord.orderNumber}`}
                             className={`inline-flex items-center justify-between gap-1.5 w-full px-2.5 py-2 rounded-lg border text-xs font-semibold select-none ${
@@ -1435,12 +1827,12 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                             <span className="inline-flex items-center gap-1.5 min-w-0">
                               {ord.status === 'completed' ? (
                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              ) : (
+                              ) : ord.status === 'cancelled' ? (
                                 <XCircle className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                              <span className="truncate">{statusMeta?.label || ord.status}</span>
+                              ) : null}
+                              <span className="leading-tight break-words">{statusMeta?.label || ord.status}</span>
                             </span>
-                            <Lock className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                            {statusLocked && <Lock className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />}
                           </div>
                         ) : (
                           <CustomSelect
@@ -1519,10 +1911,19 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
           tenant={tenant}
           canDelete={canDelete}
           canRefund={canRefund}
+          canCollectPayment={canCollectPayment}
           onClose={() => setDetailsOrder(null)}
           onCollectPayment={(ord) => setPayingOrder(ord)}
           onRefund={(ord) => openRefundModal(ord)}
           onDelete={(ord) => setDeletingOrder(ord)}
+          onRestoreItem={(ord, item) =>
+            restoreItemMutation.mutate({ orderId: ord.id, itemId: item.id })
+          }
+          restoringItemId={
+            restoreItemMutation.isPending
+              ? restoreItemMutation.variables?.itemId ?? null
+              : null
+          }
         />
 
         {/* Collect Payment Modal (Cash & Dynamic Exact-Amount UPI QR Only, Amount Locked) */}
@@ -1531,6 +1932,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
           tenant={tenant}
           submitting={paymentMutation.isPending}
           savingUpiId={saveUpiMutation.isPending}
+          canApplyDiscount={canRefund}
           onClose={() => setPayingOrder(null)}
           onSaveUpiId={async (upiId) => {
             await saveUpiMutation.mutateAsync(upiId);
@@ -1573,20 +1975,20 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {['Item Unavailable', 'Kitchen Busy', 'Duplicate Order', 'Customer Request'].map(
-                    (reason) => {
-                      const selected = rejectReason === reason;
+                    (label) => {
+                      const selected = rejectReason === label;
                       return (
                         <button
-                          key={reason}
+                          key={label}
                           type="button"
-                          onClick={() => setRejectReason(selected ? '' : reason)}
+                          onClick={() => setRejectReason(selected ? '' : label)}
                           className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                             selected
                               ? 'border-red-600 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300'
                               : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
                           }`}
                         >
-                          {reason}
+                          {label}
                         </button>
                       );
                     }
@@ -1602,7 +2004,7 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
                   type="text"
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
-                  placeholder="e.g. Dish sold out for today"
+                  placeholder="e.g. Guest left table or dish sold out"
                   data-testid="reject-order-reason-input"
                   className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:border-red-600"
                 />
@@ -1942,6 +2344,16 @@ export function OrdersView({ tenant, userRole }: OrdersViewProps) {
             </div>
           )}
         </ModalDialog>
+
+        {/* Auto Accept Orders & Accept Delay Settings Modal */}
+        <AutoAcceptModal
+          open={autoAcceptModalOpen}
+          onClose={() => setAutoAcceptModalOpen(false)}
+          config={autoAcceptConfig}
+          canEdit={canConfigureAutoAccept}
+          saving={autoAcceptMutation.isPending}
+          onSave={(next) => autoAcceptMutation.mutate(next)}
+        />
       </div>
 
       {/* Dedicated Print-Only Receipt Container (Served with UPI QR & Completed Bills) */}

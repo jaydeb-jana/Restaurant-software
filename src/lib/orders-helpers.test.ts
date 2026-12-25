@@ -7,6 +7,7 @@ import {
   canDeleteOrders,
   canPrintOrderInvoice,
   canRefundOrder,
+  canRefundRole,
   canRefundToWallet,
   computeEditedOrderTotals,
   computeOrdersSummaryMetrics,
@@ -14,9 +15,12 @@ import {
   computeRefundBreakdown,
   filterAndSearchOrders,
   formatPaymentStatusLabel,
+  getCancelledItemDetailsMap,
   getInvoicePayableQrAmount,
+  getOrderPartialCancellationSummary,
   getOrderWalletRefundAmount,
   isOrderStatusLocked,
+  parseCancelledItemHistoryNote,
   resolveDefaultRefundMethod,
   shouldShowInlineRefundButton,
   splitIncomingNewOrders,
@@ -419,3 +423,137 @@ test('canCollectOrderPayment blocks new, held, and cancelled orders while allowi
     false
   );
 });
+
+test('parseCancelledItemHistoryNote and getCancelledItemDetailsMap extract exact reason, actor, 86 flag, and handle duplicate dishes', () => {
+  const parsed = parseCancelledItemHistoryNote({
+    note: 'Item unavailable: 1× Hyderabadi Chicken Dum Biryani — Ingredient finished (₹465 removed) · Refund due: ₹200 · Menu marked Out of Stock',
+    changedByName: 'Chef Arjun',
+    createdAt: '2026-12-25T06:20:00.000Z',
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.quantity, 1);
+  assert.equal(parsed.itemName, 'Hyderabadi Chicken Dum Biryani');
+  assert.equal(parsed.reason, 'Ingredient finished');
+  assert.equal(parsed.removedAmountInr, 465);
+  assert.equal(parsed.markedMenuOutOfStock, true);
+  assert.equal(parsed.changedByName, 'Chef Arjun');
+
+  const order = makeOrder({
+    status: 'ready',
+    totalInr: 834.75,
+    paidInr: 1000,
+    paymentStatus: 'paid',
+    items: [
+      {
+        id: 10,
+        orderId: 1,
+        menuItemId: 1,
+        itemName: 'Hyderabadi Chicken Dum Biryani',
+        variantName: 'Solo Handi',
+        addonsJson: [],
+        quantity: 1,
+        unitPriceInr: 465,
+        lineTotalInr: 465,
+        specialInstructions: '',
+        kitchenStatus: 'cancelled',
+      },
+      {
+        id: 11,
+        orderId: 1,
+        menuItemId: 2,
+        itemName: 'Ghee Roast Masala Dosa',
+        variantName: 'Classic',
+        addonsJson: [],
+        quantity: 1,
+        unitPriceInr: 245,
+        lineTotalInr: 245,
+        specialInstructions: '',
+        kitchenStatus: 'ready',
+      },
+      {
+        id: 12,
+        orderId: 1,
+        menuItemId: 1,
+        itemName: 'Hyderabadi Chicken Dum Biryani',
+        variantName: 'Solo Handi',
+        addonsJson: [],
+        quantity: 1,
+        unitPriceInr: 465,
+        lineTotalInr: 465,
+        specialInstructions: '',
+        kitchenStatus: 'cancelled',
+      },
+    ],
+    statusHistory: [
+      {
+        id: 2,
+        fromStatus: 'preparing',
+        toStatus: 'ready',
+        changedByName: 'Chef Meera',
+        note: 'Item unavailable: 1× Hyderabadi Chicken Dum Biryani — Equipment issue (₹465 removed)',
+        createdAt: '2026-12-25T06:22:00.000Z',
+      },
+      {
+        id: 1,
+        fromStatus: 'preparing',
+        toStatus: 'preparing',
+        changedByName: 'Chef Arjun',
+        note: 'Item unavailable: 1× Hyderabadi Chicken Dum Biryani — Out of stock (₹465 removed) · Menu marked Out of Stock',
+        createdAt: '2026-12-25T06:20:00.000Z',
+      },
+    ],
+  });
+
+  const detailsMap = getCancelledItemDetailsMap(order);
+  assert.equal(detailsMap.size, 2);
+  assert.equal(detailsMap.get(10)?.reason, 'Equipment issue');
+  assert.equal(detailsMap.get(10)?.changedByName, 'Chef Meera');
+  assert.equal(detailsMap.get(12)?.reason, 'Out of stock');
+  assert.equal(detailsMap.get(12)?.markedMenuOutOfStock, true);
+
+  const summary = getOrderPartialCancellationSummary(order);
+  assert.equal(summary.cancelledCount, 2);
+  assert.equal(summary.totalQtyRemoved, 2);
+  assert.equal(summary.removedAmountInr, 930);
+  assert.equal(summary.refundDueInr, 165.25);
+  assert.equal(summary.hasMenuOutOfStock, true);
+});
+
+test('order delete and refund helpers enforce payments:refund when permissions are supplied', () => {
+  const paidCancelled = makeOrder({
+    status: 'cancelled',
+    paymentStatus: 'paid',
+    paidInr: 500,
+    totalInr: 500,
+  });
+
+  // Backwards-compatible role-only mode (no permissions argument)
+  assert.equal(canDeleteOrders('manager'), true);
+  assert.equal(canDeleteOrders('cashier'), false);
+  assert.equal(canRefundRole('cashier'), true);
+
+  // Permission-aware mode (matches backend enforcement 1:1)
+  assert.equal(canRefundRole('cashier', []), false);
+  assert.equal(canDeleteOrders('cashier', []), false);
+  assert.equal(canRefundOrder(paidCancelled, 'cashier', []), false);
+  assert.equal(shouldShowInlineRefundButton(paidCancelled, 'cashier', []), false);
+
+  // Cashier explicitly granted payments:refund
+  const elevatedCashier = ['__custom__', 'payments:collect', 'payments:refund'];
+  assert.equal(canRefundRole('cashier', elevatedCashier), true);
+  assert.equal(canDeleteOrders('cashier', elevatedCashier), true);
+  assert.equal(canRefundOrder(paidCancelled, 'cashier', elevatedCashier), true);
+  assert.equal(shouldShowInlineRefundButton(paidCancelled, 'cashier', elevatedCashier), true);
+
+  // Manager with payments:refund revoked
+  const restrictedManager = ['__custom__', 'orders:accept', 'payments:collect'];
+  assert.equal(canRefundRole('manager', restrictedManager), false);
+  assert.equal(canDeleteOrders('manager', restrictedManager), false);
+  assert.equal(shouldShowInlineRefundButton(paidCancelled, 'manager', restrictedManager), false);
+
+  // Owner always retains access regardless of stored permissions
+  assert.equal(canRefundRole('owner', ['__custom__']), true);
+  assert.equal(canDeleteOrders('owner', ['__custom__']), true);
+});
+
+

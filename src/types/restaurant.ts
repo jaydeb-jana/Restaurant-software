@@ -1,4 +1,6 @@
 import type { WhatsAppAccountConfig } from '../lib/whatsapp-account';
+import type { PaymentGatewaysConfig } from '../lib/payment-gateways';
+import type { AutoAcceptOrdersConfig, OrderRiskAssessment } from '../lib/auto-accept';
 
 export interface SubscriptionPlan {
   id: number;
@@ -60,8 +62,10 @@ export interface Tenant {
     upiId?: string;
     taxInclusive?: boolean;
     whatsappAccount?: WhatsAppAccountConfig;
+    paymentGateways?: PaymentGatewaysConfig;
     websiteGallery?: WebsiteGalleryItem[];
     seo?: WebsiteSeoSettings;
+    autoAcceptOrders?: AutoAcceptOrdersConfig;
   };
 }
 
@@ -213,6 +217,7 @@ export interface OrderRecord {
     note: string;
     createdAt: string;
   }>;
+  riskAssessment?: OrderRiskAssessment | null;
 }
 
 export interface ReservationRecord {
@@ -330,6 +335,14 @@ export interface CustomerRecord {
   feedbackCount?: number;
   lastOrderAt?: string | null;
   orderDates?: string[];
+  accessStatus?: 'active' | 'blocked' | 'suspended';
+  blockScope?: '' | 'account' | 'device' | 'both';
+  suspendedUntil?: string | null;
+  restrictionReason?: string;
+  lastDeviceId?: string;
+  lastDeviceName?: string;
+  restrictedAt?: string | null;
+  restrictedByName?: string;
 }
 
 export interface CouponRecord {

@@ -862,6 +862,7 @@ export function sanitizeTenantSocialLinksJson<T>(socialJson: T): T {
   if (!socialJson || typeof socialJson !== 'object') return socialJson;
   const clone = { ...(socialJson as Record<string, unknown>) };
   delete clone.whatsappSecrets;
+  delete clone.paymentGatewaySecrets;
   return clone as T;
 }
 

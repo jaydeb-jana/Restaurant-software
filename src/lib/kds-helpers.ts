@@ -30,6 +30,13 @@ export interface KdsTelemetrySummary {
   dueSoonCount: number;
 }
 
+export interface KdsTableAddonMeta {
+  isAddon: boolean;
+  sequence: number;
+  tableCount: number;
+  tableLabel: string;
+}
+
 const DEFAULT_PREP_MINUTES = 15;
 
 export function formatDurationClock(totalSeconds: number): string {
@@ -60,6 +67,49 @@ export function getOrderPrepStartMs(
   return Number.isFinite(createdTs) ? createdTs : Date.now();
 }
 
+export function getOrderFirstPrepStartMs(
+  order: Pick<OrderRecord, 'createdAt' | 'updatedAt' | 'statusHistory'>
+): number {
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const h of history) {
+    if (h.toStatus === 'preparing' && h.createdAt) {
+      const ts = new Date(h.createdAt).getTime();
+      if (Number.isFinite(ts) && ts < earliest) earliest = ts;
+    }
+  }
+  if (Number.isFinite(earliest)) return earliest;
+  return getOrderPrepStartMs(order);
+}
+
+/**
+ * Resolves the timestamp when the order entered the kitchen (earliest 'accepted' transition).
+ * If an order sat in NEW for 5 minutes before the manager accepted it, the KDS clock starts at 00:00
+ * from acceptance — and never resets across Start Cooking, Order Ready, Back, or Return to Queue.
+ * Falls back to earliest 'preparing' transition, then createdAt (e.g. POS orders created as accepted).
+ */
+export function getOrderKitchenStartMs(
+  order: Pick<OrderRecord, 'createdAt' | 'updatedAt' | 'statusHistory'>
+): number {
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  let earliestAccepted = Number.POSITIVE_INFINITY;
+  let earliestPreparing = Number.POSITIVE_INFINITY;
+  for (const h of history) {
+    if (!h.createdAt) continue;
+    const ts = new Date(h.createdAt).getTime();
+    if (!Number.isFinite(ts)) continue;
+    if (h.toStatus === 'accepted' && ts < earliestAccepted) {
+      earliestAccepted = ts;
+    } else if (h.toStatus === 'preparing' && ts < earliestPreparing) {
+      earliestPreparing = ts;
+    }
+  }
+  if (Number.isFinite(earliestAccepted)) return earliestAccepted;
+  if (Number.isFinite(earliestPreparing)) return earliestPreparing;
+  const createdTs = new Date(order.createdAt).getTime();
+  return Number.isFinite(createdTs) ? createdTs : Date.now();
+}
+
 export function getOrderReadyStartMs(
   order: Pick<OrderRecord, 'createdAt' | 'updatedAt' | 'statusHistory'>
 ): number {
@@ -71,6 +121,37 @@ export function getOrderReadyStartMs(
   }
   const updatedTs = new Date(order.updatedAt || order.createdAt).getTime();
   return Number.isFinite(updatedTs) ? updatedTs : Date.now();
+}
+
+const GENERIC_READY_NOTES = new Set([
+  'all dishes marked done',
+  'updated from dish checklist',
+  'returned to prep from pass',
+  'returned to queue by kitchen',
+]);
+
+/**
+ * Extracts the latest chef handoff note (e.g. ingredient shortage or cooking adjustment)
+ * recorded when marking an order ready or via the Kitchen Note action.
+ */
+export function getLatestKitchenNote(
+  order: Pick<OrderRecord, 'statusHistory'> | null | undefined
+): string | null {
+  if (!order || !Array.isArray(order.statusHistory)) return null;
+  for (const h of order.statusHistory) {
+    const raw = (h.note || '').trim();
+    if (!raw) continue;
+    if (/^chef note:\s*/i.test(raw)) {
+      const cleaned = raw.replace(/^chef note:\s*/i, '').trim();
+      if (cleaned) return cleaned;
+    } else if (
+      h.toStatus === 'ready' &&
+      !GENERIC_READY_NOTES.has(raw.toLowerCase())
+    ) {
+      return raw;
+    }
+  }
+  return null;
 }
 
 const DIRECT_SERVE_PREP_MINUTES = 2;
@@ -128,7 +209,7 @@ export function getCookingTimerState(
   if (elapsedSeconds >= targetSeconds) {
     urgency = 'overdue';
     overdueMinutes = Math.max(1, Math.ceil((elapsedSeconds - targetSeconds) / 60));
-  } else if (rawPercent >= 75) {
+  } else if (rawPercent >= 70) {
     urgency = 'due_soon';
   }
 
@@ -200,6 +281,57 @@ export function partitionKdsOrders(orders: unknown): {
     });
 
   return { incoming, preparing, ready };
+}
+
+const SEATED_TABLE_STATUSES = new Set(['accepted', 'preparing', 'ready', 'served']);
+
+/**
+ * Identifies add-on tickets placed for a table that already has an earlier active/seated order
+ * (accepted, preparing, ready, or served). Orders are sorted oldest-first per table & zone.
+ */
+export function computeTableAddonMeta(orders: unknown): Map<number, KdsTableAddonMeta> {
+  const result = new Map<number, KdsTableAddonMeta>();
+  if (!Array.isArray(orders)) return result;
+
+  const groups = new Map<string, { tableLabel: string; orders: OrderRecord[] }>();
+
+  for (const raw of orders as OrderRecord[]) {
+    if (!raw || !SEATED_TABLE_STATUSES.has(raw.status)) continue;
+    const rawTable = (raw.tableNumber || '').trim();
+    if (!rawTable) continue;
+    const normNum = rawTable.replace(/^table\s*/i, '').trim().toLowerCase();
+    if (!normNum) continue;
+    const normZone = (raw.tableZone || '').trim().toLowerCase();
+    const key = normZone ? `${normZone}::${normNum}` : normNum;
+    const tableLabel = /^table\b/i.test(rawTable) ? rawTable : `Table ${rawTable}`;
+
+    let group = groups.get(key);
+    if (!group) {
+      group = { tableLabel, orders: [] };
+      groups.set(key, group);
+    }
+    group.orders.push(raw);
+  }
+
+  for (const group of groups.values()) {
+    group.orders.sort((a, b) => {
+      const aTs = new Date(a.createdAt).getTime() || 0;
+      const bTs = new Date(b.createdAt).getTime() || 0;
+      if (aTs !== bTs) return aTs - bTs;
+      return (Number(a.id) || 0) - (Number(b.id) || 0);
+    });
+    const total = group.orders.length;
+    group.orders.forEach((order, idx) => {
+      result.set(order.id, {
+        isAddon: idx > 0,
+        sequence: idx + 1,
+        tableCount: total,
+        tableLabel: group.tableLabel,
+      });
+    });
+  }
+
+  return result;
 }
 
 export function formatOrderTypeLabel(orderType: string): string {
@@ -387,16 +519,18 @@ export function computeKdsTelemetry(
         pendingDishesCount += Math.max(1, Number(item.quantity) || 1);
       }
     }
-    const createdMs = new Date(ord.createdAt).getTime();
-    if (Number.isFinite(createdMs)) {
-      totalAgeSeconds += Math.max(0, Math.floor((nowMs - createdMs) / 1000));
+    const startMs = getOrderKitchenStartMs(ord);
+    if (Number.isFinite(startMs)) {
+      totalAgeSeconds += Math.max(0, Math.floor((nowMs - startMs) / 1000));
       ageSampleCount += 1;
     }
   }
 
-  for (const ord of preparing) {
+  for (const ord of [...incoming, ...preparing]) {
+    const startMs = getOrderKitchenStartMs(ord);
+    if (!Number.isFinite(startMs)) continue;
     const timer = getCookingTimerState(
-      getOrderPrepStartMs(ord),
+      startMs,
       nowMs,
       getOrderTargetPrepMins(ord, menuPrepTimeMap, nonCookedItemIds)
     );

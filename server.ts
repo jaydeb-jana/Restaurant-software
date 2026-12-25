@@ -21,6 +21,7 @@ import { getPlatformSettings } from './src/server/platformSettingsStore.ts';
 import { setSocketServer } from './src/server/realtime.ts';
 import { recordRequestMetricsMiddleware } from './src/server/systemMetrics.ts';
 import { startAutoBroadcastScheduler } from './src/server/autoBroadcastService.ts';
+import { startAutoAcceptScheduler } from './src/server/autoAcceptService.ts';
 import { bindAuditRequestContext, startAuditLogMaintenance } from './src/server/auditLog.ts';
 import { eq } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
@@ -325,6 +326,7 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`RestoCraft server running on http://0.0.0.0:${PORT}`);
     startAutoBroadcastScheduler();
+    startAutoAcceptScheduler();
     startAuditLogMaintenance();
   });
 }

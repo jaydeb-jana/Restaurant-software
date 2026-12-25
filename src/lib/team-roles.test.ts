@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  TEAM_INVITE_TTL_HOURS,
+  TEAM_INVITE_TTL_MS,
   buildInviteUrl,
   buildWhatsAppInviteUrl,
   canAccessRoute,
@@ -13,6 +15,7 @@ import {
   hasCustomPermissionsOverride,
   resolveEffectivePermissions,
   serializeCustomPermissions,
+  summarizePermissionChange,
   userHasPermission,
   validateTeamUpdateGuardrails,
 } from './team-roles';
@@ -127,7 +130,9 @@ test('single owner account is strictly immutable and cannot be edited, deleted, 
   assert.equal(validPromote.ok, true);
 });
 
-test('invite URL and WhatsApp share URL builders format links and Indian phone numbers cleanly', () => {
+test('invite URL, 48-hour expiry, and WhatsApp share URL builders format links and Indian phone numbers cleanly', () => {
+  assert.equal(TEAM_INVITE_TTL_HOURS, 48);
+  assert.equal(TEAM_INVITE_TTL_MS, 48 * 60 * 60 * 1000);
   const url = buildInviteUrl('https://rasoios.app/', 'abc123_token');
   assert.equal(url, 'https://rasoios.app/invite/abc123_token');
 
@@ -148,24 +153,49 @@ test('invite URL and WhatsApp share URL builders format links and Indian phone n
 });
 
 test('all 6 role defaults and custom grant/revoke permission overrides work accurately', () => {
-  // Verify exact default operational duties
+  // Verify exact default operational duties (least-privilege splits)
   assert.equal(userHasPermission('waiter', [], 'orders:place'), true);
   assert.equal(userHasPermission('waiter', [], 'waiter:serve'), true);
+  assert.equal(userHasPermission('waiter', [], 'tables:view'), true);
+  assert.equal(userHasPermission('waiter', [], 'tables:manage'), false);
   assert.equal(userHasPermission('waiter', [], 'payments:collect'), true);
+  assert.equal(userHasPermission('waiter', [], 'payments:refund'), false);
+  assert.equal(userHasPermission('waiter', [], 'orders:cancel'), false);
   assert.equal(userHasPermission('waiter', [], 'kitchen:cook'), false);
 
   assert.equal(userHasPermission('cashier', [], 'orders:place'), true);
   assert.equal(userHasPermission('cashier', [], 'orders:accept'), true);
+  assert.equal(userHasPermission('cashier', [], 'orders:cancel'), false);
+  assert.equal(userHasPermission('cashier', [], 'tables:view'), true);
+  assert.equal(userHasPermission('cashier', [], 'tables:manage'), false);
   assert.equal(userHasPermission('cashier', [], 'payments:collect'), true);
+  assert.equal(userHasPermission('cashier', [], 'payments:refund'), false);
   assert.equal(userHasPermission('cashier', [], 'kitchen:cook'), false);
+
+  assert.equal(userHasPermission('manager', [], 'orders:cancel'), true);
+  assert.equal(userHasPermission('manager', [], 'payments:refund'), true);
+  assert.equal(userHasPermission('manager', [], 'tables:manage'), true);
+  assert.equal(userHasPermission('manager', [], 'tables:view'), true);
 
   assert.equal(userHasPermission('chef', [], 'kitchen:cook'), true);
   assert.equal(userHasPermission('chef', [], 'menu:availability'), true);
+  assert.equal(userHasPermission('chef', [], 'orders:cancel'), false);
   assert.equal(userHasPermission('chef', [], 'payments:collect'), false);
 
   assert.equal(userHasPermission('staff', [], 'tables:clean'), true);
   assert.equal(userHasPermission('staff', [], 'guest:calls'), true);
+  assert.equal(userHasPermission('staff', [], 'tables:manage'), false);
   assert.equal(userHasPermission('staff', [], 'kitchen:cook'), false);
+
+  // Grant extra permission: Cashier gets Refunds, discounts & void bills + Reject/Cancel
+  const cashierElevated = serializeCustomPermissions([
+    ...getDefaultPermissionsForRole('cashier'),
+    'orders:cancel',
+    'payments:refund',
+  ]);
+  assert.equal(hasCustomPermissionsOverride('cashier', cashierElevated), true);
+  assert.equal(userHasPermission('cashier', cashierElevated, 'orders:cancel'), true);
+  assert.equal(userHasPermission('cashier', cashierElevated, 'payments:refund'), true);
 
   // Grant extra permission: Staff gets Kitchen cooking (KDS)
   const staffWithKds = serializeCustomPermissions(['tables:clean', 'guest:calls', 'kitchen:cook']);
@@ -190,4 +220,98 @@ test('all 6 role defaults and custom grant/revoke permission overrides work accu
   // Legacy empty array falls back to defaults and is not marked custom
   assert.equal(hasCustomPermissionsOverride('staff', []), false);
   assert.deepEqual(resolveEffectivePermissions('staff', []), ['tables:clean', 'guest:calls']);
+});
+
+test('custom single-permission and zero-permission users resolve safe routes without dead ends', () => {
+  const whatsappOnly = serializeCustomPermissions(['whatsapp:manage']);
+  assert.equal(getDefaultRouteForRole('staff', whatsappOnly), '/whatsapp');
+  assert.equal(canAccessRoute('staff', '/whatsapp', whatsappOnly), true);
+  assert.equal(canAccessRoute('staff', '/tables', whatsappOnly), false);
+
+  const cancelOnly = serializeCustomPermissions(['orders:cancel']);
+  assert.equal(canAccessRoute('staff', '/orders', cancelOnly), true);
+  assert.equal(getDefaultRouteForRole('staff', cancelOnly), '/orders');
+
+  const refundOnly = serializeCustomPermissions(['payments:refund']);
+  assert.equal(canAccessRoute('staff', '/orders', refundOnly), true);
+  assert.equal(getDefaultRouteForRole('staff', refundOnly), '/orders');
+
+  const zeroPerms = serializeCustomPermissions([]);
+  const fallback = getDefaultRouteForRole('staff', zeroPerms);
+  assert.equal(canAccessRoute('staff', fallback, zeroPerms), false);
+});
+
+test('summarizePermissionChange accurately reports unchanged, added, removed, swapped, and role-changed states', () => {
+  const waiterDefaults = getDefaultPermissionsForRole('waiter');
+
+  // Unchanged role & permissions -> null
+  assert.equal(
+    summarizePermissionChange(
+      { role: 'waiter', permissions: waiterDefaults },
+      { role: 'waiter', permissions: [...waiterDefaults] }
+    ),
+    null
+  );
+
+  // Permissions increased (+1 added)
+  const increased = summarizePermissionChange(
+    { role: 'waiter', permissions: waiterDefaults },
+    { role: 'waiter', permissions: serializeCustomPermissions([...waiterDefaults, 'orders:cancel']) }
+  );
+  assert.ok(increased);
+  assert.equal(increased.roleChanged, false);
+  assert.equal(increased.added, 1);
+  assert.equal(increased.removed, 0);
+  assert.equal(increased.total, waiterDefaults.length + 1);
+  assert.ok(increased.description.includes('+1 added'));
+
+  // Permissions decreased (-1 removed)
+  const decreased = summarizePermissionChange(
+    { role: 'waiter', permissions: waiterDefaults },
+    {
+      role: 'waiter',
+      permissions: serializeCustomPermissions(waiterDefaults.filter((p) => p !== 'payments:collect')),
+    }
+  );
+  assert.ok(decreased);
+  assert.equal(decreased.roleChanged, false);
+  assert.equal(decreased.added, 0);
+  assert.equal(decreased.removed, 1);
+  assert.equal(decreased.total, waiterDefaults.length - 1);
+  assert.ok(decreased.description.includes('-1 removed'));
+
+  // Permissions swapped (+1 added, -1 removed)
+  const swapped = summarizePermissionChange(
+    { role: 'waiter', permissions: waiterDefaults },
+    {
+      role: 'waiter',
+      permissions: serializeCustomPermissions([
+        ...waiterDefaults.filter((p) => p !== 'payments:collect'),
+        'kitchen:cook',
+      ]),
+    }
+  );
+  assert.ok(swapped);
+  assert.equal(swapped.added, 1);
+  assert.equal(swapped.removed, 1);
+  assert.ok(swapped.description.includes('+1 added, -1 removed'));
+
+  // Reduced to zero custom permissions
+  const emptied = summarizePermissionChange(
+    { role: 'staff', permissions: ['tables:clean'] },
+    { role: 'staff', permissions: serializeCustomPermissions([]) }
+  );
+  assert.ok(emptied);
+  assert.equal(emptied.total, 0);
+  assert.equal(emptied.removed, 1);
+  assert.ok(emptied.description.includes('0 enabled now.'));
+
+  // Role changed
+  const roleUpgraded = summarizePermissionChange(
+    { role: 'waiter', permissions: waiterDefaults },
+    { role: 'manager', permissions: getDefaultPermissionsForRole('manager') }
+  );
+  assert.ok(roleUpgraded);
+  assert.equal(roleUpgraded.roleChanged, true);
+  assert.equal(roleUpgraded.title, 'Role updated to Manager');
 });

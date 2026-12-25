@@ -1,5 +1,6 @@
 import { isWithinDateBounds } from './date-range';
 import { roundInr } from './restaurant-engine';
+import { userHasPermission } from './team-roles';
 import type { OrderRecord } from '../types/restaurant';
 
 export interface DateRangeBounds {
@@ -11,6 +12,7 @@ export type OrderStatusKey = OrderRecord['status'];
 export type OrderStatusTab =
   | 'all'
   | 'new'
+  | 'verification'
   | 'accepted'
   | 'preparing'
   | 'ready'
@@ -189,21 +191,34 @@ export const ACTIVE_ORDER_STATUSES: ReadonlySet<OrderStatusKey> = new Set([
   'held',
 ]);
 
-export function canDeleteOrders(role: string | undefined | null): boolean {
+export function canDeleteOrders(
+  role: string | undefined | null,
+  permissions?: string[] | null
+): boolean {
+  if (permissions !== undefined) {
+    return userHasPermission(role, permissions, 'payments:refund');
+  }
   const normalized = (role || '').trim().toLowerCase();
   return normalized === 'owner' || normalized === 'manager' || normalized === 'super_admin';
 }
 
-export function canRefundRole(role: string | undefined | null): boolean {
+export function canRefundRole(
+  role: string | undefined | null,
+  permissions?: string[] | null
+): boolean {
+  if (permissions !== undefined) {
+    return userHasPermission(role, permissions, 'payments:refund');
+  }
   const normalized = (role || '').trim().toLowerCase();
   return ['owner', 'manager', 'cashier', 'accountant', 'super_admin'].includes(normalized);
 }
 
 export function canRefundOrder(
   order: Pick<OrderRecord, 'paymentStatus' | 'paidInr'> | null | undefined,
-  role: string | undefined | null
+  role: string | undefined | null,
+  permissions?: string[] | null
 ): boolean {
-  if (!order || !canRefundRole(role)) return false;
+  if (!order || !canRefundRole(role, permissions)) return false;
   if (order.paymentStatus === 'refunded') return false;
   return (
     (order.paymentStatus === 'paid' || order.paymentStatus === 'partial') &&
@@ -243,9 +258,10 @@ export function resolveDefaultRefundMethod(
 
 export function shouldShowInlineRefundButton(
   order: Pick<OrderRecord, 'status' | 'paymentStatus' | 'paidInr'> | null | undefined,
-  role: string | undefined | null
+  role: string | undefined | null,
+  permissions?: string[] | null
 ): boolean {
-  return Boolean(order && order.status === 'cancelled' && canRefundOrder(order, role));
+  return Boolean(order && order.status === 'cancelled' && canRefundOrder(order, role, permissions));
 }
 
 export function computeRefundBreakdown(params: {
@@ -462,12 +478,21 @@ export interface OrderFilterCriteria {
   dateBounds?: DateRangeBounds | null;
 }
 
+export function isPendingVerificationOrder(
+  ord: Pick<OrderRecord, 'status' | 'riskAssessment'> | null | undefined
+): boolean {
+  if (!ord) return false;
+  return ord.status === 'held' && ord.riskAssessment?.verdict === 'flagged';
+}
+
 export function matchesStatusTab(status: OrderStatusKey, tab: OrderStatusTab): boolean {
   switch (tab) {
     case 'all':
       return true;
     case 'new':
       return status === 'new' || status === 'held';
+    case 'verification':
+      return status === 'held';
     case 'accepted':
       return status === 'accepted';
     case 'preparing':
@@ -498,7 +523,11 @@ export function filterAndSearchOrders(
     ) {
       return false;
     }
-    if (!matchesStatusTab(ord.status, criteria.statusTab)) {
+    if (criteria.statusTab === 'verification') {
+      if (!isPendingVerificationOrder(ord)) return false;
+    } else if (criteria.statusTab === 'new') {
+      if (isPendingVerificationOrder(ord) || !matchesStatusTab(ord.status, 'new')) return false;
+    } else if (!matchesStatusTab(ord.status, criteria.statusTab)) {
       return false;
     }
     if (criteria.orderType && criteria.orderType !== 'all' && ord.orderType !== criteria.orderType) {
@@ -549,6 +578,24 @@ export function splitIncomingNewOrders(orders: unknown): {
   return { incomingNew, restOrders };
 }
 
+export function splitPendingVerificationOrders(orders: unknown): {
+  pendingVerification: OrderRecord[];
+  restOrders: OrderRecord[];
+} {
+  const safeList: OrderRecord[] = Array.isArray(orders) ? (orders as OrderRecord[]) : [];
+  const pendingVerification: OrderRecord[] = [];
+  const restOrders: OrderRecord[] = [];
+  for (const ord of safeList) {
+    if (!ord) continue;
+    if (isPendingVerificationOrder(ord)) {
+      pendingVerification.push(ord);
+    } else {
+      restOrders.push(ord);
+    }
+  }
+  return { pendingVerification, restOrders };
+}
+
 export interface OrdersSummaryMetrics {
   totalOrders: number;
   grossRevenueInr: number;
@@ -570,6 +617,7 @@ export function computeOrdersSummaryMetrics(orders: unknown): OrdersSummaryMetri
   const statusTabCounts: Record<OrderStatusTab, number> = {
     all: safeList.length,
     new: 0,
+    verification: 0,
     accepted: 0,
     preparing: 0,
     ready: 0,
@@ -582,7 +630,9 @@ export function computeOrdersSummaryMetrics(orders: unknown): OrdersSummaryMetri
     if (ACTIVE_ORDER_STATUSES.has(ord.status)) {
       activeCount++;
     }
-    if (ord.status === 'new' || ord.status === 'held') {
+    if (isPendingVerificationOrder(ord)) {
+      statusTabCounts.verification++;
+    } else if (ord.status === 'new' || ord.status === 'held') {
       statusTabCounts.new++;
     }
     if (ord.status === 'accepted') {
@@ -620,3 +670,216 @@ export function computeOrdersSummaryMetrics(orders: unknown): OrdersSummaryMetri
     statusTabCounts,
   };
 }
+
+export interface CancelledItemDetail {
+  itemId: number;
+  itemName: string;
+  quantity: number;
+  reason: string;
+  removedAmountInr: number;
+  markedMenuOutOfStock: boolean;
+  changedByName: string;
+  createdAt: string;
+  hasHistoryMatch: boolean;
+}
+
+export interface ParsedCancelledItemHistory {
+  quantity: number;
+  itemName: string;
+  reason: string;
+  removedAmountInr: number | null;
+  markedMenuOutOfStock: boolean;
+  changedByName: string;
+  createdAt: string;
+}
+
+export interface OrderPartialCancellationSummary {
+  cancelledCount: number;
+  totalQtyRemoved: number;
+  removedAmountInr: number;
+  refundDueInr: number;
+  hasMenuOutOfStock: boolean;
+  details: CancelledItemDetail[];
+}
+
+/**
+ * Parses a structured orderStatusHistory note generated when a dish is cancelled/marked unavailable
+ * from the kitchen (e.g. `Item unavailable: 1× Biryani — Out of stock (₹465 removed) · Menu marked Out of Stock`).
+ */
+export function parseCancelledItemHistoryNote(
+  entry: Pick<OrderRecord['statusHistory'][number], 'note' | 'changedByName' | 'createdAt'> | null | undefined
+): ParsedCancelledItemHistory | null {
+  if (!entry) return null;
+  const raw = (entry.note || '').trim();
+  if (!raw) return null;
+
+  const segments = raw.split(/\s*·\s*/);
+  const head = segments[0] || '';
+  const unavailMatch = head.match(
+    /^Item unavailable:\s*(\d+)\s*[×x]\s*(.+?)\s*[—–-]\s*(.+?)(?:\s*\(\s*₹\s*([\d,.]+)\s*removed\s*\))?$/i
+  );
+  if (unavailMatch) {
+    const qty = Math.max(1, Number(unavailMatch[1]) || 1);
+    const name = unavailMatch[2].trim();
+    const reason = unavailMatch[3].trim() || 'Out of stock';
+    const parsedAmt = unavailMatch[4] ? Number(unavailMatch[4].replace(/,/g, '')) : Number.NaN;
+    const markedMenuOutOfStock = segments.some((s) => /menu marked out of stock/i.test(s));
+    return {
+      quantity: qty,
+      itemName: name,
+      reason,
+      removedAmountInr: Number.isFinite(parsedAmt) ? roundInr(parsedAmt) : null,
+      markedMenuOutOfStock,
+      changedByName: (entry.changedByName || '').trim() || 'Kitchen',
+      createdAt: entry.createdAt || '',
+    };
+  }
+
+  const voidMatch = head.match(
+    /^Voided item\s*(\d+)\s*[×x]\s*(.+?)(?:\s*\(\s*₹\s*([\d,.]+)\s*\))?$/i
+  );
+  if (voidMatch) {
+    const qty = Math.max(1, Number(voidMatch[1]) || 1);
+    const name = voidMatch[2].trim();
+    const parsedAmt = voidMatch[3] ? Number(voidMatch[3].replace(/,/g, '')) : Number.NaN;
+    return {
+      quantity: qty,
+      itemName: name,
+      reason: 'Cancelled from kitchen',
+      removedAmountInr: Number.isFinite(parsedAmt) ? roundInr(parsedAmt) : null,
+      markedMenuOutOfStock: false,
+      changedByName: (entry.changedByName || '').trim() || 'Kitchen',
+      createdAt: entry.createdAt || '',
+    };
+  }
+
+  return null;
+}
+
+function normalizeDishMatchKey(name: string, qty: number): string {
+  return `${Math.max(1, Number(qty) || 1)}::${(name || '').trim().toLowerCase()}`;
+}
+
+/**
+ * Maps every cancelled item ID on an order to its kitchen cancellation metadata
+ * (reason, actor name, timestamp, removed amount, and whether the menu item was marked 86'd).
+ */
+export function getCancelledItemDetailsMap(
+  order: Pick<OrderRecord, 'items' | 'statusHistory'> | null | undefined
+): Map<number, CancelledItemDetail> {
+  const result = new Map<number, CancelledItemDetail>();
+  if (!order || !Array.isArray(order.items)) return result;
+
+  const cancelledItems = order.items
+    .filter((i) => i.kitchenStatus === 'cancelled')
+    .slice()
+    .sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+  if (cancelledItems.length === 0) return result;
+
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  const parsedEntries: ParsedCancelledItemHistory[] = [];
+  for (const h of history) {
+    const parsed = parseCancelledItemHistoryNote(h);
+    if (parsed) parsedEntries.push(parsed);
+  }
+
+  const usedIndices = new Set<number>();
+
+  // Pass 1: exact qty + name match (consuming each history row at most once)
+  for (const item of cancelledItems) {
+    const targetKey = normalizeDishMatchKey(item.itemName, item.quantity);
+    const matchIdx = parsedEntries.findIndex(
+      (p, idx) => !usedIndices.has(idx) && normalizeDishMatchKey(p.itemName, p.quantity) === targetKey
+    );
+    if (matchIdx >= 0) {
+      usedIndices.add(matchIdx);
+      const match = parsedEntries[matchIdx];
+      result.set(item.id, {
+        itemId: item.id,
+        itemName: item.itemName,
+        quantity: item.quantity,
+        reason: match.reason,
+        removedAmountInr: match.removedAmountInr ?? roundInr(Number(item.lineTotalInr) || 0),
+        markedMenuOutOfStock: match.markedMenuOutOfStock,
+        changedByName: match.changedByName,
+        createdAt: match.createdAt,
+        hasHistoryMatch: true,
+      });
+    }
+  }
+
+  // Pass 2: name-only fallback match for remaining items
+  for (const item of cancelledItems) {
+    if (result.has(item.id)) continue;
+    const normName = (item.itemName || '').trim().toLowerCase();
+    const matchIdx = parsedEntries.findIndex(
+      (p, idx) => !usedIndices.has(idx) && p.itemName.trim().toLowerCase() === normName
+    );
+    if (matchIdx >= 0) {
+      usedIndices.add(matchIdx);
+      const match = parsedEntries[matchIdx];
+      result.set(item.id, {
+        itemId: item.id,
+        itemName: item.itemName,
+        quantity: item.quantity,
+        reason: match.reason,
+        removedAmountInr: match.removedAmountInr ?? roundInr(Number(item.lineTotalInr) || 0),
+        markedMenuOutOfStock: match.markedMenuOutOfStock,
+        changedByName: match.changedByName,
+        createdAt: match.createdAt,
+        hasHistoryMatch: true,
+      });
+      continue;
+    }
+
+    // Fallback when no history entry matches (e.g. legacy cancelled row)
+    result.set(item.id, {
+      itemId: item.id,
+      itemName: item.itemName,
+      quantity: item.quantity,
+      reason: 'Unavailable',
+      removedAmountInr: roundInr(Number(item.lineTotalInr) || 0),
+      markedMenuOutOfStock: false,
+      changedByName: 'Kitchen',
+      createdAt: '',
+      hasHistoryMatch: false,
+    });
+  }
+
+  return result;
+}
+
+export function getOrderPartialCancellationSummary(
+  order: Pick<OrderRecord, 'items' | 'statusHistory' | 'paidInr' | 'totalInr' | 'paymentStatus'> | null | undefined
+): OrderPartialCancellationSummary {
+  if (!order || !Array.isArray(order.items)) {
+    return {
+      cancelledCount: 0,
+      totalQtyRemoved: 0,
+      removedAmountInr: 0,
+      refundDueInr: 0,
+      hasMenuOutOfStock: false,
+      details: [],
+    };
+  }
+  const detailsMap = getCancelledItemDetailsMap(order);
+  const details = Array.from(detailsMap.values());
+  const totalQtyRemoved = details.reduce((s, d) => s + Math.max(1, Number(d.quantity) || 1), 0);
+  const removedAmountInr = roundInr(details.reduce((s, d) => s + (Number(d.removedAmountInr) || 0), 0));
+  const rawOverpaid =
+    order.paymentStatus !== 'refunded'
+      ? Math.max(0, roundInr((Number(order.paidInr) || 0) - (Number(order.totalInr) || 0)))
+      : 0;
+  const refundDueInr = rawOverpaid > 0.5 ? rawOverpaid : 0;
+  const hasMenuOutOfStock = details.some((d) => d.markedMenuOutOfStock);
+
+  return {
+    cancelledCount: details.length,
+    totalQtyRemoved,
+    removedAmountInr,
+    refundDueInr,
+    hasMenuOutOfStock,
+    details,
+  };
+}
+

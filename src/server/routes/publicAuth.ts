@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, or, sql } from 'drizzle-orm';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 import { db } from '../../db/index.ts';
 import {
@@ -17,6 +17,7 @@ import {
   auditLogs,
   contactInquiries,
 } from '../../db/schema.ts';
+import { emitTenantEvent } from '../realtime.ts';
 import {
   clearSessionCookie,
   createScopedToken,
@@ -38,6 +39,11 @@ import {
 } from '../../lib/team-roles.ts';
 import { findDuplicatePhoneAccount } from '../lib/phoneUniqueness.ts';
 import { getPlatformSettings } from '../platformSettingsStore.ts';
+import {
+  checkCustomerRestriction,
+  extractClientDeviceId,
+  recordCustomerDeviceTouch,
+} from '../customerAccess.ts';
 import { recordAuditLog } from '../auditLog.ts';
 
 export const publicAuthRouter = Router();
@@ -1382,43 +1388,61 @@ publicAuthRouter.post('/public/invites/:token/accept', async (req, res) => {
       });
     }
 
-    // Atomically mark invitation accepted first (single-use guard against concurrent requests)
+    // Atomically mark invitation accepted first (single-use + non-expired guard against concurrent requests)
+    const claimNow = new Date();
     const [claimedInvite] = await db
       .update(teamInvitations)
       .set({
         status: 'accepted',
-        acceptedAt: new Date(),
+        acceptedAt: claimNow,
       })
-      .where(and(eq(teamInvitations.id, invite.id), eq(teamInvitations.status, 'pending')))
+      .where(
+        and(
+          eq(teamInvitations.id, invite.id),
+          eq(teamInvitations.status, 'pending'),
+          gt(teamInvitations.expiresAt, claimNow)
+        )
+      )
       .returning();
 
     if (!claimedInvite) {
       return res.status(410).json({
-        error: 'This invitation link has already been used.',
+        error: 'This invitation link has already been used or has expired.',
       });
     }
 
-    const [createdUser] = await db
-      .insert(users)
-      .values({
-        uid: `team-${invite.tenantId}-${crypto.randomUUID()}`,
-        email: normalizedEmail,
-        passwordHash: hashPassword(parsed.data.password),
-        fullName: parsed.data.fullName,
-        phone: invite.phone,
-        tenantId: invite.tenantId,
-        branchId: invite.branchId,
-        role: invite.role,
-        jobTitle: getRoleDefaultJobTitle(invite.role as TeamRoleId),
-        responsibilitiesJson: [invite.role],
-        permissionsJson:
-          Array.isArray(invite.permissionsJson) && invite.permissionsJson.length > 0
-            ? invite.permissionsJson
-            : serializeCustomPermissions(getDefaultPermissionsForRole(invite.role)),
-        status: 'active',
-        joiningDate: new Date().toISOString().slice(0, 10),
-      })
-      .returning();
+    let createdUser: typeof users.$inferSelect;
+    try {
+      const [inserted] = await db
+        .insert(users)
+        .values({
+          uid: `team-${invite.tenantId}-${crypto.randomUUID()}`,
+          email: normalizedEmail,
+          passwordHash: hashPassword(parsed.data.password),
+          fullName: parsed.data.fullName,
+          phone: invite.phone,
+          tenantId: invite.tenantId,
+          branchId: invite.branchId,
+          role: invite.role,
+          jobTitle: getRoleDefaultJobTitle(invite.role as TeamRoleId),
+          responsibilitiesJson: [invite.role],
+          permissionsJson:
+            Array.isArray(invite.permissionsJson) && invite.permissionsJson.length > 0
+              ? invite.permissionsJson
+              : serializeCustomPermissions(getDefaultPermissionsForRole(invite.role)),
+          status: 'active',
+          joiningDate: new Date().toISOString().slice(0, 10),
+        })
+        .returning();
+      createdUser = inserted;
+    } catch (insertErr) {
+      // Revert claim only if account creation failed so the owner does not lose a valid unused invite
+      await db
+        .update(teamInvitations)
+        .set({ status: 'pending', acceptedAt: null })
+        .where(and(eq(teamInvitations.id, invite.id), eq(teamInvitations.status, 'accepted')));
+      throw insertErr;
+    }
 
     await db
       .update(teamInvitations)
@@ -1433,6 +1457,11 @@ publicAuthRouter.post('/public/invites/:token/accept', async (req, res) => {
       entityType: 'user',
       entityId: String(createdUser.id),
       details: `${createdUser.fullName} registered via invite link as ${createdUser.role}`,
+    });
+
+    emitTenantEvent(invite.tenantId, 'team:updated', {
+      type: 'invite_accepted',
+      userId: createdUser.id,
     });
 
     const sessionToken = createSessionToken({
@@ -1557,15 +1586,31 @@ publicAuthRouter.post('/customer/register', async (req, res) => {
     // Link a guest loyalty profile on the primary flagship restaurant so they start earning immediately
     const [firstTenant] = await db.select().from(tenants).orderBy(tenants.id).limit(1);
     if (firstTenant) {
-      await db.insert(customers).values({
+      const regRestriction = await checkCustomerRestriction({
         tenantId: firstTenant.id,
-        userUid: uid,
-        fullName: parsed.data.fullName,
-        email: normalizedEmail,
-        phone: parsed.data.phone,
-        loyaltyPoints: 50, // Welcome bonus
-        membershipTier: 'Silver',
+        deviceId: extractClientDeviceId(req),
       });
+      if (regRestriction.blocked) {
+        return res.status(403).json({
+          code: regRestriction.status === 'suspended' ? 'CUSTOMER_SUSPENDED' : 'CUSTOMER_BLOCKED',
+          error: regRestriction.message,
+        });
+      }
+      const [createdCust] = await db
+        .insert(customers)
+        .values({
+          tenantId: firstTenant.id,
+          userUid: uid,
+          fullName: parsed.data.fullName,
+          email: normalizedEmail,
+          phone: parsed.data.phone,
+          loyaltyPoints: 0,
+          membershipTier: 'Normal',
+        })
+        .returning({ id: customers.id });
+      if (createdCust) {
+        void recordCustomerDeviceTouch(firstTenant.id, createdCust.id, req);
+      }
     }
 
     const token = createSessionToken({
@@ -1618,6 +1663,29 @@ publicAuthRouter.post('/customer/login', async (req, res) => {
       return res.status(403).json({
         error: 'This is a Restaurant Owner/Staff account. Please sign in via the Restaurant Owner Portal.',
       });
+    }
+
+    const linkedProfiles = await db
+      .select({ id: customers.id, tenantId: customers.tenantId })
+      .from(customers)
+      .where(or(eq(customers.userUid, user.uid), eq(customers.email, normalizedEmail)))
+      .limit(10);
+    const devId = extractClientDeviceId(req);
+    for (const profile of linkedProfiles) {
+      const loginRestriction = await checkCustomerRestriction({
+        tenantId: profile.tenantId,
+        customerId: profile.id,
+        userUid: user.uid,
+        email: normalizedEmail,
+        deviceId: devId,
+      });
+      if (loginRestriction.blocked) {
+        return res.status(403).json({
+          code: loginRestriction.status === 'suspended' ? 'CUSTOMER_SUSPENDED' : 'CUSTOMER_BLOCKED',
+          error: loginRestriction.message,
+        });
+      }
+      void recordCustomerDeviceTouch(profile.tenantId, profile.id, req);
     }
 
     const token = createSessionToken({
@@ -1718,6 +1786,18 @@ publicAuthRouter.post('/customer/reservations', async (req, res) => {
     }
 
     const { tenantId, branchId, guestCount, reservationDate, startTime } = parsed.data;
+    const resRestriction = await checkCustomerRestriction({
+      tenantId,
+      email: parsed.data.customerEmail || '',
+      phone: parsed.data.customerPhone || '',
+      deviceId: extractClientDeviceId(req),
+    });
+    if (resRestriction.blocked) {
+      return res.status(403).json({
+        code: resRestriction.status === 'suspended' ? 'CUSTOMER_SUSPENDED' : 'CUSTOMER_BLOCKED',
+        error: resRestriction.message,
+      });
+    }
     const durationMins = 90;
 
     // Pick an available table of sufficient capacity without overlapping reservations

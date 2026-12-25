@@ -1,0 +1,903 @@
+import { Router, type Request } from 'express';
+import dns from 'node:dns/promises';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '../../db/index.ts';
+import { tenants } from '../../db/schema.ts';
+import { requirePermission, type AuthedRequest } from '../../middleware/auth.ts';
+import { recordAuditLog } from '../automation.ts';
+import { emitTenantEvent } from '../realtime.ts';
+import { isPrivateOrReservedIp } from '../../lib/whatsapp-account.ts';
+import {
+  DEFAULT_PAY0_BASE_URL,
+  extractPaymentGatewaysFromSocialJson,
+  getPaymentGatewaySecrets,
+  validatePay0BaseUrl,
+  validatePay0RedirectUrl,
+  validatePay0UserToken,
+  validateRazorpayKeyId,
+  validateRazorpaySecret,
+  type PaymentGatewaySecrets,
+  type RazorpayMode,
+} from '../../lib/payment-gateways.ts';
+
+export const paymentGatewaysRouter = Router();
+
+function getPublicRequestOrigin(req: Request): string {
+  const fwdProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim();
+  const proto = fwdProto || req.protocol || 'https';
+  const fwdHost = String(req.headers['x-forwarded-host'] || '')
+    .split(',')[0]
+    .trim();
+  const host = fwdHost || req.get('host') || 'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+async function assertPublicGatewayHost(rawUrl: string): Promise<{
+  ok: boolean;
+  url: string;
+  error?: string;
+}> {
+  const parsed = validatePay0BaseUrl(rawUrl);
+  if (!parsed.ok || !parsed.hostname) {
+    return { ok: false, url: '', error: parsed.error || 'Invalid gateway URL.' };
+  }
+  try {
+    const records = await dns.lookup(parsed.hostname, { all: true });
+    if (!records.length) {
+      return { ok: false, url: '', error: 'Gateway hostname could not be resolved.' };
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        return {
+          ok: false,
+          url: '',
+          error: 'Gateway hostname resolves to a private or reserved IP address, which is blocked.',
+        };
+      }
+    }
+  } catch {
+    return {
+      ok: false,
+      url: '',
+      error: 'Could not reach the gateway hostname. Verify the URL and DNS setup.',
+    };
+  }
+  return { ok: true, url: parsed.url };
+}
+
+function mergePaymentGatewaySocialJson(params: {
+  existingSocial: unknown;
+  paymentGateways: Record<string, unknown>;
+  paymentGatewaySecrets: PaymentGatewaySecrets;
+}) {
+  const base =
+    params.existingSocial && typeof params.existingSocial === 'object'
+      ? { ...(params.existingSocial as Record<string, unknown>) }
+      : {};
+
+  return {
+    ...base,
+    paymentGateways: params.paymentGateways,
+    paymentGatewaySecrets: params.paymentGatewaySecrets,
+  };
+}
+
+async function buildPaymentGatewaysResponse(req: Request, tenantId: number) {
+  const [tenant] = await db
+    .select({
+      id: tenants.id,
+      slug: tenants.slug,
+      name: tenants.name,
+      socialLinksJson: tenants.socialLinksJson,
+    })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+
+  if (!tenant) return null;
+
+  const origin = getPublicRequestOrigin(req);
+  const config = extractPaymentGatewaysFromSocialJson(tenant.socialLinksJson);
+  const slugPart = encodeURIComponent(tenant.slug);
+
+  return {
+    config,
+    restaurantName: tenant.name,
+    restaurantSlug: tenant.slug,
+    razorpayWebhookUrl: `${origin}/api/webhooks/razorpay/${slugPart}`,
+    pay0CallbackUrl: `${origin}/api/webhooks/pay0/${slugPart}`,
+    pay0DefaultRedirectUrl: `${origin}/shop/${slugPart}?payment=complete`,
+  };
+}
+
+// GET /api/payment-gateways
+paymentGatewaysRouter.get('/payment-gateways', requirePermission('whatsapp:manage'), async (req: AuthedRequest, res) => {
+  try {
+    const payload = await buildPaymentGatewaysResponse(req, req.auth!.tenantId);
+    if (!payload) return res.status(404).json({ error: 'Restaurant workspace not found.' });
+    res.json(payload);
+  } catch (error) {
+    console.error('Payment gateways load failed:', error);
+    res.status(500).json({ error: 'Failed to load payment gateway settings.' });
+  }
+});
+
+// PUT /api/payment-gateways/razorpay
+paymentGatewaysRouter.put(
+  '/payment-gateways/razorpay',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const schema = z.object({
+        enabled: z.boolean().optional().default(true),
+        mode: z.enum(['test', 'live']).optional().default('test'),
+        keyId: z.string().trim().min(1, 'Enter your Razorpay Key ID.').max(64),
+        keySecret: z.string().trim().max(128).optional().default(''),
+        webhookSecret: z.string().trim().max(128).optional().default(''),
+        autoCapture: z.boolean().optional().default(true),
+      });
+
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid Razorpay configuration.',
+        });
+      }
+
+      const mode: RazorpayMode = parsed.data.mode;
+      const keyCheck = validateRazorpayKeyId(parsed.data.keyId, mode);
+      if (!keyCheck.ok) {
+        return res.status(400).json({ error: keyCheck.error || 'Invalid Razorpay Key ID.' });
+      }
+
+      const [existingTenant] = await db
+        .select({ id: tenants.id, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const existingSecrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const nextKeySecret = parsed.data.keySecret
+        ? parsed.data.keySecret
+        : existingSecrets.razorpayKeySecret || '';
+
+      if (!nextKeySecret) {
+        return res.status(400).json({ error: 'Enter your Razorpay Key Secret.' });
+      }
+      if (parsed.data.keySecret) {
+        const secretCheck = validateRazorpaySecret(parsed.data.keySecret);
+        if (!secretCheck.ok) {
+          return res.status(400).json({ error: secretCheck.error || 'Invalid Razorpay Key Secret.' });
+        }
+      }
+
+      const nextWebhookSecret = parsed.data.webhookSecret
+        ? parsed.data.webhookSecret
+        : existingSecrets.razorpayWebhookSecret || '';
+
+      const existingPg =
+        existingTenant.socialLinksJson &&
+        typeof existingTenant.socialLinksJson === 'object' &&
+        (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways &&
+        typeof (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways === 'object'
+          ? {
+              ...((existingTenant.socialLinksJson as Record<string, unknown>)
+                .paymentGateways as Record<string, unknown>),
+            }
+          : {};
+
+      const nowIso = new Date().toISOString();
+      const nextSecrets: PaymentGatewaySecrets = {
+        ...existingSecrets,
+        razorpayKeySecret: nextKeySecret,
+        ...(nextWebhookSecret ? { razorpayWebhookSecret: nextWebhookSecret } : {}),
+      };
+
+      const prevRzp =
+        existingPg.razorpay && typeof existingPg.razorpay === 'object'
+          ? (existingPg.razorpay as Record<string, unknown>)
+          : {};
+
+      const prevPay0 =
+        existingPg.pay0 && typeof existingPg.pay0 === 'object'
+          ? (existingPg.pay0 as Record<string, unknown>)
+          : undefined;
+
+      const nextPg: Record<string, unknown> = {
+        ...existingPg,
+        razorpay: {
+          ...prevRzp,
+          configured: true,
+          enabled: parsed.data.enabled,
+          mode,
+          keyId: keyCheck.keyId,
+          autoCapture: parsed.data.autoCapture,
+          updatedAt: nowIso,
+        },
+        ...(parsed.data.enabled && prevPay0
+          ? {
+              pay0: {
+                ...prevPay0,
+                enabled: false,
+              },
+            }
+          : {}),
+      };
+
+      if (parsed.data.enabled) {
+        nextPg.defaultProvider = 'razorpay';
+      } else if (nextPg.defaultProvider === 'razorpay') {
+        nextPg.defaultProvider = 'none';
+      }
+
+      const nextSocial = mergePaymentGatewaySocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        paymentGateways: nextPg,
+        paymentGatewaySecrets: nextSecrets,
+      });
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial as typeof tenants.$inferInsert.socialLinksJson })
+        .where(eq(tenants.id, tenantId));
+
+      void recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'payment_gateway_razorpay_saved',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: `Updated Razorpay gateway (${mode.toUpperCase()}, enabled=${parsed.data.enabled}, keyId=${keyCheck.keyId})`,
+      });
+
+      emitTenantEvent(tenantId, 'tenant:updated', { scope: 'payment_gateways', provider: 'razorpay' });
+
+      const payload = await buildPaymentGatewaysResponse(req, tenantId);
+      res.json({ ...payload, warning: keyCheck.warning });
+    } catch (error) {
+      console.error('Razorpay save failed:', error);
+      res.status(500).json({ error: 'Failed to save Razorpay settings.' });
+    }
+  }
+);
+
+// POST /api/payment-gateways/razorpay/test
+paymentGatewaysRouter.post(
+  '/payment-gateways/razorpay/test',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select({ id: tenants.id, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const config = extractPaymentGatewaysFromSocialJson(existingTenant.socialLinksJson);
+      const secrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const keyId = config.razorpay.keyId;
+      const keySecret = secrets.razorpayKeySecret || '';
+
+      if (!keyId || !keySecret) {
+        return res.status(400).json({
+          error: 'Save your Razorpay Key ID and Key Secret first before testing.',
+        });
+      }
+
+      const startedAt = Date.now();
+      let testOk = false;
+      let message = '';
+
+      try {
+        const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        const upstream = await fetch('https://api.razorpay.com/v1/orders?count=1', {
+          method: 'GET',
+          headers: {
+            Authorization: `Basic ${authHeader}`,
+            Accept: 'application/json',
+          },
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        const latencyMs = Date.now() - startedAt;
+        if (upstream.ok) {
+          testOk = true;
+          message = `Verified with Razorpay (${config.razorpay.mode.toUpperCase()} mode · ${latencyMs}ms).`;
+        } else if (upstream.status === 401) {
+          testOk = false;
+          message = 'Razorpay rejected these credentials (401 Unauthorized). Check Key ID and Key Secret.';
+        } else {
+          const errBody = await upstream.text().catch(() => '');
+          let detail = `HTTP ${upstream.status}`;
+          try {
+            const parsedErr = JSON.parse(errBody) as { error?: { description?: string } };
+            if (parsedErr?.error?.description) detail = parsedErr.error.description;
+          } catch {
+            // keep HTTP status text
+          }
+          testOk = false;
+          message = `Razorpay check failed: ${detail}`;
+        }
+      } catch (err) {
+        testOk = false;
+        message =
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Razorpay API timed out after 8 seconds.'
+            : 'Could not reach api.razorpay.com. Check server outbound connectivity.';
+      }
+
+      const nowIso = new Date().toISOString();
+      const existingPg =
+        existingTenant.socialLinksJson &&
+        typeof existingTenant.socialLinksJson === 'object' &&
+        (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways &&
+        typeof (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways === 'object'
+          ? {
+              ...((existingTenant.socialLinksJson as Record<string, unknown>)
+                .paymentGateways as Record<string, unknown>),
+            }
+          : {};
+      const prevRzp =
+        existingPg.razorpay && typeof existingPg.razorpay === 'object'
+          ? (existingPg.razorpay as Record<string, unknown>)
+          : {};
+
+      const nextSocial = mergePaymentGatewaySocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        paymentGateways: {
+          ...existingPg,
+          razorpay: {
+            ...prevRzp,
+            lastTestedAt: nowIso,
+            lastTestStatus: testOk ? 'ok' : 'error',
+            lastTestMessage: message,
+          },
+        },
+        paymentGatewaySecrets: secrets,
+      });
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial as typeof tenants.$inferInsert.socialLinksJson })
+        .where(eq(tenants.id, tenantId));
+
+      const payload = await buildPaymentGatewaysResponse(req, tenantId);
+      res.status(testOk ? 200 : 400).json({
+        ok: testOk,
+        message,
+        latencyMs: Date.now() - startedAt,
+        ...payload,
+      });
+    } catch (error) {
+      console.error('Razorpay test failed:', error);
+      res.status(500).json({ error: 'Failed to test Razorpay connection.' });
+    }
+  }
+);
+
+// DELETE /api/payment-gateways/razorpay
+paymentGatewaysRouter.delete(
+  '/payment-gateways/razorpay',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select({ id: tenants.id, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const existingSecrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const nextSecrets: PaymentGatewaySecrets = { ...existingSecrets };
+      delete nextSecrets.razorpayKeySecret;
+      delete nextSecrets.razorpayWebhookSecret;
+
+      const existingPg =
+        existingTenant.socialLinksJson &&
+        typeof existingTenant.socialLinksJson === 'object' &&
+        (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways &&
+        typeof (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways === 'object'
+          ? {
+              ...((existingTenant.socialLinksJson as Record<string, unknown>)
+                .paymentGateways as Record<string, unknown>),
+            }
+          : {};
+
+      delete existingPg.razorpay;
+      if (existingPg.defaultProvider === 'razorpay') {
+        const pay0Active = Boolean((existingPg.pay0 as Record<string, unknown> | undefined)?.enabled);
+        existingPg.defaultProvider = pay0Active ? 'pay0' : 'none';
+      }
+
+      const nextSocial = mergePaymentGatewaySocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        paymentGateways: existingPg,
+        paymentGatewaySecrets: nextSecrets,
+      });
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial as typeof tenants.$inferInsert.socialLinksJson })
+        .where(eq(tenants.id, tenantId));
+
+      void recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'payment_gateway_razorpay_removed',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: 'Removed Razorpay gateway configuration and secrets',
+      });
+
+      emitTenantEvent(tenantId, 'tenant:updated', { scope: 'payment_gateways', provider: 'razorpay' });
+
+      const payload = await buildPaymentGatewaysResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('Razorpay remove failed:', error);
+      res.status(500).json({ error: 'Failed to remove Razorpay settings.' });
+    }
+  }
+);
+
+// PUT /api/payment-gateways/pay0
+paymentGatewaysRouter.put(
+  '/payment-gateways/pay0',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const schema = z.object({
+        enabled: z.boolean().optional().default(true),
+        baseUrl: z.string().trim().max(240).optional().default(DEFAULT_PAY0_BASE_URL),
+        merchantLabel: z.string().trim().max(60).optional().default('Instant UPI Pay'),
+        redirectUrl: z.string().trim().max(300).optional().default(''),
+        userToken: z.string().trim().max(256).optional().default(''),
+      });
+
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid Pay0 UPI gateway configuration.',
+        });
+      }
+
+      const urlCheck = validatePay0BaseUrl(parsed.data.baseUrl);
+      if (!urlCheck.ok) {
+        return res.status(400).json({ error: urlCheck.error || 'Invalid Pay0 API base URL.' });
+      }
+
+      const redirectCheck = validatePay0RedirectUrl(parsed.data.redirectUrl);
+      if (!redirectCheck.ok) {
+        return res.status(400).json({ error: redirectCheck.error || 'Invalid redirect URL.' });
+      }
+
+      const [existingTenant] = await db
+        .select({ id: tenants.id, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const existingSecrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const nextToken = parsed.data.userToken
+        ? parsed.data.userToken
+        : existingSecrets.pay0UserToken || '';
+
+      if (!nextToken) {
+        return res.status(400).json({ error: 'Enter your Pay0 merchant user_token.' });
+      }
+      if (parsed.data.userToken) {
+        const tokenCheck = validatePay0UserToken(parsed.data.userToken);
+        if (!tokenCheck.ok) {
+          return res.status(400).json({ error: tokenCheck.error || 'Invalid Pay0 user_token.' });
+        }
+      }
+
+      const existingPg =
+        existingTenant.socialLinksJson &&
+        typeof existingTenant.socialLinksJson === 'object' &&
+        (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways &&
+        typeof (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways === 'object'
+          ? {
+              ...((existingTenant.socialLinksJson as Record<string, unknown>)
+                .paymentGateways as Record<string, unknown>),
+            }
+          : {};
+
+      const prevPay0 =
+        existingPg.pay0 && typeof existingPg.pay0 === 'object'
+          ? (existingPg.pay0 as Record<string, unknown>)
+          : {};
+
+      const prevRzpObj =
+        existingPg.razorpay && typeof existingPg.razorpay === 'object'
+          ? (existingPg.razorpay as Record<string, unknown>)
+          : undefined;
+
+      const nowIso = new Date().toISOString();
+      const nextPg: Record<string, unknown> = {
+        ...existingPg,
+        pay0: {
+          ...prevPay0,
+          configured: true,
+          enabled: parsed.data.enabled,
+          baseUrl: urlCheck.url,
+          merchantLabel: parsed.data.merchantLabel || 'Instant UPI Pay',
+          redirectUrl: redirectCheck.url,
+          updatedAt: nowIso,
+        },
+        ...(parsed.data.enabled && prevRzpObj
+          ? {
+              razorpay: {
+                ...prevRzpObj,
+                enabled: false,
+              },
+            }
+          : {}),
+      };
+
+      if (parsed.data.enabled) {
+        nextPg.defaultProvider = 'pay0';
+      } else if (nextPg.defaultProvider === 'pay0') {
+        nextPg.defaultProvider = 'none';
+      }
+
+      const nextSocial = mergePaymentGatewaySocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        paymentGateways: nextPg,
+        paymentGatewaySecrets: {
+          ...existingSecrets,
+          pay0UserToken: nextToken,
+        },
+      });
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial as typeof tenants.$inferInsert.socialLinksJson })
+        .where(eq(tenants.id, tenantId));
+
+      void recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'payment_gateway_pay0_saved',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: `Updated Pay0 UPI gateway (baseUrl=${urlCheck.url}, enabled=${parsed.data.enabled})`,
+      });
+
+      emitTenantEvent(tenantId, 'tenant:updated', { scope: 'payment_gateways', provider: 'pay0' });
+
+      const payload = await buildPaymentGatewaysResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('Pay0 save failed:', error);
+      res.status(500).json({ error: 'Failed to save Pay0 UPI gateway settings.' });
+    }
+  }
+);
+
+// POST /api/payment-gateways/pay0/test
+paymentGatewaysRouter.post(
+  '/payment-gateways/pay0/test',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select({ id: tenants.id, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const config = extractPaymentGatewaysFromSocialJson(existingTenant.socialLinksJson);
+      const secrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const userToken = secrets.pay0UserToken || '';
+
+      if (!userToken) {
+        return res.status(400).json({
+          error: 'Save your Pay0 merchant user_token first before testing.',
+        });
+      }
+
+      const hostCheck = await assertPublicGatewayHost(config.pay0.baseUrl);
+      if (!hostCheck.ok) {
+        return res.status(400).json({ error: hostCheck.error || 'Blocked gateway host.' });
+      }
+
+      const startedAt = Date.now();
+      let testOk = false;
+      let message = '';
+
+      try {
+        const probeUrl = `${hostCheck.url}/api/check-order-status`;
+        const form = new URLSearchParams({
+          user_token: userToken,
+          order_id: `PROBE_CHECK_${Date.now()}`,
+        });
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        const upstream = await fetch(probeUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Accept: 'application/json',
+          },
+          body: form.toString(),
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        const latencyMs = Date.now() - startedAt;
+        const bodyText = await upstream.text().catch(() => '');
+        let json: Record<string, unknown> | null = null;
+        try {
+          json = JSON.parse(bodyText) as Record<string, unknown>;
+        } catch {
+          json = null;
+        }
+        const upstreamMsg =
+          typeof json?.message === 'string'
+            ? json.message
+            : typeof json?.msg === 'string'
+            ? json.msg
+            : '';
+
+        if (/invalid\s*user.?token|unauthorized|invalid\s*token/i.test(upstreamMsg) || upstream.status === 401) {
+          testOk = false;
+          message = `Gateway reached (${latencyMs}ms), but token was rejected: ${upstreamMsg || 'Invalid user_token'}`;
+        } else if (upstream.status >= 200 && upstream.status < 500) {
+          testOk = true;
+          message = upstreamMsg
+            ? `Gateway reachable (${latencyMs}ms · HTTP ${upstream.status}): ${upstreamMsg}`
+            : `Gateway reachable (${latencyMs}ms · HTTP ${upstream.status}).`;
+        } else {
+          testOk = false;
+          message = `Gateway responded with HTTP ${upstream.status} (${latencyMs}ms).`;
+        }
+      } catch (err) {
+        testOk = false;
+        message =
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Pay0 gateway timed out after 8 seconds.'
+            : `Could not reach ${hostCheck.url}. Verify domain availability and SSL.`;
+      }
+
+      const nowIso = new Date().toISOString();
+      const existingPg =
+        existingTenant.socialLinksJson &&
+        typeof existingTenant.socialLinksJson === 'object' &&
+        (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways &&
+        typeof (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways === 'object'
+          ? {
+              ...((existingTenant.socialLinksJson as Record<string, unknown>)
+                .paymentGateways as Record<string, unknown>),
+            }
+          : {};
+      const prevPay0 =
+        existingPg.pay0 && typeof existingPg.pay0 === 'object'
+          ? (existingPg.pay0 as Record<string, unknown>)
+          : {};
+
+      const nextSocial = mergePaymentGatewaySocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        paymentGateways: {
+          ...existingPg,
+          pay0: {
+            ...prevPay0,
+            lastTestedAt: nowIso,
+            lastTestStatus: testOk ? 'ok' : 'error',
+            lastTestMessage: message,
+          },
+        },
+        paymentGatewaySecrets: secrets,
+      });
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial as typeof tenants.$inferInsert.socialLinksJson })
+        .where(eq(tenants.id, tenantId));
+
+      const payload = await buildPaymentGatewaysResponse(req, tenantId);
+      res.status(testOk ? 200 : 400).json({
+        ok: testOk,
+        message,
+        latencyMs: Date.now() - startedAt,
+        ...payload,
+      });
+    } catch (error) {
+      console.error('Pay0 test failed:', error);
+      res.status(500).json({ error: 'Failed to test Pay0 UPI gateway.' });
+    }
+  }
+);
+
+// DELETE /api/payment-gateways/pay0
+paymentGatewaysRouter.delete(
+  '/payment-gateways/pay0',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select({ id: tenants.id, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const existingSecrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const nextSecrets: PaymentGatewaySecrets = { ...existingSecrets };
+      delete nextSecrets.pay0UserToken;
+
+      const existingPg =
+        existingTenant.socialLinksJson &&
+        typeof existingTenant.socialLinksJson === 'object' &&
+        (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways &&
+        typeof (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways === 'object'
+          ? {
+              ...((existingTenant.socialLinksJson as Record<string, unknown>)
+                .paymentGateways as Record<string, unknown>),
+            }
+          : {};
+
+      delete existingPg.pay0;
+      if (existingPg.defaultProvider === 'pay0') {
+        const rzpActive = Boolean((existingPg.razorpay as Record<string, unknown> | undefined)?.enabled);
+        existingPg.defaultProvider = rzpActive ? 'razorpay' : 'none';
+      }
+
+      const nextSocial = mergePaymentGatewaySocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        paymentGateways: existingPg,
+        paymentGatewaySecrets: nextSecrets,
+      });
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial as typeof tenants.$inferInsert.socialLinksJson })
+        .where(eq(tenants.id, tenantId));
+
+      void recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'payment_gateway_pay0_removed',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: 'Removed Pay0 UPI gateway configuration and token',
+      });
+
+      emitTenantEvent(tenantId, 'tenant:updated', { scope: 'payment_gateways', provider: 'pay0' });
+
+      const payload = await buildPaymentGatewaysResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('Pay0 remove failed:', error);
+      res.status(500).json({ error: 'Failed to remove Pay0 UPI gateway settings.' });
+    }
+  }
+);
+
+// PATCH /api/payment-gateways/default
+paymentGatewaysRouter.patch(
+  '/payment-gateways/default',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const schema = z.object({
+        defaultProvider: z.enum(['none', 'razorpay', 'pay0']),
+      });
+
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Choose a valid default payment gateway.' });
+      }
+
+      const [existingTenant] = await db
+        .select({ id: tenants.id, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const config = extractPaymentGatewaysFromSocialJson(existingTenant.socialLinksJson);
+      if (parsed.data.defaultProvider === 'razorpay' && !config.razorpay.enabled) {
+        return res.status(400).json({
+          error: 'Enable and configure Razorpay before setting it as default.',
+        });
+      }
+      if (parsed.data.defaultProvider === 'pay0' && !config.pay0.enabled) {
+        return res.status(400).json({
+          error: 'Enable and configure Pay0 UPI Gateway before setting it as default.',
+        });
+      }
+
+      const existingSecrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const existingPg =
+        existingTenant.socialLinksJson &&
+        typeof existingTenant.socialLinksJson === 'object' &&
+        (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways &&
+        typeof (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways === 'object'
+          ? {
+              ...((existingTenant.socialLinksJson as Record<string, unknown>)
+                .paymentGateways as Record<string, unknown>),
+            }
+          : {};
+
+      const nextSocial = mergePaymentGatewaySocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        paymentGateways: {
+          ...existingPg,
+          defaultProvider: parsed.data.defaultProvider,
+        },
+        paymentGatewaySecrets: existingSecrets,
+      });
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial as typeof tenants.$inferInsert.socialLinksJson })
+        .where(eq(tenants.id, tenantId));
+
+      void recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'payment_gateway_default_changed',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: `Set default online payment gateway to ${parsed.data.defaultProvider}`,
+      });
+
+      emitTenantEvent(tenantId, 'tenant:updated', {
+        scope: 'payment_gateways',
+        defaultProvider: parsed.data.defaultProvider,
+      });
+
+      const payload = await buildPaymentGatewaysResponse(req, tenantId);
+      res.json(payload);
+    } catch (error) {
+      console.error('Default payment gateway update failed:', error);
+      res.status(500).json({ error: 'Failed to update default payment gateway.' });
+    }
+  }
+);

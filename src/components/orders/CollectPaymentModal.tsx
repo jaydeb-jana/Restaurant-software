@@ -12,6 +12,7 @@ interface CollectPaymentModalProps {
   tenant?: Tenant;
   submitting: boolean;
   savingUpiId: boolean;
+  canApplyDiscount?: boolean;
   onClose: () => void;
   onSaveUpiId: (upiId: string) => Promise<void> | void;
   onConfirmPayment: (payload: {
@@ -34,6 +35,7 @@ export function CollectPaymentModal({
   tenant,
   submitting,
   savingUpiId,
+  canApplyDiscount = true,
   onClose,
   onSaveUpiId,
   onConfirmPayment,
@@ -43,12 +45,14 @@ export function CollectPaymentModal({
   // Cash is selected first by default
   const [method, setMethod] = useState<'cash' | 'upi'>('cash');
   const [amountDraft, setAmountDraft] = useState('');
-  const [settleWithDiscount, setSettleWithDiscount] = useState(true);
+  const [settleWithDiscount, setSettleWithDiscount] = useState(canApplyDiscount);
   const [utrRef, setUtrRef] = useState('');
   const [editingUpi, setEditingUpi] = useState(false);
   const [upiDraft, setUpiDraft] = useState(savedUpiId);
   const [upiError, setUpiError] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+
+  const effectiveSettleWithDiscount = canApplyDiscount && settleWithDiscount;
 
   const balanceDueInr = useMemo(() => {
     if (!order) return 0;
@@ -60,12 +64,12 @@ export function CollectPaymentModal({
     const due = roundInr(Math.max(0, order.balanceDueInr > 0 ? order.balanceDueInr : order.totalInr));
     setMethod('cash');
     setAmountDraft(String(due));
-    setSettleWithDiscount(true);
+    setSettleWithDiscount(canApplyDiscount);
     setUtrRef('');
     setUpiDraft(savedUpiId);
     setEditingUpi(!isValidUpiId(savedUpiId));
     setUpiError('');
-  }, [order, savedUpiId]);
+  }, [order, savedUpiId, canApplyDiscount]);
 
   const parsedEnteredAmount = amountDraft.trim() === '' ? Number.NaN : Number(amountDraft);
   const settlement = useMemo(
@@ -73,9 +77,9 @@ export function CollectPaymentModal({
       computePaymentSettlement({
         balanceDueInr,
         enteredAmountInr: parsedEnteredAmount,
-        settleWithDiscount,
+        settleWithDiscount: effectiveSettleWithDiscount,
       }),
-    [balanceDueInr, parsedEnteredAmount, settleWithDiscount]
+    [balanceDueInr, parsedEnteredAmount, effectiveSettleWithDiscount]
   );
 
   const hasReducedAmount =
@@ -139,7 +143,7 @@ export function CollectPaymentModal({
       amountInr: settlement.payableInr,
       referenceNo: method === 'upi' ? utrRef.trim() || undefined : undefined,
       completeOrder: false,
-      settleWithDiscount: hasReducedAmount ? settleWithDiscount : false,
+      settleWithDiscount: hasReducedAmount ? effectiveSettleWithDiscount : false,
     });
   }
 
@@ -268,36 +272,48 @@ export function CollectPaymentModal({
               data-testid="reduced-payment-settlement-box"
               className="rounded-lg border border-amber-200/90 dark:border-amber-900/60 bg-amber-50/85 dark:bg-amber-950/35 px-3 py-2 space-y-1.5"
             >
-              <label className="flex items-start gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={settleWithDiscount}
-                  onChange={(e) => setSettleWithDiscount(e.target.checked)}
-                  data-testid="settle-discount-checkbox"
-                  className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
-                />
-                <span className="text-[11.5px] font-semibold text-amber-950 dark:text-amber-200 leading-snug">
-                  Settle full bill with{' '}
-                  <span className="font-mono-num">
-                    {formatInr(roundInr(balanceDueInr - settlement.payableInr))}
-                  </span>{' '}
-                  discount (Mark Paid)
-                </span>
-              </label>
-              <div className="pl-5 text-[11px] text-amber-900/80 dark:text-amber-300/80">
-                {settleWithDiscount ? (
-                  <>
-                    Collects <strong>{formatInr(settlement.payableInr)}</strong>, records{' '}
-                    <strong>{formatInr(settlement.discountAdjustmentInr)}</strong> counter discount
-                    &amp; closes bill as <strong>Paid</strong>.
-                  </>
-                ) : (
-                  <>
-                    Records partial payment of <strong>{formatInr(settlement.payableInr)}</strong> ·{' '}
-                    <strong>{formatInr(settlement.remainingBalanceInr)}</strong> stays unpaid.
-                  </>
-                )}
-              </div>
+              {canApplyDiscount ? (
+                <>
+                  <label className="flex items-start gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={settleWithDiscount}
+                      onChange={(e) => setSettleWithDiscount(e.target.checked)}
+                      data-testid="settle-discount-checkbox"
+                      className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                    />
+                    <span className="text-[11.5px] font-semibold text-amber-950 dark:text-amber-200 leading-snug">
+                      Settle full bill with{' '}
+                      <span className="font-mono-num">
+                        {formatInr(roundInr(balanceDueInr - settlement.payableInr))}
+                      </span>{' '}
+                      discount (Mark Paid)
+                    </span>
+                  </label>
+                  <div className="pl-5 text-[11px] text-amber-900/80 dark:text-amber-300/80">
+                    {settleWithDiscount ? (
+                      <>
+                        Collects <strong>{formatInr(settlement.payableInr)}</strong>, records{' '}
+                        <strong>{formatInr(settlement.discountAdjustmentInr)}</strong> counter discount
+                        &amp; closes bill as <strong>Paid</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Records partial payment of <strong>{formatInr(settlement.payableInr)}</strong> ·{' '}
+                        <strong>{formatInr(settlement.remainingBalanceInr)}</strong> stays unpaid.
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="text-[11px] text-amber-900/90 dark:text-amber-300/90 leading-snug">
+                  Records partial payment of <strong>{formatInr(settlement.payableInr)}</strong> ·{' '}
+                  <strong>{formatInr(settlement.remainingBalanceInr)}</strong> stays unpaid.
+                  <span className="block text-[10.5px] text-amber-800/75 dark:text-amber-300/70 mt-0.5">
+                    Discounted bill settlement requires the Discounts, voids &amp; refunds permission.
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -320,7 +336,7 @@ export function CollectPaymentModal({
                   <div className="text-[11.5px] text-emerald-900/75 dark:text-emerald-300/80 mt-0.5">
                     {order.paidInr > 0
                       ? `Paid ${formatInr(order.paidInr)} of ${formatInr(order.totalInr)}`
-                      : hasReducedAmount && settleWithDiscount
+                      : hasReducedAmount && effectiveSettleWithDiscount
                       ? `Discounted settlement · Bill ${formatInr(balanceDueInr)}`
                       : 'Collect cash at table or counter'}
                   </div>

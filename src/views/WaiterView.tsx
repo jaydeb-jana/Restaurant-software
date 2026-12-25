@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Ban,
   BellRing,
   Check,
   CheckCheck,
@@ -18,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { formatDurationClock } from '../lib/kds-helpers';
+import { formatDurationClock, getLatestKitchenNote } from '../lib/kds-helpers';
 import {
   claimWaiterReadyAnnouncement,
   clearWaiterReadyOrderSeen,
@@ -40,6 +41,11 @@ import {
   partitionWaiterOrders,
   type WaiterCleaningEntry,
 } from '../lib/waiter-helpers';
+import {
+  getOrderPartialCancellationSummary,
+  splitPendingVerificationOrders,
+} from '../lib/orders-helpers';
+import { PendingVerificationQueue } from '../components/orders/PendingVerificationQueue';
 import { useAppStore } from '../store/useAppStore';
 import { ModalDialog, PageHeader, SkeletonBlock } from '../components/ui/Primitives';
 import type {
@@ -51,7 +57,7 @@ import type {
   Tenant,
 } from '../types/restaurant';
 
-type WaiterFilterTab = 'active' | 'ready' | 'transit' | 'cleaning';
+type WaiterFilterTab = 'active' | 'verify' | 'ready' | 'transit' | 'cleaning';
 
 const QUICK_WAITER_CANCEL_REASONS = [
   'Guest cancelled order',
@@ -79,7 +85,10 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const activeTab: WaiterFilterTab =
-    routeTab === 'ready' || routeTab === 'transit' || routeTab === 'cleaning'
+    routeTab === 'verify' ||
+    routeTab === 'ready' ||
+    routeTab === 'transit' ||
+    routeTab === 'cleaning'
       ? routeTab
       : 'active';
 
@@ -168,6 +177,11 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
 
   const { readyForPickup, pickedUpOrders, inKitchenCount } = useMemo(
     () => partitionWaiterOrders(ordersList),
+    [ordersList]
+  );
+
+  const { pendingVerification: pendingVerificationOrders } = useMemo(
+    () => splitPendingVerificationOrders(ordersList),
     [ordersList]
   );
 
@@ -419,6 +433,38 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
     }
   }
 
+  async function handleApproveVerification(order: OrderRecord) {
+    if (busyOrderIds.has(order.id)) return;
+    setBusyOrderIds((prev) => new Set(prev).add(order.id));
+    const loc = formatWaiterOrderLocation(order);
+    try {
+      await apiFetch(`/api/orders/${order.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: 'accepted',
+          note: `Verified at ${loc.primaryLabel} by waiter`,
+        }),
+      });
+      invalidateWorkspace();
+      addToast({
+        type: 'success',
+        title: `Verified & sent to Kitchen: ${loc.primaryLabel}`,
+        description: `#${order.orderNumber} is now in the chef queue.`,
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not verify order',
+      });
+    } finally {
+      setBusyOrderIds((prev) => {
+        const next = new Set(prev);
+        next.delete(order.id);
+        return next;
+      });
+    }
+  }
+
   async function handleConfirmCancelOrder(e: React.FormEvent) {
     e.preventDefault();
     if (!cancellingOrder || cancelSubmitting) return;
@@ -543,6 +589,8 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
     }
   }
 
+  const showVerifySection =
+    (activeTab === 'active' && pendingVerificationOrders.length > 0) || activeTab === 'verify';
   const showReadySection =
     activeTab === 'active' || activeTab === 'ready' || activeTab === 'transit';
   const showCleaningSection = activeTab === 'active' || activeTab === 'cleaning';
@@ -720,7 +768,16 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
               {
                 key: 'active',
                 label: 'All Active',
-                count: readyForPickup.length + pickedUpOrders.length + cleaningQueue.length,
+                count:
+                  pendingVerificationOrders.length +
+                  readyForPickup.length +
+                  pickedUpOrders.length +
+                  cleaningQueue.length,
+              },
+              {
+                key: 'verify',
+                label: 'Pending Verification',
+                count: pendingVerificationOrders.length,
               },
               { key: 'ready', label: 'Pickup Requests', count: readyForPickup.length },
               { key: 'transit', label: 'Taking to Table', count: pickedUpOrders.length },
@@ -744,11 +801,15 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`font-mono-num text-[11px] ${
-                    active
-                      ? 'text-amber-700 dark:text-amber-400 font-semibold'
-                      : 'text-stone-400 dark:text-stone-500'
-                  }`}
+                  className={
+                    tab.key === 'verify' && tab.count > 0
+                      ? 'inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full bg-red-600 text-white text-[10.5px] font-semibold font-mono-num'
+                      : `font-mono-num text-[11px] ${
+                          active
+                            ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                            : 'text-stone-400 dark:text-stone-500'
+                        }`
+                  }
                 >
                   {tab.count}
                 </span>
@@ -768,6 +829,32 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
         <SkeletonBlock rows={6} />
       ) : (
         <div className="space-y-6">
+          {/* SECTION 0: FLAGGED ORDERS PENDING VERIFICATION (Blocked from Kitchen) */}
+          {showVerifySection && (
+            pendingVerificationOrders.length > 0 ? (
+              <PendingVerificationQueue
+                orders={pendingVerificationOrders}
+                busyOrderId={busyOrderIds.size > 0 ? Array.from(busyOrderIds)[0] : null}
+                onApprove={handleApproveVerification}
+                onReject={(ord) => {
+                  setCancellingOrder(ord);
+                  setCancelReason('Table left / no-show');
+                }}
+                compact
+              />
+            ) : (
+              <div className="py-10 px-6 text-center rounded-xl border border-dashed border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26]">
+                <CheckCircle2 className="w-7 h-7 text-emerald-600 dark:text-emerald-400 mx-auto mb-2" />
+                <div className="text-sm font-semibold text-stone-800 dark:text-stone-200">
+                  No flagged orders awaiting verification
+                </div>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                  Suspicious or high-value orders held by Auto Filter will appear here for table check.
+                </p>
+              </div>
+            )
+          )}
+
           {/* SECTION 1: READY AT KITCHEN PASS & IN-TRANSIT PICKUPS */}
           {showReadySection && (
             <section data-testid="waiter-ready-section" className="space-y-3">
@@ -946,6 +1033,65 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                         </div>
 
                         <div className="px-4 py-2.5 flex-1">
+                          {(() => {
+                            const cancelSummary = getOrderPartialCancellationSummary(order);
+                            if (
+                              cancelSummary.cancelledCount === 0 &&
+                              cancelSummary.refundDueInr <= 0.5
+                            ) {
+                              return null;
+                            }
+                            return (
+                              <div
+                                data-testid={`waiter-unavail-banner-${order.id}`}
+                                className="mb-2.5 px-2.5 py-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300 leading-snug space-y-1"
+                              >
+                                {cancelSummary.cancelledCount > 0 && (
+                                  <>
+                                    <div className="flex items-center gap-1.5 font-bold text-red-800 dark:text-red-200">
+                                      <Ban className="w-3.5 h-3.5 shrink-0 text-red-600 dark:text-red-400" />
+                                      <span>
+                                        Cancelled by Kitchen · Bill: ₹{order.totalInr}
+                                      </span>
+                                    </div>
+                                    <ul className="pl-5 space-y-0.5 text-[11px] text-red-900/90 dark:text-red-200/90">
+                                      {cancelSummary.details.map((d) => (
+                                        <li key={d.itemId} className="break-words">
+                                          <span className="font-semibold line-through decoration-red-400/80">
+                                            {d.quantity}× {d.itemName}
+                                          </span>{' '}
+                                          — <span>{d.reason}</span>
+                                          <span className="text-red-700/75 dark:text-red-400/75">
+                                            {' '}
+                                            (by {d.changedByName})
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </>
+                                )}
+                                {cancelSummary.refundDueInr > 0.5 && (
+                                  <div className="font-bold pt-0.5 text-red-700 dark:text-red-300">
+                                    Refund due: ₹{cancelSummary.refundDueInr.toFixed(0)} (paid ₹
+                                    {order.paidInr})
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                          {(() => {
+                            const chefNote = getLatestKitchenNote(order);
+                            if (!chefNote) return null;
+                            return (
+                              <div
+                                data-testid={`waiter-chef-note-${order.id}`}
+                                className="mb-2.5 px-2.5 py-2 rounded-lg bg-sky-50 dark:bg-sky-950/45 border border-sky-200 dark:border-sky-800/70 text-xs text-sky-900 dark:text-sky-200 leading-snug break-words"
+                              >
+                                <span className="font-bold mr-1">Chef Note:</span>
+                                <span>{chefNote}</span>
+                              </div>
+                            );
+                          })()}
                           <ul className="divide-y divide-stone-100 dark:divide-stone-800/80">
                             {activeItems.map((item) => (
                               <li

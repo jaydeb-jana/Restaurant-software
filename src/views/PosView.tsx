@@ -31,6 +31,7 @@ import {
   SkeletonBlock,
 } from '../components/ui/Primitives';
 import { CustomSelect } from '../components/ui/CustomSelect';
+import { userHasPermission } from '../lib/team-roles';
 import type {
   Branch,
   CouponRecord,
@@ -52,12 +53,24 @@ interface CartLine {
   specialInstructions: string;
 }
 
-export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branch[] }) {
+export function PosView({
+  tenant,
+  branches,
+  userRole = 'owner',
+  userPermissions,
+}: {
+  tenant?: Tenant;
+  branches: Branch[];
+  userRole?: string;
+  userPermissions?: string[] | null;
+}) {
   const navigate = useNavigate();
   const { tab: routeTab } = useParams<{ tab?: string }>();
   const queryClient = useQueryClient();
   const { activeTenantId, activeBranchId, addToast } = useAppStore();
   const effectiveBranchId = activeBranchId || branches[0]?.id || 1;
+  const canCollectPayment = userHasPermission(userRole, userPermissions, 'payments:collect');
+  const canRefund = userHasPermission(userRole, userPermissions, 'payments:refund');
 
   const tab: 'terminal' | 'active_orders' =
     routeTab === 'orders' || routeTab === 'active_orders' ? 'active_orders' : 'terminal';
@@ -961,7 +974,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                               Resume
                             </button>
                           )}
-                          {canCollectOrderPayment(ord) && (
+                          {canCollectPayment && canCollectOrderPayment(ord) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -997,7 +1010,7 @@ export function PosView({ tenant, branches }: { tenant?: Tenant; branches: Branc
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
-                          {ord.paymentStatus === 'paid' && (
+                          {canRefund && ord.paymentStatus === 'paid' && (
                             <button
                               type="button"
                               onClick={() => handleRefund(ord)}

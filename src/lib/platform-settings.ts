@@ -120,7 +120,14 @@ export function getRequiredPlatformFlagForRoute(pathname: string): PlatformFeatu
   if (pathname === '/waiter' || pathname.startsWith('/waiter/')) return 'waiterService';
   if (pathname === '/menu' || pathname.startsWith('/menu/')) return 'menuCatalog';
   if (pathname === '/website' || pathname.startsWith('/website/')) return 'restaurantWebsite';
-  if (pathname === '/whatsapp' || pathname.startsWith('/whatsapp/')) return 'whatsappIntegration';
+  if (
+    pathname === '/whatsapp' ||
+    pathname.startsWith('/whatsapp/') ||
+    pathname === '/integrations' ||
+    pathname.startsWith('/integrations/')
+  ) {
+    return 'whatsappIntegration';
+  }
   if (pathname === '/ai-advisor' || pathname.startsWith('/ai-advisor/')) return 'aiAdvisor';
   if (pathname.startsWith('/qr/')) return 'qrOrdering';
   if (pathname.startsWith('/shop/') || pathname.startsWith('/site/')) return 'restaurantWebsite';

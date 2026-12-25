@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { io } from 'socket.io-client';
+import { LogOut, ShieldOff } from 'lucide-react';
 import { auth } from './lib/firebase';
 import { apiFetch } from './lib/api';
 import { useAppStore } from './store/useAppStore';
@@ -49,7 +50,12 @@ import {
   SecurityPageView,
   SolutionsPageView,
 } from './views/PublicMorePagesView';
-import { canAccessRoute, getDefaultRouteForRole } from './lib/team-roles';
+import {
+  canAccessRoute,
+  getDefaultRouteForRole,
+  getRoleMeta,
+  summarizePermissionChange,
+} from './lib/team-roles';
 import {
   extractSubdomainFromHost,
   type SubdomainBootstrapPayload,
@@ -173,9 +179,81 @@ function AuthenticatedWorkspace() {
   const { data: bootstrap } = useQuery<BootstrapResponse>({
     queryKey: ['bootstrap', activeTenantId],
     queryFn: () => apiFetch('/api/bootstrap'),
+    staleTime: 10_000,
   });
 
   const effectiveTenantId = bootstrap?.auth?.tenantId || activeTenantId;
+  const currentUserIdRef = useRef<number | undefined>(bootstrap?.auth?.userId);
+  const prevAuthSnapshotRef = useRef<{
+    userId?: number;
+    role: string;
+    permissions: string[];
+  } | null>(null);
+  const signingOutForAccessRef = useRef(false);
+
+  currentUserIdRef.current = bootstrap?.auth?.userId;
+
+  const forceSignOutForAccessChange = useCallback(
+    async (title: string, description: string) => {
+      if (signingOutForAccessRef.current) return;
+      signingOutForAccessRef.current = true;
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+      } catch {
+        // ignore logout cleanup error
+      }
+      try {
+        await signOut(auth);
+      } catch {
+        // ignore if password-authenticated
+      }
+      useAppStore.getState().setFirebaseUser(null);
+      qc.clear();
+      addToast({
+        type: 'info',
+        title,
+        description,
+      });
+    },
+    [qc, addToast]
+  );
+
+  // Detect live role or permission changes for the currently signed-in user
+  useEffect(() => {
+    const authInfo = bootstrap?.auth;
+    if (!authInfo?.role) return;
+
+    const nextPermissions = Array.isArray(authInfo.permissions) ? authInfo.permissions : [];
+    const prev = prevAuthSnapshotRef.current;
+
+    if (prev && prev.userId === authInfo.userId) {
+      const summary = summarizePermissionChange(prev, {
+        role: authInfo.role,
+        permissions: nextPermissions,
+      });
+      if (summary) {
+        addToast({
+          type: summary.removed > 0 && summary.added === 0 ? 'info' : 'success',
+          title: summary.title,
+          description: summary.description,
+        });
+      }
+    }
+
+    prevAuthSnapshotRef.current = {
+      userId: authInfo.userId,
+      role: authInfo.role,
+      permissions: [...nextPermissions],
+    };
+
+    const currentStoreUser = useAppStore.getState().firebaseUser;
+    if (currentStoreUser && currentStoreUser.role !== authInfo.role) {
+      useAppStore.getState().setFirebaseUser({
+        ...currentStoreUser,
+        role: authInfo.role,
+      });
+    }
+  }, [bootstrap?.auth?.userId, bootstrap?.auth?.role, bootstrap?.auth?.permissions, addToast]);
 
   // Configure Soundbox TTS auth headers & persistent mobile/desktop audio unlocker once
   useEffect(() => {
@@ -207,7 +285,21 @@ function AuthenticatedWorkspace() {
         window.location.pathname.startsWith('/waiter'));
 
     const announceIncomingOrder = (incoming: Partial<OrderRecord> | null | undefined) => {
-      if (!incoming || incoming.status === 'held') return;
+      if (!incoming) return;
+      if (incoming.status === 'held') {
+        if (incoming.riskAssessment?.verdict === 'flagged' && !isDedicatedStationScreen()) {
+          if (!claimOrderAnnouncement(incoming.id)) return;
+          const reasons = (incoming.riskAssessment.reasons || []).map((r) => r.label).join(', ');
+          addToast({
+            type: 'error',
+            title: `Held for Verification: #${incoming.orderNumber || incoming.id || ''}`,
+            description: reasons
+              ? `${reasons} — blocked from Kitchen until verified.`
+              : 'Flagged by Auto Filter — check Pending Verification tab.',
+          });
+        }
+        return;
+      }
       if (!claimOrderAnnouncement(incoming.id)) return;
       if (isDedicatedStationScreen()) return;
 
@@ -248,6 +340,8 @@ function AuthenticatedWorkspace() {
       setSocketConnected(true);
       socket.emit('join:tenant', effectiveTenantId);
       if (hasConnectedOnce) {
+        qc.invalidateQueries({ queryKey: ['bootstrap'] });
+        qc.invalidateQueries({ queryKey: ['team-members'] });
         invalidateOrders();
         invalidateNotifications();
       }
@@ -337,6 +431,83 @@ function AuthenticatedWorkspace() {
     socket.on('notification:created', invalidateNotifications);
     socket.on('support:updated', invalidateSupport);
     socket.on('platform:settings_updated', invalidatePlatform);
+    socket.on('tenant:settings_updated', () => {
+      qc.invalidateQueries({ queryKey: ['bootstrap'] });
+    });
+
+    const handleTeamUpdated = () => {
+      qc.invalidateQueries({ queryKey: ['team-members'] });
+    };
+
+    const handleTeamMemberUpdated = (eventPayload: unknown) => {
+      qc.invalidateQueries({ queryKey: ['team-members'] });
+      const wrapped = eventPayload as {
+        data?: { userId?: number; status?: string };
+        userId?: number;
+        status?: string;
+      } | null;
+      const payload = wrapped && typeof wrapped === 'object' && 'data' in wrapped && wrapped.data
+        ? wrapped.data
+        : wrapped;
+      if (!payload || typeof payload.userId !== 'number') return;
+      if (currentUserIdRef.current && payload.userId === currentUserIdRef.current) {
+        if (payload.status === 'inactive') {
+          void forceSignOutForAccessChange(
+            'Account access paused',
+            'Your account was deactivated by the restaurant Owner or Manager.'
+          );
+          return;
+        }
+        qc.invalidateQueries({ queryKey: ['bootstrap'] });
+        qc.invalidateQueries({ queryKey: ['dashboard'] });
+        invalidateOrders();
+        invalidateTables();
+        invalidateMenu();
+        invalidateCrm();
+        invalidateNotifications();
+      }
+    };
+
+    const handleTeamMemberDeleted = (eventPayload: unknown) => {
+      qc.invalidateQueries({ queryKey: ['team-members'] });
+      const wrapped = eventPayload as {
+        data?: { userId?: number };
+        userId?: number;
+      } | null;
+      const payload = wrapped && typeof wrapped === 'object' && 'data' in wrapped && wrapped.data
+        ? wrapped.data
+        : wrapped;
+      if (!payload || typeof payload.userId !== 'number') return;
+      if (currentUserIdRef.current && payload.userId === currentUserIdRef.current) {
+        void forceSignOutForAccessChange(
+          'Account access removed',
+          'Your account was removed from this restaurant team.'
+        );
+      }
+    };
+
+    socket.on('team:updated', handleTeamUpdated);
+    socket.on('team:member_updated', handleTeamMemberUpdated);
+    socket.on('team:member_deleted', handleTeamMemberDeleted);
+
+    let lastAuthRefreshAt = 0;
+    const handleAuthRefreshEvent = () => {
+      const now = Date.now();
+      if (now - lastAuthRefreshAt < 800) return;
+      lastAuthRefreshAt = now;
+      qc.invalidateQueries({ queryKey: ['bootstrap'] });
+      qc.invalidateQueries({ queryKey: ['team-members'] });
+    };
+
+    const handleAuthUnauthorizedEvent = () => {
+      void forceSignOutForAccessChange(
+        'Session ended',
+        'Your access changed or your account is no longer active. Please sign in again.'
+      );
+    };
+
+    window.addEventListener('rasoios:auth-refresh', handleAuthRefreshEvent);
+    window.addEventListener('rasoios:auth-unauthorized', handleAuthUnauthorizedEvent);
 
     // Silent fallback watcher: runs ONLY when Socket.IO is disconnected and tab is visible
     let active = true;
@@ -396,6 +567,7 @@ function AuthenticatedWorkspace() {
 
     const handleResumeSync = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      qc.invalidateQueries({ queryKey: ['bootstrap'] });
       if (!socket.connected) {
         socket.connect();
         void checkLatestOrders();
@@ -418,9 +590,11 @@ function AuthenticatedWorkspace() {
       }
       window.removeEventListener('online', handleResumeSync);
       window.removeEventListener('focus', handleResumeSync);
+      window.removeEventListener('rasoios:auth-refresh', handleAuthRefreshEvent);
+      window.removeEventListener('rasoios:auth-unauthorized', handleAuthUnauthorizedEvent);
       socket.disconnect();
     };
-  }, [effectiveTenantId, qc, setSocketConnected, addToast]);
+  }, [effectiveTenantId, qc, setSocketConnected, addToast, forceSignOutForAccessChange]);
 
   const tenant = bootstrap?.tenant;
   const plan = bootstrap?.plan;
@@ -431,6 +605,7 @@ function AuthenticatedWorkspace() {
   const effectiveRole = bootstrap?.auth?.role || firebaseUser?.role || 'staff';
   const effectivePermissions = bootstrap?.auth?.permissions;
   const defaultRoute = getDefaultRouteForRole(effectiveRole, effectivePermissions);
+  const hasAnyAccessibleModule = canAccessRoute(effectiveRole, defaultRoute, effectivePermissions);
 
   const platformFlags = bootstrap?.platform?.featureFlags
     ? normalizePlatformFeatureFlags(bootstrap.platform.featureFlags)
@@ -438,7 +613,55 @@ function AuthenticatedWorkspace() {
   const isPlatformAdmin = Boolean(bootstrap?.auth?.isPlatformAdmin);
   const maintenanceActive = Boolean(bootstrap?.platform?.maintenanceMode && !isPlatformAdmin);
 
+  const handleZeroAccessSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {
+      // ignore logout cleanup error
+    }
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore if password-authenticated
+    }
+    useAppStore.getState().setFirebaseUser(null);
+    qc.clear();
+  };
+
   const guardRoute = (path: string, element: React.ReactElement) => {
+    if (!hasAnyAccessibleModule) {
+      const roleMeta = getRoleMeta(effectiveRole);
+      return (
+        <div className="max-w-lg mx-auto my-12 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-8 text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
+            <ShieldOff className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+              No Modules Assigned
+            </h2>
+            <p className="text-sm text-stone-600 dark:text-stone-400">
+              Your account ({roleMeta.label}) currently has no workspace permissions enabled. Ask
+              your restaurant Owner or Manager to enable access under{' '}
+              <span className="font-semibold text-stone-800 dark:text-stone-200">
+                Team &amp; Roles
+              </span>
+              .
+            </p>
+          </div>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={handleZeroAccessSignOut}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 text-xs font-semibold transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
     if (!canAccessRoute(effectiveRole, path, effectivePermissions)) {
       return <Navigate to={defaultRoute} replace />;
     }
@@ -485,22 +708,74 @@ function AuthenticatedWorkspace() {
       platformFlags={platformFlags}
     >
       <Routes>
-        <Route path="/" element={guardRoute('/', <DashboardView />)} />
-        <Route path="/dashboard" element={guardRoute('/dashboard', <DashboardView />)} />
-        <Route path="/pos" element={guardRoute('/pos', <PosView tenant={tenant} branches={branches} />)} />
-        <Route path="/pos/:tab" element={guardRoute('/pos', <PosView tenant={tenant} branches={branches} />)} />
+        <Route
+          path="/"
+          element={guardRoute(
+            '/',
+            <DashboardView
+              userRole={effectiveRole}
+              userPermissions={effectivePermissions}
+              userName={bootstrap?.auth?.fullName || firebaseUser?.displayName || undefined}
+            />
+          )}
+        />
+        <Route
+          path="/dashboard"
+          element={guardRoute(
+            '/dashboard',
+            <DashboardView
+              userRole={effectiveRole}
+              userPermissions={effectivePermissions}
+              userName={bootstrap?.auth?.fullName || firebaseUser?.displayName || undefined}
+            />
+          )}
+        />
+        <Route
+          path="/pos"
+          element={guardRoute(
+            '/pos',
+            <PosView
+              tenant={tenant}
+              branches={branches}
+              userRole={effectiveRole}
+              userPermissions={effectivePermissions}
+            />
+          )}
+        />
+        <Route
+          path="/pos/:tab"
+          element={guardRoute(
+            '/pos',
+            <PosView
+              tenant={tenant}
+              branches={branches}
+              userRole={effectiveRole}
+              userPermissions={effectivePermissions}
+            />
+          )}
+        />
         <Route
           path="/orders"
           element={guardRoute(
             '/orders',
-            <OrdersView tenant={tenant} branches={branches} userRole={effectiveRole} />
+            <OrdersView
+              tenant={tenant}
+              branches={branches}
+              userRole={effectiveRole}
+              userPermissions={effectivePermissions}
+            />
           )}
         />
         <Route
           path="/orders/:tab"
           element={guardRoute(
             '/orders',
-            <OrdersView tenant={tenant} branches={branches} userRole={effectiveRole} />
+            <OrdersView
+              tenant={tenant}
+              branches={branches}
+              userRole={effectiveRole}
+              userPermissions={effectivePermissions}
+            />
           )}
         />
         <Route path="/kds" element={guardRoute('/kds', <KdsView tenant={tenant} />)} />
@@ -514,16 +789,44 @@ function AuthenticatedWorkspace() {
         />
         <Route
           path="/tables"
-          element={guardRoute('/tables', <TablesReservationsView tenant={tenant} branches={branches} />)}
+          element={guardRoute(
+            '/tables',
+            <TablesReservationsView
+              tenant={tenant}
+              branches={branches}
+              userRole={effectiveRole}
+              userPermissions={effectivePermissions}
+            />
+          )}
         />
-        <Route path="/menu" element={guardRoute('/menu', <MenuCatalogView />)} />
+        <Route
+          path="/menu"
+          element={guardRoute(
+            '/menu',
+            <MenuCatalogView
+              userRole={effectiveRole}
+              userPermissions={effectivePermissions}
+            />
+          )}
+        />
         <Route path="/expenses" element={<Navigate to={defaultRoute} replace />} />
         <Route path="/financials" element={<Navigate to={defaultRoute} replace />} />
         <Route path="/inventory" element={<Navigate to={defaultRoute} replace />} />
         <Route path="/staff" element={<Navigate to={defaultRoute} replace />} />
         <Route path="/crm" element={guardRoute('/crm', <CrmLoyaltyView />)} />
         <Route path="/crm/:tab" element={guardRoute('/crm', <CrmLoyaltyView />)} />
-        <Route path="/whatsapp" element={guardRoute('/whatsapp', <WhatsAppView tenant={tenant} />)} />
+        <Route
+          path="/integrations"
+          element={guardRoute('/integrations', <WhatsAppView tenant={tenant} defaultTab="whatsapp" />)}
+        />
+        <Route
+          path="/integrations/:tab"
+          element={guardRoute('/integrations', <WhatsAppView tenant={tenant} />)}
+        />
+        <Route
+          path="/whatsapp"
+          element={guardRoute('/whatsapp', <WhatsAppView tenant={tenant} defaultTab="whatsapp" />)}
+        />
         <Route path="/ai-advisor" element={guardRoute('/ai-advisor', <AiAssistantView />)} />
         <Route
           path="/website"
@@ -741,7 +1044,6 @@ function WorkspaceRouter() {
         {/* Public SEO Pages (accessible to all visitors & logged-in users) */}
         <Route path="/features" element={<FeaturesPageView />} />
         <Route path="/solutions" element={<SolutionsPageView />} />
-        <Route path="/integrations" element={<IntegrationsPageView />} />
         <Route path="/security" element={<SecurityPageView />} />
         <Route path="/customers" element={<CustomersPageView />} />
         <Route path="/case-studies" element={<CustomersPageView />} />
@@ -799,6 +1101,7 @@ function WorkspaceRouter() {
         {!isBusinessAuthenticated ? (
           <>
             <Route path="/" element={<LandingPageView />} />
+            <Route path="/integrations" element={<IntegrationsPageView />} />
             <Route
               path="*"
               element={<Navigate to={isCustomerAuthenticated ? '/customer' : '/login'} replace />}

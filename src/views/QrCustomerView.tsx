@@ -42,6 +42,7 @@ import {
   type CustomerComplaintCategory,
 } from '../lib/qr-customer-auth';
 import { normalizeAreaTableNumberInput } from '../lib/qr-area-helpers';
+import { getCustomerDeviceHeaders } from '../lib/device-info';
 import { useAppStore } from '../store/useAppStore';
 import {
   DietaryMark,
@@ -490,11 +491,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   }): Promise<boolean> {
     try {
       const idToken = await getFreshGoogleIdToken();
+      const deviceHeaders = await getCustomerDeviceHeaders();
       const res = await fetch(`/api/qr/${encodeURIComponent(token)}/customer-profile`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
+          ...deviceHeaders,
         },
         body: JSON.stringify(payload),
       });
@@ -527,11 +530,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   }): Promise<boolean> {
     try {
       const idToken = await getFreshGoogleIdToken();
+      const deviceHeaders = await getCustomerDeviceHeaders();
       const res = await fetch(`/api/qr/${encodeURIComponent(token)}/complaints`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
+          ...deviceHeaders,
         },
         body: JSON.stringify(payload),
       });
@@ -772,6 +777,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     setPlacing(true);
     try {
       const idToken = await getFreshGoogleIdToken();
+      const deviceHeaders = await getCustomerDeviceHeaders();
       const parsedWalletAmt =
         useWalletBalance && walletAmountRaw.trim() ? Number(walletAmountRaw.trim()) : undefined;
       const res = await fetch(`/api/qr/${encodeURIComponent(token)}/order`, {
@@ -779,6 +785,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
+          ...deviceHeaders,
         },
         body: JSON.stringify({
           orderType: 'qr_table',

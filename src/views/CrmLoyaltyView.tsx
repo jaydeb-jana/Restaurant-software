@@ -6,6 +6,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CheckCircle2,
+  Crown,
   Eye,
   IndianRupee,
   Lock,
@@ -42,7 +43,16 @@ import {
   SkeletonBlock,
 } from '../components/ui/Primitives';
 import {
+  CUSTOMER_RANK_OPTIONS,
+  normalizeCustomerRank,
+  type CustomerRankId,
+} from '../lib/customer-ranking';
+import {
   ComplaintControlModal,
+  CustomerAccessBadge,
+  CustomerAccessControlModal,
+  CustomerRankBadge,
+  CustomerRankingModal,
   UpdateWalletBalanceModal,
   UserActivityModal,
   UserDetailsOnlyModal,
@@ -142,6 +152,7 @@ export function CrmLoyaltyView() {
 
   // Users Registration & Dining Time-Period Filters
   const [userSearch, setUserSearch] = useState('');
+  const [rankFilter, setRankFilter] = useState<'all' | CustomerRankId>('all');
   // Complaints filters
   const [complaintSearch, setComplaintSearch] = useState('');
   const [complaintStatusFilter, setComplaintStatusFilter] = useState<'all' | ComplaintStatusValue>(
@@ -155,8 +166,13 @@ export function CrmLoyaltyView() {
 
   // Dedicated focused modals (strictly single-purpose!)
   const [detailsCustomer, setDetailsCustomer] = useState<CustomerRecord | null>(null);
+  const [rankCustomer, setRankCustomer] = useState<CustomerRecord | null>(null);
   const [balanceCustomer, setBalanceCustomer] = useState<CustomerRecord | null>(null);
   const [activityCustomer, setActivityCustomer] = useState<CustomerRecord | null>(null);
+  const [accessModalState, setAccessModalState] = useState<{
+    customer: CustomerRecord;
+    mode: 'block' | 'suspend';
+  } | null>(null);
   const [activeComplaint, setActiveComplaint] = useState<
     (OwnerComplaintItem & { orderNumber?: string }) | null
   >(null);
@@ -295,15 +311,23 @@ export function CrmLoyaltyView() {
     [complaints]
   );
 
-  const filteredCustomers = useMemo(
-    () =>
-      filterUsersByDateAndDining(customers, {
-        target: 'registered',
-        period: 'all',
-        search: userSearch,
-      }),
-    [customers, userSearch]
-  );
+  const rankCounts = useMemo(() => {
+    const counts: Record<CustomerRankId, number> = { vip: 0, premium: 0, good: 0, regular: 0 };
+    for (const c of customers) {
+      counts[normalizeCustomerRank(c.membershipTier)] += 1;
+    }
+    return counts;
+  }, [customers]);
+
+  const filteredCustomers = useMemo(() => {
+    const base = filterUsersByDateAndDining(customers, {
+      target: 'registered',
+      period: 'all',
+      search: userSearch,
+    });
+    if (rankFilter === 'all') return base;
+    return base.filter((c) => normalizeCustomerRank(c.membershipTier) === rankFilter);
+  }, [customers, userSearch, rankFilter]);
 
   const scopedComplaints = complaints;
 
@@ -578,41 +602,84 @@ export function CrmLoyaltyView() {
         <SkeletonBlock rows={5} />
       ) : tab === 'users' ? (
         <section className="space-y-3.5">
-          {/* Minimal Inline User Search Bar */}
-          <div
-            data-testid="users-search-bar"
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-          >
-            <div className="relative flex-1 max-w-md min-w-0">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                aria-label="Search users by name, WhatsApp, or email"
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="Search name, WhatsApp, email..."
-                className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
-              />
+          {/* Minimal Inline User Search & Rank Filter Bar */}
+          <div className="space-y-2.5">
+            <div
+              data-testid="users-search-bar"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+            >
+              <div className="relative flex-1 max-w-md min-w-0">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  aria-label="Search users by name, WhatsApp, or email"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Search name, WhatsApp, email..."
+                  className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600/70 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+                />
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                {(userSearch.trim() || rankFilter !== 'all') && (
+                  <button
+                    type="button"
+                    data-testid="user-search-clear"
+                    onClick={() => {
+                      setUserSearch('');
+                      setRankFilter('all');
+                    }}
+                    className="h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Clear</span>
+                  </button>
+                )}
+                {customers.length > 0 && (
+                  <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-stone-400 dark:text-stone-500">
+                    <Lock className="w-3 h-3 shrink-0" />
+                    <span>Read-only details</span>
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              {userSearch.trim() && (
+
+            {customers.length > 0 && (
+              <div
+                className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+                role="tablist"
+                aria-label="Filter users by ranking"
+              >
                 <button
                   type="button"
-                  data-testid="user-search-clear"
-                  onClick={() => setUserSearch('')}
-                  className="h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors"
+                  onClick={() => setRankFilter('all')}
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                    rankFilter === 'all'
+                      ? 'bg-stone-900 text-white border-stone-900 dark:bg-stone-100 dark:text-stone-900 dark:border-stone-100'
+                      : 'bg-white dark:bg-[#181F26] text-stone-600 dark:text-stone-400 border-stone-200/90 dark:border-stone-800 hover:border-stone-300 dark:hover:border-stone-700'
+                  }`}
                 >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Clear</span>
+                  All ({customers.length})
                 </button>
-              )}
-              {customers.length > 0 && (
-                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-stone-400 dark:text-stone-500">
-                  <Lock className="w-3 h-3 shrink-0" />
-                  <span>Read-only details</span>
-                </span>
-              )}
-            </div>
+                {CUSTOMER_RANK_OPTIONS.map((opt) => {
+                  const active = rankFilter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`rank-filter-${opt.id}`}
+                      onClick={() => setRankFilter(opt.id)}
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                        active
+                          ? opt.activeCardClass + ' text-stone-900 dark:text-stone-100'
+                          : 'bg-white dark:bg-[#181F26] text-stone-600 dark:text-stone-400 border-stone-200/90 dark:border-stone-800 hover:border-stone-300 dark:hover:border-stone-700'
+                      }`}
+                    >
+                      {opt.shortLabel} ({rankCounts[opt.id]})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {filteredCustomers.length === 0 ? (
@@ -640,7 +707,7 @@ export function CrmLoyaltyView() {
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-stone-400 dark:text-stone-500">
                   <Lock className="w-3 h-3 shrink-0" />
-                  <span>Details are read-only · Only balance can be updated</span>
+                  <span>Details are read-only · Only balance & rank can be updated</span>
                 </span>
               </div>
 
@@ -650,7 +717,7 @@ export function CrmLoyaltyView() {
                   <thead>
                     <tr className="border-b border-stone-100 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/30 text-[11px] uppercase tracking-[0.05em] text-stone-500 dark:text-stone-400">
                       <th className="py-3 px-5 font-semibold">User</th>
-                      <th className="py-3 px-4 font-semibold">Joined & Tier</th>
+                      <th className="py-3 px-4 font-semibold">Joined & Rank</th>
                       <th className="py-3 px-4 font-semibold text-right">Orders</th>
                       <th className="py-3 px-4 font-semibold text-right">Spend</th>
                       <th className="py-3 px-4 font-semibold text-right">Balance</th>
@@ -681,7 +748,7 @@ export function CrmLoyaltyView() {
                                 </div>
                               )}
                               <div className="min-w-0">
-                                <div className="font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                                <div className="font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-1.5 flex-wrap">
                                   <span className="truncate">{c.fullName}</span>
                                   {c.isGoogleVerified && (
                                     <CheckCircle2
@@ -689,6 +756,7 @@ export function CrmLoyaltyView() {
                                       aria-label="Google Verified"
                                     />
                                   )}
+                                  <CustomerAccessBadge customer={c} compact />
                                 </div>
                                 <div className="text-xs text-stone-500 dark:text-stone-400 truncate">
                                   {c.phone || 'No WhatsApp'}
@@ -701,20 +769,9 @@ export function CrmLoyaltyView() {
                             <div className="font-semibold text-stone-800 dark:text-stone-200">
                               Joined {formatShortDate(c.createdAt)}
                             </div>
-                            <span
-                              className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
-                                c.isGoogleVerified
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-900/50'
-                                  : 'bg-stone-100 dark:bg-stone-800/70 text-stone-500 dark:text-stone-400 border-stone-200/70 dark:border-stone-700/60'
-                              }`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  c.isGoogleVerified ? 'bg-emerald-500' : 'bg-stone-400'
-                                }`}
-                              />
-                              {c.isGoogleVerified ? 'Verified account' : 'Guest profile'}
-                            </span>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <CustomerRankBadge membershipTier={c.membershipTier} compact showRegular />
+                            </div>
                           </td>
                           <td className="py-3.5 px-4 text-right font-mono-num tabular-nums text-stone-700 dark:text-stone-300">
                             {c.orderCount}
@@ -749,6 +806,15 @@ export function CrmLoyaltyView() {
                               >
                                 <Activity className="w-3.5 h-3.5 text-amber-700/80 dark:text-amber-400" />
                                 <span>Activity</span>
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`rank-customer-${c.id}`}
+                                onClick={() => setRankCustomer(c)}
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-stone-200/80 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-amber-50/70 dark:hover:bg-amber-950/30 hover:border-amber-300 dark:hover:border-amber-700 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap cursor-pointer"
+                              >
+                                <Crown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                <span>Rank</span>
                               </button>
                               <button
                                 type="button"
@@ -800,11 +866,13 @@ export function CrmLoyaltyView() {
                             </div>
                           )}
                           <div className="min-w-0">
-                            <div className="font-semibold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                            <div className="font-semibold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-1.5 flex-wrap">
                               <span className="truncate">{c.fullName}</span>
                               {c.isGoogleVerified && (
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                               )}
+                              <CustomerRankBadge membershipTier={c.membershipTier} compact />
+                              <CustomerAccessBadge customer={c} compact />
                             </div>
                             <div className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
                               {c.phone || 'No WhatsApp'}
@@ -851,8 +919,16 @@ export function CrmLoyaltyView() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => setRankCustomer(c)}
+                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-stone-800 dark:text-stone-100"
+                        >
+                          <Crown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                          <span>Set Rank</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setBalanceCustomer(c)}
-                          className="col-span-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
                         >
                           <Wallet className="w-3.5 h-3.5" />
                           <span>Update Balance</span>
@@ -1299,10 +1375,30 @@ export function CrmLoyaltyView() {
         </section>
       )}
 
-      {/* 1. Dedicated View Details Only Modal (Read-Only User Details, Nothing Else) */}
+      {/* 1. Dedicated View Details Only Modal (Read-Only User Details + Access Controls) */}
       <UserDetailsOnlyModal
         customer={detailsCustomer}
         onClose={() => setDetailsCustomer(null)}
+        onOpenAccessModal={(cust, mode) => setAccessModalState({ customer: cust, mode })}
+        onAccessUpdated={(upd) =>
+          setDetailsCustomer((cur) => (cur && cur.id === upd.id ? { ...cur, ...upd } : cur))
+        }
+      />
+
+      {/* 1a. Block / Temporary Suspend Access Control Modal */}
+      <CustomerAccessControlModal
+        customer={accessModalState?.customer || null}
+        initialMode={accessModalState?.mode || 'block'}
+        onClose={() => setAccessModalState(null)}
+        onUpdated={(upd) =>
+          setDetailsCustomer((cur) => (cur && cur.id === upd.id ? { ...cur, ...upd } : cur))
+        }
+      />
+
+      {/* 1b. Dedicated Customer Ranking Modal (VIP above Premium, Good, Regular) */}
+      <CustomerRankingModal
+        customer={rankCustomer}
+        onClose={() => setRankCustomer(null)}
       />
 
       {/* 2. Dedicated Update Balance Only Modal (Wallet Balance Adjustment, No New Balance preview) */}

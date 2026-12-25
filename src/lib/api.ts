@@ -2,6 +2,7 @@ import { useAppStore } from '../store/useAppStore';
 import {
   getCachedClientDeviceHeader,
   getClientDeviceHeaderForMutation,
+  getOrCreatePersistentDeviceId,
 } from './device-info';
 
 export async function apiFetch<T = unknown>(
@@ -17,6 +18,10 @@ export async function apiFetch<T = unknown>(
   headers.set('x-tenant-id', String(activeTenantId));
   if (firebaseUser?.idToken) {
     headers.set('Authorization', `Bearer ${firebaseUser.idToken}`);
+  }
+  if (!headers.has('x-device-id')) {
+    const devId = getOrCreatePersistentDeviceId();
+    if (devId) headers.set('x-device-id', devId);
   }
   if (!headers.has('x-client-device')) {
     const method = (options.method || 'GET').toUpperCase();
@@ -36,6 +41,13 @@ export async function apiFetch<T = unknown>(
   });
 
   if (!res.ok) {
+    if (typeof window !== 'undefined' && url.startsWith('/api/')) {
+      if (res.status === 403) {
+        window.dispatchEvent(new CustomEvent('rasoios:auth-refresh'));
+      } else if (res.status === 401 && url.startsWith('/api/bootstrap')) {
+        window.dispatchEvent(new CustomEvent('rasoios:auth-unauthorized'));
+      }
+    }
     let message = `Request failed (${res.status})`;
     try {
       const errBody = await res.json();

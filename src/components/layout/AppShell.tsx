@@ -18,13 +18,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Shield,
-  MessageCircle,
   ClipboardList,
   BellRing,
   ExternalLink,
   Globe,
   LifeBuoy,
   Settings,
+  Blocks,
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { useQueryClient } from '@tanstack/react-query';
@@ -71,7 +71,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
       { to: '/crm', label: 'Users & Wallets', icon: Users },
-      { to: '/whatsapp', label: 'WhatsApp', icon: MessageCircle },
+      { to: '/integrations', label: 'Integrations', icon: Blocks },
       { to: '/ai-advisor', label: 'AI Advisor', icon: Sparkles },
     ],
   },
@@ -173,6 +173,7 @@ export function AppShell({
     ...(canUseWaiterQuickNav ? [{ to: '/waiter', label: 'Waiter', icon: BellRing }] : []),
     { to: '/pos', label: 'POS', icon: ShoppingBag },
     { to: '/kds', label: 'Kitchen', icon: ChefHat },
+    { to: '/orders', label: 'Orders', icon: ClipboardList },
     { to: '/tables', label: 'Tables', icon: Grid2x2 },
     { to: '/menu', label: 'Menu', icon: UtensilsCrossed },
   ]
@@ -215,6 +216,8 @@ export function AppShell({
     location.pathname === '/super-admin' ||
     location.pathname.startsWith('/super-admin/')
       ? 'Admin'
+      : location.pathname === '/whatsapp' || location.pathname.startsWith('/whatsapp/')
+      ? 'Integrations'
       : NAV_GROUPS.flatMap((g) => g.items).find(
           (i) => i.to === location.pathname || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`))
         )?.label || 'Workspace';
@@ -249,15 +252,17 @@ export function AppShell({
                     {(!sidebarCollapsed || isMobile) && (
                       <span className="truncate flex-1">{item.label}</span>
                     )}
-                    {item.to === '/whatsapp' &&
+                    {item.to === '/integrations' &&
                       Boolean(
                         tenant?.socialLinksJson?.whatsappAccount?.connected ||
-                          tenant?.socialLinksJson?.whatsapp
+                          tenant?.socialLinksJson?.whatsapp ||
+                          tenant?.socialLinksJson?.paymentGateways?.razorpay?.enabled ||
+                          tenant?.socialLinksJson?.paymentGateways?.pay0?.enabled
                       ) &&
                       (!sidebarCollapsed || isMobile) && (
                         <span
                           className="w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-white/80 shrink-0"
-                          aria-label="WhatsApp connected"
+                          aria-label="Integrations active"
                         />
                       )}
                   </NavLink>
@@ -400,7 +405,7 @@ export function AppShell({
                   <Store className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
                   <span className="truncate">{businessName}</span>
                 </div>
-                {canManageTeam(userRole) && (
+                {canManageTeam(userRole, userPermissions) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -438,7 +443,7 @@ export function AppShell({
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap truncate">
+              <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
                 {currentPageLabel}
               </span>
             </div>
@@ -477,7 +482,7 @@ export function AppShell({
                 }}
                 aria-label="Account details and sign in"
                 aria-expanded={accountMenuOpen}
-                className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900/60 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+                className="flex items-center gap-2 p-1 sm:pl-1.5 sm:pr-2.5 sm:py-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900/60 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
               >
                 <BusinessLogoAvatar
                   src={shopLogoUrl}
@@ -485,14 +490,14 @@ export function AppShell({
                   size="xs"
                   testId="header-account-shop-avatar"
                 />
-                <span className="text-left leading-tight">
+                <span className="hidden sm:block text-left leading-tight">
                   <span
                     data-testid="header-account-business-name"
-                    className="block text-xs font-semibold text-stone-900 dark:text-stone-100 max-w-[120px] sm:max-w-[160px] truncate"
+                    className="block text-xs font-semibold text-stone-900 dark:text-stone-100"
                   >
                     {businessName}
                   </span>
-                  <span className="hidden sm:block text-[10px] text-stone-500 dark:text-stone-400 max-w-[160px] truncate">
+                  <span className="block text-[10px] text-stone-500 dark:text-stone-400">
                     {activeRoleLabel}
                   </span>
                 </span>

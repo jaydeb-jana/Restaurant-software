@@ -3,18 +3,33 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Ban,
+  Check,
   CheckCircle2,
+  Clock,
+  Crown,
+  Gem,
   IndianRupee,
   Lock,
   MessageSquareWarning,
   ReceiptText,
+  ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Star,
+  User as UserIcon,
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { formatInr } from '../../lib/restaurant-engine';
 import { formatPaymentStatusLabel } from '../../lib/orders-helpers';
+import {
+  CUSTOMER_RANK_OPTIONS,
+  getCustomerRankMeta,
+  normalizeCustomerRank,
+  type CustomerRankId,
+} from '../../lib/customer-ranking';
 import {
   isSafeCustomerAvatarUrl,
   matchesSelectedCustomer,
@@ -94,18 +109,165 @@ function formatDateTime(iso?: string): string {
   }
 }
 
+function RankIcon({ rankId, className = 'w-3 h-3 shrink-0' }: { rankId: CustomerRankId; className?: string }) {
+  if (rankId === 'vip') return <Crown className={className} />;
+  if (rankId === 'premium') return <Gem className={className} />;
+  if (rankId === 'good') return <Star className={className} />;
+  return <UserIcon className={className} />;
+}
+
+export function CustomerRankBadge({
+  membershipTier,
+  compact = false,
+  showRegular = false,
+}: {
+  membershipTier?: string | null;
+  compact?: boolean;
+  showRegular?: boolean;
+}) {
+  const meta = getCustomerRankMeta(membershipTier);
+  if (meta.id === 'regular' && !showRegular) return null;
+  return (
+    <span
+      data-testid={`customer-rank-badge-${meta.id}`}
+      className={`inline-flex items-center gap-1 rounded-full border font-semibold whitespace-nowrap shrink-0 ${
+        compact ? 'px-1.5 py-0.5 text-[10px] leading-none' : 'px-2 py-0.5 text-[11px] leading-tight'
+      } ${meta.badgeClass}`}
+    >
+      <RankIcon rankId={meta.id} className={compact ? 'w-2.5 h-2.5 shrink-0' : 'w-3 h-3 shrink-0'} />
+      <span>{compact ? meta.shortLabel : meta.label}</span>
+    </span>
+  );
+}
+
+export type EffectiveAccessStatus = 'active' | 'blocked' | 'suspended';
+
+export function getEffectiveAccessStatus(customer?: CustomerRecord | null): EffectiveAccessStatus {
+  if (!customer) return 'active';
+  const raw = customer.accessStatus;
+  if (raw === 'blocked') return 'blocked';
+  if (raw === 'suspended') {
+    if (customer.suspendedUntil) {
+      const ts = new Date(customer.suspendedUntil).getTime();
+      if (!Number.isNaN(ts) && ts <= Date.now()) {
+        return 'active';
+      }
+    }
+    return 'suspended';
+  }
+  return 'active';
+}
+
+export function formatAccessScopeLabel(scope?: string | null): string {
+  if (scope === 'both') return 'This Account & This Device';
+  if (scope === 'device') return 'This Device';
+  return 'This Account';
+}
+
+export function CustomerAccessBadge({
+  customer,
+  compact = false,
+}: {
+  customer?: CustomerRecord | null;
+  compact?: boolean;
+}) {
+  const status = getEffectiveAccessStatus(customer);
+  if (status === 'active') return null;
+
+  const isBlocked = status === 'blocked';
+  return (
+    <span
+      data-testid={`customer-access-badge-${status}`}
+      className={`inline-flex items-center gap-1 rounded-full border font-semibold whitespace-nowrap shrink-0 ${
+        compact ? 'px-1.5 py-0.5 text-[10px] leading-none' : 'px-2 py-0.5 text-[11px] leading-tight'
+      } ${
+        isBlocked
+          ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/50 dark:text-red-300 dark:border-red-900/60'
+          : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-900/60'
+      }`}
+    >
+      {isBlocked ? (
+        <Ban className={compact ? 'w-2.5 h-2.5 shrink-0' : 'w-3 h-3 shrink-0'} />
+      ) : (
+        <Clock className={compact ? 'w-2.5 h-2.5 shrink-0' : 'w-3 h-3 shrink-0'} />
+      )}
+      <span>{isBlocked ? 'Blocked' : 'Suspended'}</span>
+    </span>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
-/* 1. VIEW DETAILS ONLY MODAL (Strictly Read-Only User Details — Nothing Else)*/
+/* 1. VIEW DETAILS ONLY MODAL (Read-Only Profile + Access Controls)           */
 /* -------------------------------------------------------------------------- */
 export function UserDetailsOnlyModal({
   customer,
   onClose,
+  onOpenAccessModal,
+  onAccessUpdated,
 }: {
   customer: CustomerRecord | null;
   onClose: () => void;
+  onOpenAccessModal?: (customer: CustomerRecord, initialMode: 'block' | 'suspend') => void;
+  onAccessUpdated?: (updated: CustomerRecord) => void;
 }) {
+  const queryClient = useQueryClient();
+  const { activeTenantId, addToast } = useAppStore();
+  const [restoring, setRestoring] = useState(false);
+
+  useEffect(() => {
+    setRestoring(false);
+  }, [customer?.id]);
+
   const safeAvatar =
     customer && isSafeCustomerAvatarUrl(customer.avatarUrl) ? customer.avatarUrl : '';
+  const accessStatus = getEffectiveAccessStatus(customer);
+  const scopeIncludesDevice =
+    customer?.blockScope === 'device' || customer?.blockScope === 'both';
+
+  async function handleRestoreAccess() {
+    if (!customer || restoring) return;
+    setRestoring(true);
+    try {
+      const res = await apiFetch<{ customer: CustomerRecord }>(
+        `/api/crm/customers/${customer.id}/access`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ action: 'unblock' }),
+        }
+      );
+      const merged: CustomerRecord = {
+        ...customer,
+        ...res.customer,
+        orderCount: customer.orderCount,
+        totalSpentInr: customer.totalSpentInr,
+      };
+      queryClient.setQueryData<{ customers: CustomerRecord[] } & Record<string, unknown>>(
+        ['crm', activeTenantId],
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                customers: prev.customers.map((c) =>
+                  c.id === merged.id ? { ...c, ...res.customer, orderCount: c.orderCount, totalSpentInr: c.totalSpentInr } : c
+                ),
+              }
+            : prev
+      );
+      queryClient.invalidateQueries({ queryKey: ['crm'] });
+      onAccessUpdated?.(merged);
+      addToast({
+        type: 'success',
+        title: `Access restored for ${customer.fullName}`,
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Failed to restore access.',
+      });
+    } finally {
+      setRestoring(false);
+    }
+  }
 
   return (
     <ModalDialog
@@ -133,8 +295,11 @@ export function UserDetailsOnlyModal({
                 </div>
               )}
               <div className="min-w-0">
-                <div className="font-display text-lg font-bold text-stone-900 dark:text-stone-100 truncate">
-                  {customer.fullName}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="font-display text-lg font-bold text-stone-900 dark:text-stone-100 truncate">
+                    {customer.fullName}
+                  </div>
+                  <CustomerAccessBadge customer={customer} compact />
                 </div>
                 <div className="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400 mt-0.5">
                   {customer.isGoogleVerified ? (
@@ -158,7 +323,7 @@ export function UserDetailsOnlyModal({
             </div>
           </div>
 
-          {/* Read-Only Structured Dossier Rows (No nested boxes, zero edit controls) */}
+          {/* Read-Only Structured Dossier Rows */}
           <dl
             data-testid="user-details-readonly-list"
             className="divide-y divide-stone-100 dark:divide-stone-800/80 text-sm"
@@ -189,6 +354,14 @@ export function UserDetailsOnlyModal({
               <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">Joined On</dt>
               <dd className="font-mono-num tabular-nums text-xs font-semibold text-stone-700 dark:text-stone-300 text-right">
                 {formatDateTime(customer.createdAt)}
+              </dd>
+            </div>
+            <div className="py-2.5 flex items-center justify-between gap-4">
+              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                Customer Rank
+              </dt>
+              <dd className="text-right">
+                <CustomerRankBadge membershipTier={customer.membershipTier} showRegular />
               </dd>
             </div>
             <div className="py-2.5 flex items-center justify-between gap-4">
@@ -231,10 +404,745 @@ export function UserDetailsOnlyModal({
             </div>
           </dl>
 
+          {/* Account Access Control Section */}
+          {onOpenAccessModal && (
+            <div
+              data-testid="user-access-control-section"
+              className="pt-4 border-t border-stone-200/80 dark:border-stone-800 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Account Access
+                </span>
+                {accessStatus === 'active' && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    Active
+                  </span>
+                )}
+              </div>
+
+              {accessStatus === 'active' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    data-testid="open-suspend-user-btn"
+                    onClick={() => onOpenAccessModal(customer, 'suspend')}
+                    className="h-10 px-3.5 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100/80 dark:hover:bg-amber-950/50 text-amber-900 dark:text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span>Temporary Suspend</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="open-block-user-btn"
+                    onClick={() => onOpenAccessModal(customer, 'block')}
+                    className="h-10 px-3.5 rounded-xl border border-red-300 dark:border-red-900/80 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100/80 dark:hover:bg-red-950/50 text-red-700 dark:text-red-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Ban className="w-4 h-4 shrink-0" />
+                    <span>Block User</span>
+                  </button>
+                </div>
+              ) : (
+                <div
+                  data-testid="user-restriction-status-card"
+                  className={`rounded-xl border p-3.5 space-y-3 ${
+                    accessStatus === 'blocked'
+                      ? 'border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/25'
+                      : 'border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/25'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <ShieldAlert
+                      className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
+                        accessStatus === 'blocked'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-amber-700 dark:text-amber-400'
+                      }`}
+                    />
+                    <div className="min-w-0 space-y-1 text-xs">
+                      <div
+                        className={`font-semibold ${
+                          accessStatus === 'blocked'
+                            ? 'text-red-900 dark:text-red-200'
+                            : 'text-amber-900 dark:text-amber-200'
+                        }`}
+                      >
+                        {accessStatus === 'blocked' ? 'Blocked' : 'Temporarily Suspended'} ·{' '}
+                        {formatAccessScopeLabel(customer.blockScope)}
+                      </div>
+                      {accessStatus === 'suspended' && customer.suspendedUntil && (
+                        <div className="text-amber-800 dark:text-amber-300 font-mono-num tabular-nums">
+                          Until {formatDateTime(customer.suspendedUntil)}
+                        </div>
+                      )}
+                      {customer.restrictionReason && (
+                        <div className="text-stone-700 dark:text-stone-300 leading-snug">
+                          Reason: {customer.restrictionReason}
+                        </div>
+                      )}
+                      {scopeIncludesDevice && (
+                        <div className="text-[11px] text-stone-600 dark:text-stone-400 inline-flex items-center gap-1.5">
+                          <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {customer.lastDeviceName
+                              ? `Device: ${customer.lastDeviceName}`
+                              : customer.lastDeviceId
+                              ? 'Device ID locked'
+                              : 'No device recorded yet — will lock on next visit or order.'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      data-testid="modify-access-btn"
+                      onClick={() =>
+                        onOpenAccessModal(
+                          customer,
+                          accessStatus === 'suspended' ? 'suspend' : 'block'
+                        )
+                      }
+                      className="h-9 px-3 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors cursor-pointer"
+                    >
+                      Change
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="restore-access-btn"
+                      disabled={restoring}
+                      onClick={handleRestoreAccess}
+                      className="h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>{restoring ? 'Restoring...' : 'Restore Access'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <p className="text-[11px] text-stone-400 dark:text-stone-500 pt-1">
-            Personal details are locked for shop owners. Only the user can edit their own profile.
+            Personal details are locked for shop owners. Rank, wallet balance, and access restrictions can be managed here.
           </p>
         </div>
+      )}
+    </ModalDialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 1a. CUSTOMER ACCESS CONTROL MODAL (Block / Temporary Suspend)              */
+/* -------------------------------------------------------------------------- */
+const SUSPEND_DURATION_PRESETS: Array<{ id: string; label: string; hours: number }> = [
+  { id: '1h', label: '1 Hour', hours: 1 },
+  { id: '6h', label: '6 Hours', hours: 6 },
+  { id: '24h', label: '24 Hours', hours: 24 },
+  { id: '3d', label: '3 Days', hours: 72 },
+  { id: '7d', label: '7 Days', hours: 168 },
+  { id: '30d', label: '30 Days', hours: 720 },
+];
+
+function toLocalDateTimeInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
+export function CustomerAccessControlModal({
+  customer,
+  initialMode = 'block',
+  onClose,
+  onUpdated,
+}: {
+  customer: CustomerRecord | null;
+  initialMode?: 'block' | 'suspend';
+  onClose: () => void;
+  onUpdated?: (updated: CustomerRecord) => void;
+}) {
+  const queryClient = useQueryClient();
+  const { activeTenantId, addToast } = useAppStore();
+
+  const [mode, setMode] = useState<'block' | 'suspend'>(initialMode);
+  const [targetAccount, setTargetAccount] = useState(true);
+  const [targetDevice, setTargetDevice] = useState(false);
+  const [durationPreset, setDurationPreset] = useState<string>('24h');
+  const [customUntil, setCustomUntil] = useState(() =>
+    toLocalDateTimeInputValue(new Date(Date.now() + 24 * 3600_000))
+  );
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!customer) return;
+    setMode(initialMode);
+    if (customer.blockScope === 'both') {
+      setTargetAccount(true);
+      setTargetDevice(true);
+    } else if (customer.blockScope === 'device') {
+      setTargetAccount(false);
+      setTargetDevice(true);
+    } else {
+      setTargetAccount(true);
+      setTargetDevice(false);
+    }
+    setDurationPreset('24h');
+    setCustomUntil(
+      customer.suspendedUntil && new Date(customer.suspendedUntil).getTime() > Date.now()
+        ? toLocalDateTimeInputValue(new Date(customer.suspendedUntil))
+        : toLocalDateTimeInputValue(new Date(Date.now() + 24 * 3600_000))
+    );
+    setReason(customer.restrictionReason || '');
+    setError('');
+    setSaving(false);
+  }, [customer, initialMode]);
+
+  const resolvedScope: 'account' | 'device' | 'both' | null =
+    targetAccount && targetDevice
+      ? 'both'
+      : targetAccount
+      ? 'account'
+      : targetDevice
+      ? 'device'
+      : null;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customer || saving) return;
+    if (!resolvedScope) {
+      setError('Select at least one target: This Account or This Device.');
+      return;
+    }
+
+    const payload: Record<string, unknown> = {
+      action: mode,
+      scope: resolvedScope,
+      reason: reason.trim(),
+    };
+
+    if (mode === 'suspend') {
+      if (durationPreset === 'custom') {
+        const parsed = new Date(customUntil);
+        if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now() + 60_000) {
+          setError('Choose a valid future date and time.');
+          return;
+        }
+        payload.suspendedUntil = parsed.toISOString();
+      } else {
+        const preset = SUSPEND_DURATION_PRESETS.find((p) => p.id === durationPreset);
+        payload.durationHours = preset ? preset.hours : 24;
+      }
+    }
+
+    setSaving(true);
+    setError('');
+    try {
+      const res = await apiFetch<{ customer: CustomerRecord }>(
+        `/api/crm/customers/${customer.id}/access`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }
+      );
+      const merged: CustomerRecord = {
+        ...customer,
+        ...res.customer,
+        orderCount: customer.orderCount,
+        totalSpentInr: customer.totalSpentInr,
+      };
+      queryClient.setQueryData<{ customers: CustomerRecord[] } & Record<string, unknown>>(
+        ['crm', activeTenantId],
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                customers: prev.customers.map((c) =>
+                  c.id === merged.id
+                    ? { ...c, ...res.customer, orderCount: c.orderCount, totalSpentInr: c.totalSpentInr }
+                    : c
+                ),
+              }
+            : prev
+      );
+      queryClient.invalidateQueries({ queryKey: ['crm'] });
+      onUpdated?.(merged);
+      addToast({
+        type: 'success',
+        title:
+          mode === 'block'
+            ? `${customer.fullName} blocked (${formatAccessScopeLabel(resolvedScope)})`
+            : `${customer.fullName} suspended (${formatAccessScopeLabel(resolvedScope)})`,
+      });
+      onClose();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update access restriction.';
+      setError(msg);
+      addToast({ type: 'error', title: msg });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalDialog
+      open={Boolean(customer)}
+      onClose={onClose}
+      title={mode === 'block' ? 'Block User' : 'Temporary Suspend'}
+      subtitle={customer ? `${customer.fullName} · User ID #${customer.id}` : undefined}
+      maxWidth="max-w-md"
+    >
+      {customer && (
+        <form
+          onSubmit={handleSubmit}
+          data-testid="customer-access-control-modal"
+          className="space-y-4"
+        >
+          {/* Mode Switcher: Block vs Temporary Suspend */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-900">
+            <button
+              type="button"
+              data-testid="access-mode-block"
+              onClick={() => {
+                setMode('block');
+                setError('');
+              }}
+              className={`h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mode === 'block'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+              }`}
+            >
+              <Ban className="w-3.5 h-3.5 shrink-0" />
+              <span>Block User</span>
+            </button>
+            <button
+              type="button"
+              data-testid="access-mode-suspend"
+              onClick={() => {
+                setMode('suspend');
+                setError('');
+              }}
+              className={`h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mode === 'suspend'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>Temporary Suspend</span>
+            </button>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs font-medium text-red-700 dark:text-red-300"
+            >
+              {error}
+            </div>
+          )}
+
+          {/* Scope Checkboxes: This Account / This Device */}
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+              Apply restriction to
+            </span>
+
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={targetAccount}
+              data-testid="access-scope-account"
+              onClick={() => {
+                setTargetAccount((v) => !v);
+                setError('');
+              }}
+              className={`w-full flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                targetAccount
+                  ? mode === 'block'
+                    ? 'border-red-300 dark:border-red-800 bg-red-50/60 dark:bg-red-950/25'
+                    : 'border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25'
+                  : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700'
+              }`}
+            >
+              <span
+                className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 ${
+                  targetAccount
+                    ? mode === 'block'
+                      ? 'bg-red-600 border-red-600 text-white'
+                      : 'bg-amber-600 border-amber-600 text-white'
+                    : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900'
+                }`}
+              >
+                {targetAccount && <Check className="w-3 h-3 stroke-[3]" />}
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  This Account
+                </div>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">
+                  Stops login and ordering from this customer account.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={targetDevice}
+              data-testid="access-scope-device"
+              onClick={() => {
+                setTargetDevice((v) => !v);
+                setError('');
+              }}
+              className={`w-full flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                targetDevice
+                  ? mode === 'block'
+                    ? 'border-red-300 dark:border-red-800 bg-red-50/60 dark:bg-red-950/25'
+                    : 'border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25'
+                  : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700'
+              }`}
+            >
+              <span
+                className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 ${
+                  targetDevice
+                    ? mode === 'block'
+                      ? 'bg-red-600 border-red-600 text-white'
+                      : 'bg-amber-600 border-amber-600 text-white'
+                    : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900'
+                }`}
+              >
+                {targetDevice && <Check className="w-3 h-3 stroke-[3]" />}
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                  <span>This Device</span>
+                  <Smartphone className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                </div>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">
+                  Restricts orders and access from this specific customer device only.
+                </p>
+                <p className="text-[11px] font-medium text-stone-600 dark:text-stone-300 mt-1">
+                  {customer.lastDeviceName
+                    ? `Recorded device: ${customer.lastDeviceName}`
+                    : customer.lastDeviceId
+                    ? 'Device ID recorded for this customer.'
+                    : 'No device ID recorded yet — it will lock automatically on their next visit or order.'}
+                </p>
+              </div>
+            </button>
+          </div>
+
+          {/* Suspension Duration Picker */}
+          {mode === 'suspend' && (
+            <div className="space-y-2">
+              <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                Suspend duration
+              </span>
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                {SUSPEND_DURATION_PRESETS.map((preset) => {
+                  const selected = durationPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`suspend-preset-${preset.id}`}
+                      onClick={() => {
+                        setDurationPreset(preset.id);
+                        setError('');
+                      }}
+                      className={`h-8 px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:border-amber-400'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  data-testid="suspend-preset-custom"
+                  onClick={() => {
+                    setDurationPreset('custom');
+                    setError('');
+                  }}
+                  className={`h-8 px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                    durationPreset === 'custom'
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:border-amber-400'
+                  }`}
+                >
+                  Custom
+                </button>
+              </div>
+              {durationPreset === 'custom' && (
+                <input
+                  type="datetime-local"
+                  data-testid="suspend-custom-until"
+                  value={customUntil}
+                  min={toLocalDateTimeInputValue(new Date(Date.now() + 5 * 60_000))}
+                  onChange={(e) => setCustomUntil(e.target.value)}
+                  className="w-full h-10 px-3 text-xs font-mono-num rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+                />
+              )}
+            </div>
+          )}
+
+          {/* Optional Reason */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="access-restriction-reason"
+              className="block text-xs font-semibold text-stone-700 dark:text-stone-300"
+            >
+              Reason <span className="font-normal text-stone-400">(optional)</span>
+            </label>
+            <textarea
+              id="access-restriction-reason"
+              data-testid="access-restriction-reason"
+              rows={2}
+              maxLength={240}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Repeated fake orders or policy violation"
+              className="w-full p-2.5 text-xs rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-10 px-4 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving || !resolvedScope}
+              data-testid="submit-access-control-btn"
+              className={`h-10 px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer ${
+                mode === 'block'
+                  ? 'bg-red-600 hover:bg-red-700'
+                  : 'bg-amber-600 hover:bg-amber-700'
+              }`}
+            >
+              {mode === 'block' ? (
+                <Ban className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {saving
+                  ? 'Saving...'
+                  : mode === 'block'
+                  ? 'Confirm Block'
+                  : 'Confirm Suspend'}
+              </span>
+            </button>
+          </div>
+        </form>
+      )}
+    </ModalDialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 1b. CUSTOMER RANKING MODAL (Assign VIP / Premium / Good / Regular)         */
+/* -------------------------------------------------------------------------- */
+export function CustomerRankingModal({
+  customer,
+  onClose,
+}: {
+  customer: CustomerRecord | null;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const { activeTenantId, addToast } = useAppStore();
+
+  const [selectedRank, setSelectedRank] = useState<CustomerRankId>('regular');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (customer) {
+      setSelectedRank(normalizeCustomerRank(customer.membershipTier));
+      setError('');
+      setSaving(false);
+    }
+  }, [customer]);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customer || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await apiFetch<{ customer: CustomerRecord }>(
+        `/api/crm/customers/${customer.id}/rank`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ rank: selectedRank }),
+        }
+      );
+      const updated = res.customer;
+      queryClient.setQueryData<{ customers: CustomerRecord[] } & Record<string, unknown>>(
+        ['crm', activeTenantId],
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                customers: prev.customers.map((c) =>
+                  c.id === updated.id ? { ...c, membershipTier: updated.membershipTier } : c
+                ),
+              }
+            : prev
+      );
+      queryClient.invalidateQueries({ queryKey: ['crm'] });
+      const meta = getCustomerRankMeta(updated.membershipTier);
+      addToast({
+        type: 'success',
+        title: `${customer.fullName} ranked as ${meta.label}`,
+      });
+      onClose();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update customer rank.';
+      setError(msg);
+      addToast({ type: 'error', title: msg });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const safeAvatar =
+    customer && isSafeCustomerAvatarUrl(customer.avatarUrl) ? customer.avatarUrl : '';
+  const currentRankId = customer ? normalizeCustomerRank(customer.membershipTier) : 'regular';
+
+  return (
+    <ModalDialog
+      open={Boolean(customer)}
+      onClose={onClose}
+      title="Set Customer Ranking"
+      subtitle={customer ? `Assign priority tier for ${customer.fullName}` : undefined}
+      maxWidth="max-w-md"
+    >
+      {customer && (
+        <form onSubmit={handleSave} className="space-y-4" data-testid="customer-ranking-modal">
+          {/* Customer Quick Context */}
+          <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-stone-50 dark:bg-stone-900/60 border border-stone-200/80 dark:border-stone-800">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {safeAvatar ? (
+                <img
+                  src={safeAvatar}
+                  alt={customer.fullName}
+                  referrerPolicy="no-referrer"
+                  className="w-10 h-10 rounded-full object-cover border border-stone-200 dark:border-stone-700 shrink-0"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-stone-900 dark:bg-amber-700 text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
+                  {(customer.fullName || 'U').charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                  {customer.fullName}
+                </div>
+                <div className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-num tabular-nums truncate">
+                  {customer.orderCount} orders · {formatInr(customer.totalSpentInr)} spent
+                </div>
+              </div>
+            </div>
+            <CustomerRankBadge membershipTier={customer.membershipTier} compact showRegular />
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs font-medium text-red-700 dark:text-red-300"
+            >
+              {error}
+            </div>
+          )}
+
+          {/* 4-Level Ranking Hierarchy Selector */}
+          <div role="radiogroup" aria-label="Customer ranking" className="space-y-2">
+            {CUSTOMER_RANK_OPTIONS.map((opt) => {
+              const selected = selectedRank === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  data-testid={`rank-option-${opt.id}`}
+                  onClick={() => setSelectedRank(opt.id)}
+                  className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    selected
+                      ? opt.activeCardClass
+                      : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700 hover:bg-stone-50/70 dark:hover:bg-stone-900/50'
+                  }`}
+                >
+                  <span
+                    className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${opt.iconClass}`}
+                  >
+                    <RankIcon rankId={opt.id} className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                        {opt.label}
+                      </span>
+                      {opt.id === 'vip' && (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                          Top Rank
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">
+                      {opt.description}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-4.5 h-4.5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                      selected
+                        ? 'border-stone-900 dark:border-stone-100'
+                        : 'border-stone-300 dark:border-stone-600'
+                    }`}
+                  >
+                    {selected && (
+                      <span className="w-2 h-2 rounded-full bg-stone-900 dark:bg-stone-100" />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-10 px-4 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving || selectedRank === currentRankId}
+              data-testid="save-customer-rank-btn"
+              className="h-10 px-5 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              {saving ? 'Saving...' : 'Save Ranking'}
+            </button>
+          </div>
+        </form>
       )}
     </ModalDialog>
   );

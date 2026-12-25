@@ -10,10 +10,23 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
-import { Plus, ArrowUpRight, Users } from 'lucide-react';
+import {
+  Plus,
+  ArrowUpRight,
+  Users,
+  ShoppingBag,
+  ClipboardList,
+  ChefHat,
+  BellRing,
+  Grid2x2,
+  UtensilsCrossed,
+  Blocks,
+  Shield,
+} from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatInr } from '../lib/restaurant-engine';
 import { formatPaymentStatusLabel } from '../lib/orders-helpers';
+import { canAccessRoute, getRoleMeta } from '../lib/team-roles';
 import {
   buildDashboardQueryParams,
   formatDateRangeLabel,
@@ -71,7 +84,15 @@ interface DashboardResponse {
   recentOrders: OrderRecord[];
 }
 
-export function DashboardView() {
+export function DashboardView({
+  userRole = 'owner',
+  userPermissions,
+  userName,
+}: {
+  userRole?: string;
+  userPermissions?: string[] | null;
+  userName?: string;
+}) {
   const navigate = useNavigate();
   const { activeTenantId, activeBranchId } = useAppStore();
   const [dateRange, setDateRange] = useState<DashboardDateRange>(() =>
@@ -80,6 +101,24 @@ export function DashboardView() {
 
   const rangeLabel = formatDateRangeLabel(dateRange);
   const isTodaySelected = dateRange.preset === 'today';
+
+  const roleMeta = getRoleMeta(userRole);
+  const canOpenPos = canAccessRoute(userRole, '/pos', userPermissions);
+  const canOpenOrders = canAccessRoute(userRole, '/orders', userPermissions);
+  const canOpenCrm = canAccessRoute(userRole, '/crm', userPermissions);
+  const canOpenMenu = canAccessRoute(userRole, '/menu', userPermissions);
+
+  const quickActions = [
+    { to: '/pos', label: 'POS Billing', icon: ShoppingBag },
+    { to: '/orders', label: 'Live Orders', icon: ClipboardList },
+    { to: '/kds', label: 'Kitchen Display', icon: ChefHat },
+    { to: '/waiter', label: 'Waiter Service', icon: BellRing },
+    { to: '/tables', label: 'Tables & Areas', icon: Grid2x2 },
+    { to: '/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
+    { to: '/crm', label: 'Users & Wallets', icon: Users },
+    { to: '/integrations', label: 'Integrations', icon: Blocks },
+    { to: '/settings/team', label: 'Team & Roles', icon: Shield },
+  ].filter((item) => canAccessRoute(userRole, item.to, userPermissions));
 
   const { data, isLoading, error } = useQuery<DashboardResponse>({
     queryKey: [
@@ -100,21 +139,63 @@ export function DashboardView() {
     <div className="space-y-6">
       <PageHeader
         title="Operations Overview"
-        description="Real-time revenue, live dining room occupancy, kitchen throughput, and top-selling dishes."
+        description={
+          userName
+            ? `Welcome back, ${userName.split(' ')[0]} · Live revenue, floor occupancy, kitchen flow, and top dishes.`
+            : 'Real-time revenue, live dining room occupancy, kitchen throughput, and top-selling dishes.'
+        }
         actions={
           <>
             <DashboardDateFilter value={dateRange} onChange={setDateRange} />
-            <button
-              type="button"
-              onClick={() => navigate('/pos')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              New POS Order
-            </button>
+            {canOpenPos && (
+              <button
+                type="button"
+                onClick={() => navigate('/pos')}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New POS Order
+              </button>
+            )}
           </>
         }
       />
+
+      {/* Role Workspace Quick-Access Bar (Strictly Permission-Filtered) */}
+      {quickActions.length > 0 && (
+        <div
+          data-testid="dashboard-role-quick-actions"
+          className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] px-4 py-3 flex flex-col lg:flex-row lg:items-center gap-3"
+        >
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${roleMeta.badgeClass}`}
+            >
+              <Shield className="w-3 h-3 shrink-0" />
+              <span>{roleMeta.label}</span>
+            </span>
+            <span className="text-xs text-stone-500 dark:text-stone-400">
+              Your workspace
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar lg:flex-wrap">
+            {quickActions.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => navigate(item.to)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900/60 hover:border-amber-600/60 hover:text-amber-800 dark:hover:text-amber-400 text-xs font-medium text-stone-700 dark:text-stone-200 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Icon className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="p-4 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-sm text-red-700 dark:text-red-300">
@@ -187,14 +268,16 @@ export function DashboardView() {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/crm')}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 hover:border-amber-700 hover:text-amber-800 dark:hover:text-amber-400 text-xs font-semibold text-stone-800 dark:text-stone-100 whitespace-nowrap transition-colors"
-            >
-              <span>View Users & Wallets</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            {canOpenCrm && (
+              <button
+                type="button"
+                onClick={() => navigate('/crm')}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 hover:border-amber-700 hover:text-amber-800 dark:hover:text-amber-400 text-xs font-semibold text-stone-800 dark:text-stone-100 whitespace-nowrap transition-colors"
+              >
+                <span>View Users & Wallets</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           {/* Charts Row */}
@@ -335,13 +418,15 @@ export function DashboardView() {
             title="Best-Selling Dishes"
             subtitle="Ranked by recorded sales volume"
               action={
-                <button
-                  type="button"
-                  onClick={() => navigate('/menu')}
-                  className="text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
-                >
-                  Menu <ArrowUpRight className="w-3 h-3" />
-                </button>
+                canOpenMenu ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/menu')}
+                    className="text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    Menu <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                ) : undefined
               }
             >
               {data.popularItems.length === 0 ? (
@@ -373,13 +458,23 @@ export function DashboardView() {
             subtitle="Live transactional order stream from POS, QR Tables, and Delivery"
             noPadding
             action={
-              <button
-                type="button"
-                onClick={() => navigate('/pos')}
-                className="text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline"
-              >
-                Open POS Terminal
-              </button>
+              canOpenOrders ? (
+                <button
+                  type="button"
+                  onClick={() => navigate('/orders')}
+                  className="text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline"
+                >
+                  View All Orders
+                </button>
+              ) : canOpenPos ? (
+                <button
+                  type="button"
+                  onClick={() => navigate('/pos')}
+                  className="text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline"
+                >
+                  Open POS Terminal
+                </button>
+              ) : undefined
             }
           >
             <div className="overflow-x-auto">
@@ -397,7 +492,10 @@ export function DashboardView() {
                   {data.recentOrders.map((ord) => (
                     <tr
                       key={ord.id}
-                      className="hover:bg-stone-50 dark:hover:bg-stone-900/40 transition-colors"
+                      onClick={canOpenOrders ? () => navigate('/orders') : undefined}
+                      className={`hover:bg-stone-50 dark:hover:bg-stone-900/40 transition-colors ${
+                        canOpenOrders ? 'cursor-pointer' : ''
+                      }`}
                     >
                       <td className="py-3 px-5 font-mono-num font-medium text-stone-900 dark:text-stone-100 whitespace-nowrap">
                         {ord.orderNumber}

@@ -1,16 +1,28 @@
-import { BellRing, Check, CheckCheck, Clock, Eye, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BellRing, Check, CheckCheck, Clock, Eye, Timer, X } from 'lucide-react';
 import { formatInr } from '../../lib/restaurant-engine';
 import { formatOrderTypeDisplay, formatPaymentStatusLabel } from '../../lib/orders-helpers';
+import {
+  formatAcceptDelayShort,
+  formatCountdownSeconds,
+  getAutoAcceptProgressPercent,
+  getAutoAcceptRemainingSeconds,
+  type AutoAcceptOrdersConfig,
+} from '../../lib/auto-accept';
 import type { OrderRecord } from '../../types/restaurant';
 
 interface IncomingNewOrdersQueueProps {
   orders: OrderRecord[];
   busyOrderId: number | null;
   acceptingAll: boolean;
+  autoAcceptConfig?: AutoAcceptOrdersConfig;
+  canAccept?: boolean;
+  canReject?: boolean;
   onAccept: (order: OrderRecord) => void;
   onReject: (order: OrderRecord) => void;
   onAcceptAll: (orders: OrderRecord[]) => void;
   onViewDetails: (order: OrderRecord) => void;
+  onOpenAutoAcceptSettings?: () => void;
 }
 
 function formatTableLabel(tableNumber: string): string {
@@ -32,11 +44,28 @@ export function IncomingNewOrdersQueue({
   orders,
   busyOrderId,
   acceptingAll,
+  autoAcceptConfig,
+  canAccept = true,
+  canReject = true,
   onAccept,
   onReject,
   onAcceptAll,
   onViewDetails,
+  onOpenAutoAcceptSettings,
 }: IncomingNewOrdersQueueProps) {
+  const autoAcceptEnabled = Boolean(autoAcceptConfig?.enabled);
+  const autoAcceptDelaySeconds = autoAcceptConfig?.delaySeconds ?? 30;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!autoAcceptEnabled || !orders || orders.length === 0) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [autoAcceptEnabled, orders?.length]);
+
   if (!orders || orders.length === 0) return null;
 
   return (
@@ -63,14 +92,27 @@ export function IncomingNewOrdersQueue({
               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 text-[11px] font-semibold font-mono-num">
                 {orders.length} Pending
               </span>
+              {autoAcceptEnabled && (
+                <button
+                  type="button"
+                  onClick={onOpenAutoAcceptSettings}
+                  data-testid="queue-auto-accept-badge"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 transition-colors"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                  <span>Auto-Accept · {formatAcceptDelayShort(autoAcceptDelaySeconds)}</span>
+                </button>
+              )}
             </div>
             <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-              Accept to send immediately to kitchen or reject to cancel
+              {autoAcceptEnabled
+                ? `Auto-accepts after ${formatAcceptDelayShort(autoAcceptDelaySeconds)} if not accepted or rejected manually`
+                : 'Accept to send immediately to kitchen or reject to cancel'}
             </p>
           </div>
         </div>
 
-        {orders.length > 1 && (
+        {canAccept && orders.length > 1 && (
           <button
             type="button"
             disabled={acceptingAll || busyOrderId !== null}
@@ -88,6 +130,13 @@ export function IncomingNewOrdersQueue({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {orders.map((ord) => {
           const isBusy = busyOrderId === ord.id || acceptingAll;
+          const remainingSecs = autoAcceptEnabled
+            ? getAutoAcceptRemainingSeconds(ord.createdAt, autoAcceptDelaySeconds, nowMs)
+            : null;
+          const progressPct = autoAcceptEnabled
+            ? getAutoAcceptProgressPercent(ord.createdAt, autoAcceptDelaySeconds, nowMs)
+            : 0;
+          const isUrgentCountdown = remainingSecs !== null && remainingSecs <= 10;
           return (
             <article
               key={ord.id}
@@ -112,7 +161,7 @@ export function IncomingNewOrdersQueue({
                       </span>
                     </div>
 
-                    <div className="mt-1.5 text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    <div className="mt-1.5 text-sm font-semibold text-stone-900 dark:text-stone-100 break-words leading-snug">
                       {ord.customerName || 'Walk-in Guest'}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] font-medium uppercase tracking-wide">
@@ -198,28 +247,65 @@ export function IncomingNewOrdersQueue({
                 )}
               </div>
 
+              {/* Auto-Accept Live Countdown & Progress Bar */}
+              {autoAcceptEnabled && remainingSecs !== null && (
+                <div className="space-y-1.5" data-testid={`auto-accept-countdown-${ord.orderNumber}`}>
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
+                    <span
+                      className={`inline-flex items-center gap-1 ${
+                        isUrgentCountdown
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      <Timer className="w-3 h-3 shrink-0" />
+                      <span>
+                        {remainingSecs === 0
+                          ? 'Auto-accepting now...'
+                          : `Auto-accept in ${formatCountdownSeconds(remainingSecs)}`}
+                      </span>
+                    </span>
+                    <span className="font-mono-num text-[10.5px] text-stone-400 dark:text-stone-500">
+                      Delay {formatAcceptDelayShort(autoAcceptDelaySeconds)}
+                    </span>
+                  </div>
+                  <div className="h-1 w-full rounded-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-700 ease-linear ${
+                        isUrgentCountdown ? 'bg-amber-500' : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${Math.max(2, 100 - progressPct)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Clean Accept / Reject Actions */}
               <div className="flex items-center gap-2 pt-0.5">
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => onAccept(ord)}
-                  data-testid={`accept-order-btn-${ord.orderNumber}`}
-                  className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-50 text-white text-xs font-semibold transition-all shadow-xs"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>{busyOrderId === ord.id ? 'Updating...' : 'Accept Order'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => onReject(ord)}
-                  data-testid={`reject-order-btn-${ord.orderNumber}`}
-                  className="h-9 inline-flex items-center justify-center gap-1 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-red-50 dark:hover:bg-red-950/40 hover:border-red-200 dark:hover:border-red-900/70 disabled:opacity-50 text-red-600 dark:text-red-400 text-xs font-semibold transition-colors shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Reject</span>
-                </button>
+                {canAccept && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => onAccept(ord)}
+                    data-testid={`accept-order-btn-${ord.orderNumber}`}
+                    className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-50 text-white text-xs font-semibold transition-all shadow-xs"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{busyOrderId === ord.id ? 'Updating...' : 'Accept Order'}</span>
+                  </button>
+                )}
+                {canReject && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => onReject(ord)}
+                    data-testid={`reject-order-btn-${ord.orderNumber}`}
+                    className="h-9 inline-flex items-center justify-center gap-1 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-red-50 dark:hover:bg-red-950/40 hover:border-red-200 dark:hover:border-red-900/70 disabled:opacity-50 text-red-600 dark:text-red-400 text-xs font-semibold transition-colors shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Reject</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onViewDetails(ord)}

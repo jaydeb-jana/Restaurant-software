@@ -329,6 +329,55 @@ export async function getClientDeviceHeaderForMutation(): Promise<string> {
   return serializeHeader(cachedInfo);
 }
 
+// Persistent anonymous browser/device ID used for real device-level block/suspend enforcement
+const DEVICE_ID_STORAGE_KEY = 'rc_device_id';
+let memoryDeviceId = '';
+
+function sanitizeDeviceId(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  return cleaned.length >= 8 ? cleaned : '';
+}
+
+function generateDeviceId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `dev-${crypto.randomUUID().replace(/-/g, '')}`;
+    }
+  } catch {
+    // fallback below
+  }
+  const rand = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  return `dev-${Date.now().toString(36)}${rand}`.slice(0, 40);
+}
+
+export function getOrCreatePersistentDeviceId(): string {
+  if (typeof window === 'undefined') return '';
+  if (memoryDeviceId) return memoryDeviceId;
+  try {
+    const existing = sanitizeDeviceId(window.localStorage.getItem(DEVICE_ID_STORAGE_KEY) || '');
+    if (existing) {
+      memoryDeviceId = existing;
+      return existing;
+    }
+    const created = generateDeviceId();
+    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
+    memoryDeviceId = created;
+    return created;
+  } catch {
+    memoryDeviceId = generateDeviceId();
+    return memoryDeviceId;
+  }
+}
+
+export async function getCustomerDeviceHeaders(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const deviceId = getOrCreatePersistentDeviceId();
+  if (deviceId) out['x-device-id'] = deviceId;
+  const deviceInfo = await getClientDeviceHeaderForMutation();
+  if (deviceInfo) out['x-client-device'] = deviceInfo;
+  return out;
+}
+
 // Kick off non-blocking resolution once on client load
 if (typeof window !== 'undefined') {
   warmClientDeviceInfo();

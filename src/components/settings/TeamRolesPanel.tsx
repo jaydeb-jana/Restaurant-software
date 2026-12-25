@@ -17,6 +17,7 @@ import {
   X,
   ChevronDown,
   Shield,
+  Languages,
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { isSamePhoneNumber } from '../../lib/phone-utils';
@@ -26,6 +27,7 @@ import {
   PERMISSION_DEFINITIONS,
   PERMISSION_GROUPS,
   PermissionKey,
+  TEAM_INVITE_TTL_HOURS,
   TEAM_ROLES,
   TeamRoleId,
   buildInviteUrl,
@@ -37,6 +39,16 @@ import {
   hasCustomPermissionsOverride,
   resolveEffectivePermissions,
 } from '../../lib/team-roles';
+import {
+  ROLE_HELP_LANGUAGE_OPTIONS,
+  ROLE_HELP_UI,
+  RoleHelpLanguage,
+  getPermissionCopy,
+  getPermissionGroupLabel,
+  getRoleHelpCopy,
+  loadRoleHelpLanguage,
+  saveRoleHelpLanguage,
+} from '../../lib/team-roles-i18n';
 import { useAppStore } from '../../store/useAppStore';
 import { CustomSelect } from '../ui/CustomSelect';
 import { EmptyState, ModalDialog, SkeletonBlock } from '../ui/Primitives';
@@ -57,22 +69,75 @@ function samePermissionSet(a: PermissionKey[], b: PermissionKey[]): boolean {
   return b.every((k) => setA.has(k));
 }
 
+function RoleLanguageSwitcher({
+  language,
+  onChange,
+  testIdPrefix,
+}: {
+  language: RoleHelpLanguage;
+  onChange: (lang: RoleHelpLanguage) => void;
+  testIdPrefix: string;
+}) {
+  const ui = ROLE_HELP_UI[language];
+  return (
+    <div
+      role="group"
+      aria-label={ui.languageAriaLabel}
+      data-testid={`${testIdPrefix}-lang-switcher`}
+      onClick={(e) => e.stopPropagation()}
+      className="inline-flex items-center gap-0.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-100/90 dark:bg-stone-900 p-0.5 shrink-0"
+    >
+      <Languages
+        className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 ml-1.5 mr-0.5 hidden sm:block shrink-0"
+        aria-hidden="true"
+      />
+      {ROLE_HELP_LANGUAGE_OPTIONS.map((opt) => {
+        const active = language === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            aria-pressed={active}
+            data-testid={`${testIdPrefix}-lang-${opt.id}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange(opt.id);
+            }}
+            className={`px-2 py-1 rounded-md text-[11px] sm:text-xs font-medium leading-none transition-colors whitespace-nowrap min-h-[28px] ${
+              active
+                ? 'bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-300 shadow-2xs ring-1 ring-stone-200/80 dark:ring-stone-700'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function PermissionEditor({
   role,
   selected,
   actorAllowedSet,
+  language,
+  onLanguageChange,
   onChange,
   testIdPrefix,
 }: {
   role: AssignableTeamRoleId;
   selected: PermissionKey[];
   actorAllowedSet: Set<PermissionKey>;
+  language: RoleHelpLanguage;
+  onLanguageChange: (lang: RoleHelpLanguage) => void;
   onChange: (next: PermissionKey[]) => void;
   testIdPrefix: string;
 }) {
   const defaults = useMemo(() => getDefaultPermissionsForRole(role), [role]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const isCustom = !samePermissionSet(selected, defaults);
+  const ui = ROLE_HELP_UI.en;
 
   function togglePermission(key: PermissionKey) {
     if (!actorAllowedSet.has(key)) return;
@@ -88,39 +153,49 @@ function PermissionEditor({
   return (
     <div
       data-testid={`${testIdPrefix}-permission-editor`}
-      className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/40 dark:bg-stone-900/25 overflow-hidden"
+      className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/25 overflow-hidden"
     >
-      <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-stone-200/80 dark:border-stone-800/80 bg-white/70 dark:bg-[#181F26]/70">
-        <span className="text-[11px] font-medium text-stone-600 dark:text-stone-300">
-          <span className="font-mono-num text-stone-900 dark:text-stone-100">{selected.length}</span>{' '}
-          of <span className="font-mono-num">{ALL_PERMISSION_KEYS.length}</span> enabled
+      <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#181F26]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+          <span className="text-xs font-medium text-stone-700 dark:text-stone-200">
+            {ui.enabledSummary(selected.length, ALL_PERMISSION_KEYS.length)}
+          </span>
           {isCustom && (
-            <span className="text-amber-700 dark:text-amber-400 ml-1.5">· Custom</span>
+            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+              · {ui.customBadge}
+            </span>
           )}
-        </span>
-        {isCustom && (
-          <button
-            type="button"
-            onClick={() => onChange(defaults.filter((k) => actorAllowedSet.has(k)))}
-            className="text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap"
-          >
-            Reset defaults
-          </button>
-        )}
+          {isCustom && (
+            <button
+              type="button"
+              onClick={() => onChange(defaults.filter((k) => actorAllowedSet.has(k)))}
+              className="text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap"
+            >
+              {ui.resetDefaults}
+            </button>
+          )}
+        </div>
+        <RoleLanguageSwitcher
+          language={language}
+          onChange={onLanguageChange}
+          testIdPrefix={`${testIdPrefix}-perm`}
+        />
       </div>
 
-      <div className="max-h-60 overflow-y-auto divide-y divide-stone-100 dark:divide-stone-800/80">
+      <div className="sm:max-h-[420px] sm:overflow-y-auto divide-y divide-stone-200/70 dark:divide-stone-800">
         {PERMISSION_GROUPS.map((group) => {
           const items = PERMISSION_DEFINITIONS.filter((p) => p.group === group);
+          const groupLabel = getPermissionGroupLabel(group, 'en');
           return (
             <div key={group} className="bg-white dark:bg-[#181F26]">
-              <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500 bg-stone-50/80 dark:bg-stone-900/40">
-                {group}
+              <div className="px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 bg-stone-50 dark:bg-stone-900/60 border-b border-stone-100 dark:border-stone-800/70">
+                {groupLabel}
               </div>
-              <div className="divide-y divide-stone-100/80 dark:divide-stone-800/60">
+              <div className="divide-y divide-stone-100 dark:divide-stone-800/70">
                 {items.map((perm) => {
                   const enabled = selectedSet.has(perm.key);
                   const canAssign = actorAllowedSet.has(perm.key);
+                  const copy = getPermissionCopy(perm.key, language);
                   return (
                     <button
                       key={perm.key}
@@ -130,28 +205,32 @@ function PermissionEditor({
                       disabled={!canAssign}
                       data-testid={`${testIdPrefix}-perm-${perm.key}`}
                       onClick={() => togglePermission(perm.key)}
-                      className={`w-full px-3 py-2 flex items-center justify-between gap-3 text-left transition-colors ${
+                      className={`w-full px-3.5 py-3 flex items-center justify-between gap-3.5 text-left transition-colors border-l-[3px] ${
+                        enabled
+                          ? 'border-l-amber-600 bg-amber-50/35 dark:bg-amber-950/15'
+                          : 'border-l-transparent bg-white dark:bg-[#181F26]'
+                      } ${
                         canAssign
-                          ? 'hover:bg-stone-50/70 dark:hover:bg-stone-900/30 cursor-pointer'
+                          ? 'hover:bg-stone-50/80 dark:hover:bg-stone-900/40 cursor-pointer'
                           : 'opacity-50 cursor-not-allowed'
                       }`}
                     >
-                      <span className="min-w-0">
-                        <span className="block text-xs font-medium text-stone-800 dark:text-stone-100">
-                          {perm.label}
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] sm:text-sm font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+                          {copy.label}
                         </span>
-                        <span className="block text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
-                          {perm.description}
+                        <span className="block text-xs sm:text-[13px] text-stone-600 dark:text-stone-300 leading-relaxed mt-0.5">
+                          {copy.description}
                         </span>
                       </span>
                       <span
-                        className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                        className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
                           enabled ? 'bg-amber-700' : 'bg-stone-200 dark:bg-stone-700'
                         }`}
                       >
                         <span
-                          className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                            enabled ? 'translate-x-4' : 'translate-x-0'
+                          className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                            enabled ? 'translate-x-5' : 'translate-x-0'
                           }`}
                         />
                       </span>
@@ -190,6 +269,13 @@ export function TeamRolesPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [helpLang, setHelpLang] = useState<RoleHelpLanguage>(() => loadRoleHelpLanguage());
+
+  function handleHelpLangChange(next: RoleHelpLanguage) {
+    setHelpLang(next);
+    saveRoleHelpLanguage(next);
+  }
+  const helpUi = ROLE_HELP_UI.en;
 
   // Invite Member modal state (Role, Email, Phone + optional custom permissions)
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -444,7 +530,8 @@ export function TeamRolesPanel({
     setShowEditPassword(false);
   }
 
-  const selectedInviteRoleMeta = getRoleMeta(inviteRole);
+  const selectedInviteRoleCopy = getRoleHelpCopy(inviteRole, 'en');
+  const selectedEditRoleCopy = getRoleHelpCopy(editRole, 'en');
   const createdInviteUrl = createdInvite ? buildInviteUrl(appOrigin, createdInvite.token) : '';
   const createdWhatsAppUrl = createdInvite
     ? buildWhatsAppInviteUrl({
@@ -820,13 +907,13 @@ export function TeamRolesPanel({
           type="button"
           onClick={() => setPermissionsOpen((prev) => !prev)}
           aria-expanded={permissionsOpen}
-          className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-stone-50/60 dark:hover:bg-stone-900/30 transition-colors"
+          className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2.5 text-left hover:bg-stone-50/60 dark:hover:bg-stone-900/30 transition-colors cursor-pointer"
         >
-          <span className="inline-flex items-center gap-2 text-xs font-medium text-stone-700 dark:text-stone-200">
-            <Shield className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 shrink-0" />
-            <span>Role permissions guide</span>
-            <span className="font-normal text-stone-400 dark:text-stone-500">
-              · <span className="font-mono-num">{TEAM_ROLES.length}</span> roles
+          <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-stone-800 dark:text-stone-100">
+            <Shield className="w-4 h-4 text-stone-400 dark:text-stone-500 shrink-0" />
+            <span>{helpUi.guideTitle}</span>
+            <span className="font-normal text-xs text-stone-400 dark:text-stone-500">
+              · {helpUi.rolesCount(TEAM_ROLES.length)}
             </span>
           </span>
           <ChevronDown
@@ -838,22 +925,30 @@ export function TeamRolesPanel({
 
         {permissionsOpen && (
           <div className="border-t border-stone-100 dark:border-stone-800/80 divide-y divide-stone-100 dark:divide-stone-800/80">
-            {TEAM_ROLES.map((role) => (
-              <div
-                key={role.id}
-                className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-6"
-              >
-                <span className="sm:w-28 shrink-0 inline-flex items-center gap-1.5 text-xs font-medium text-stone-900 dark:text-stone-100">
-                  {role.id === 'owner' && (
-                    <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
-                  )}
-                  <span>{role.label}</span>
-                </span>
-                <span className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
-                  {role.description}
-                </span>
-              </div>
-            ))}
+            {TEAM_ROLES.map((role) => {
+              const roleCopy = getRoleHelpCopy(role.id, 'en');
+              return (
+                <div
+                  key={role.id}
+                  className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-6"
+                >
+                  <div className="sm:w-44 shrink-0 space-y-0.5">
+                    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-stone-900 dark:text-stone-100">
+                      {role.id === 'owner' && (
+                        <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                      )}
+                      <span>{roleCopy.label}</span>
+                    </span>
+                    <div className="text-[11px] font-medium text-stone-400 dark:text-stone-500">
+                      {helpUi.permissionsCount(role.defaultPermissions.length)}
+                    </div>
+                  </div>
+                  <p className="text-xs sm:text-[13px] text-stone-600 dark:text-stone-300 leading-relaxed flex-1">
+                    {roleCopy.description}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
@@ -904,6 +999,10 @@ export function TeamRolesPanel({
                   className="w-full bg-transparent text-xs font-mono-num text-stone-700 dark:text-stone-200 focus:outline-none"
                 />
               </div>
+              <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                <Clock className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
+                <span>Expires in {TEAM_INVITE_TTL_HOURS} hours • Single-use link</span>
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -985,7 +1084,7 @@ export function TeamRolesPanel({
             <div>
               <label
                 htmlFor="team-invite-role"
-                className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5"
+                className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5"
               >
                 Role
               </label>
@@ -1000,16 +1099,22 @@ export function TeamRolesPanel({
                     getDefaultPermissionsForRole(nextRole).filter((k) => actorAllowedSet.has(k))
                   );
                 }}
-                options={assignableRoles.map((r) => ({
-                  value: r.id,
-                  label: r.label,
-                  description: r.accessSummary,
-                }))}
+                options={assignableRoles.map((r) => {
+                  const roleCopy = getRoleHelpCopy(r.id, 'en');
+                  return {
+                    value: r.id,
+                    label: roleCopy.label,
+                    description: roleCopy.accessSummary,
+                  };
+                })}
                 triggerClassName="!min-h-[42px]"
               />
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1.5">
-                {selectedInviteRoleMeta.accessSummary}
-              </p>
+              <div className="mt-2 rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 px-3 py-2.5 text-xs sm:text-[13px] leading-relaxed text-stone-700 dark:text-stone-300">
+                <span className="font-semibold text-stone-900 dark:text-stone-100">
+                  {helpUi.defaultAccessHint}{' '}
+                </span>
+                {selectedInviteRoleCopy.description}
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -1017,26 +1122,25 @@ export function TeamRolesPanel({
                 type="button"
                 aria-expanded={invitePermsOpen}
                 onClick={() => setInvitePermsOpen((prev) => !prev)}
-                className="w-full px-3 py-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900/40 hover:bg-stone-100/70 dark:hover:bg-stone-800/60 flex items-center justify-between gap-2 text-xs transition-colors"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900/40 hover:bg-stone-100/70 dark:hover:bg-stone-800/60 flex items-center justify-between gap-2 text-xs sm:text-[13px] transition-colors"
               >
-                <span className="inline-flex items-center gap-2 font-medium text-stone-700 dark:text-stone-200">
-                  <Shield className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                  <span>Customize permissions</span>
-                  <span className="font-normal text-stone-400 dark:text-stone-500">
-                    · <span className="font-mono-num">{invitePermissions.length}</span> of{' '}
-                    <span className="font-mono-num">{ALL_PERMISSION_KEYS.length}</span>
+                <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-stone-800 dark:text-stone-100 text-left">
+                  <Shield className="w-4 h-4 text-stone-400 shrink-0" />
+                  <span>{helpUi.customizePermissions}</span>
+                  <span className="font-normal text-xs text-stone-500 dark:text-stone-400">
+                    · {helpUi.enabledSummary(invitePermissions.length, ALL_PERMISSION_KEYS.length)}
                   </span>
                   {!samePermissionSet(
                     invitePermissions,
                     getDefaultPermissionsForRole(inviteRole)
                   ) && (
-                    <span className="text-amber-700 dark:text-amber-400 font-medium">
-                      · Custom
+                    <span className="text-amber-700 dark:text-amber-400 text-xs font-semibold">
+                      · {helpUi.customBadge}
                     </span>
                   )}
                 </span>
                 <ChevronDown
-                  className={`w-4 h-4 text-stone-400 transition-transform ${
+                  className={`w-4 h-4 text-stone-400 transition-transform shrink-0 ${
                     invitePermsOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -1047,6 +1151,8 @@ export function TeamRolesPanel({
                   role={inviteRole}
                   selected={invitePermissions}
                   actorAllowedSet={actorAllowedSet}
+                  language={helpLang}
+                  onLanguageChange={handleHelpLangChange}
                   onChange={setInvitePermissions}
                   testIdPrefix="invite"
                 />
@@ -1115,7 +1221,11 @@ export function TeamRolesPanel({
         open={Boolean(editingMember)}
         onClose={() => setEditingMember(null)}
         title="Edit Team Member"
-        subtitle={editingMember ? editingMember.email : undefined}
+        subtitle={
+          editingMember
+            ? `${getRoleMeta(editingMember.role).label} · ${editingMember.email}`
+            : undefined
+        }
       >
         {editingMember && (
           <form
@@ -1171,54 +1281,74 @@ export function TeamRolesPanel({
 
             {editingMember.id !== currentUserId && (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="team-edit-role"
-                      className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5"
-                    >
-                      Role
-                    </label>
-                    <CustomSelect
-                      id="team-edit-role"
-                      ariaLabel="Assigned Role"
-                      value={editRole}
-                      onChange={(val) => {
-                        const nextRole = val as AssignableTeamRoleId;
-                        setEditRole(nextRole);
-                        setEditPermissions(
-                          getDefaultPermissionsForRole(nextRole).filter((k) =>
-                            actorAllowedSet.has(k)
-                          )
-                        );
-                      }}
-                      options={assignableRoles.map((r) => ({
-                        value: r.id,
-                        label: r.label,
-                        description: r.accessSummary,
-                      }))}
-                      triggerClassName="!min-h-[42px]"
-                    />
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label
+                          htmlFor="team-edit-role"
+                          className="block text-xs font-semibold text-stone-700 dark:text-stone-300"
+                        >
+                          Role
+                        </label>
+                      </div>
+                      <CustomSelect
+                        id="team-edit-role"
+                        ariaLabel="Assigned Role"
+                        value={editRole}
+                        onChange={(val) => {
+                          const nextRole = val as AssignableTeamRoleId;
+                          setEditRole(nextRole);
+                          setEditPermissions(
+                            getDefaultPermissionsForRole(nextRole).filter((k) =>
+                              actorAllowedSet.has(k)
+                            )
+                          );
+                        }}
+                        options={assignableRoles.map((r) => {
+                          const roleCopy = getRoleHelpCopy(r.id, 'en');
+                          return {
+                            value: r.id,
+                            label: roleCopy.label,
+                            description: roleCopy.accessSummary,
+                          };
+                        })}
+                        triggerClassName="!min-h-[42px]"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="team-edit-status"
+                        className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5"
+                      >
+                        Status
+                      </label>
+                      <CustomSelect
+                        id="team-edit-status"
+                        ariaLabel="Account Status"
+                        value={editStatus}
+                        onChange={(val) => setEditStatus(val as 'active' | 'inactive')}
+                        options={[
+                          { value: 'active', label: 'Active' },
+                          { value: 'inactive', label: 'Inactive' },
+                        ]}
+                        triggerClassName="!min-h-[42px]"
+                      />
+                    </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="team-edit-status"
-                      className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5"
-                    >
-                      Status
-                    </label>
-                    <CustomSelect
-                      id="team-edit-status"
-                      ariaLabel="Account Status"
-                      value={editStatus}
-                      onChange={(val) => setEditStatus(val as 'active' | 'inactive')}
-                      options={[
-                        { value: 'active', label: 'Active' },
-                        { value: 'inactive', label: 'Inactive' },
-                      ]}
-                      triggerClassName="!min-h-[42px]"
-                    />
+                  {/* Role explanation (English only; language switcher lives inside Permissions) */}
+                  <div className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 p-3 space-y-1">
+                    <span className="block text-xs font-semibold text-stone-800 dark:text-stone-100">
+                      {selectedEditRoleCopy.label} ·{' '}
+                      <span className="font-normal text-stone-500 dark:text-stone-400">
+                        {helpUi.roleSummaryLabel}
+                      </span>
+                    </span>
+                    <p className="text-xs sm:text-[13px] leading-relaxed text-stone-700 dark:text-stone-300">
+                      {selectedEditRoleCopy.description}
+                    </p>
                   </div>
                 </div>
 
@@ -1227,26 +1357,25 @@ export function TeamRolesPanel({
                     type="button"
                     aria-expanded={editPermsOpen}
                     onClick={() => setEditPermsOpen((prev) => !prev)}
-                    className="w-full px-3 py-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900/40 hover:bg-stone-100/70 dark:hover:bg-stone-800/60 flex items-center justify-between gap-2 text-xs transition-colors"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900/40 hover:bg-stone-100/70 dark:hover:bg-stone-800/60 flex items-center justify-between gap-2 text-xs sm:text-[13px] transition-colors"
                   >
-                    <span className="inline-flex items-center gap-2 font-medium text-stone-700 dark:text-stone-200">
-                      <Shield className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                      <span>Permissions</span>
-                      <span className="font-normal text-stone-400 dark:text-stone-500">
-                        · <span className="font-mono-num">{editPermissions.length}</span> of{' '}
-                        <span className="font-mono-num">{ALL_PERMISSION_KEYS.length}</span>
+                    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-stone-800 dark:text-stone-100 text-left">
+                      <Shield className="w-4 h-4 text-stone-400 shrink-0" />
+                      <span>{helpUi.permissionsHeading}</span>
+                      <span className="font-normal text-xs text-stone-500 dark:text-stone-400">
+                        · {helpUi.enabledSummary(editPermissions.length, ALL_PERMISSION_KEYS.length)}
                       </span>
                       {!samePermissionSet(
                         editPermissions,
                         getDefaultPermissionsForRole(editRole)
                       ) && (
-                        <span className="text-amber-700 dark:text-amber-400 font-medium">
-                          · Custom
+                        <span className="text-amber-700 dark:text-amber-400 text-xs font-semibold">
+                          · {helpUi.customBadge}
                         </span>
                       )}
                     </span>
                     <ChevronDown
-                      className={`w-4 h-4 text-stone-400 transition-transform ${
+                      className={`w-4 h-4 text-stone-400 transition-transform shrink-0 ${
                         editPermsOpen ? 'rotate-180' : ''
                       }`}
                     />
@@ -1257,6 +1386,8 @@ export function TeamRolesPanel({
                       role={editRole}
                       selected={editPermissions}
                       actorAllowedSet={actorAllowedSet}
+                      language={helpLang}
+                      onLanguageChange={handleHelpLangChange}
                       onChange={setEditPermissions}
                       testIdPrefix="edit"
                     />

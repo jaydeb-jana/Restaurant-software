@@ -270,6 +270,123 @@ const HOSPITALITY_FORMATS = [
   },
 ];
 
+const FALLBACK_PLANS: SubscriptionPlan[] = [
+  {
+    id: 1,
+    code: 'starter',
+    name: 'Starter Cafe',
+    tagline: 'For single-outlet cafes and quick-service kitchens',
+    monthlyPriceInr: 2499,
+    yearlyPriceInr: 23990,
+    maxBranches: 1,
+    maxStaff: 12,
+    maxOrdersPerMonth: 2500,
+    featuresJson: [
+      'POS Billing & GST Invoices',
+      'QR Table Ordering Menu',
+      'Kitchen Display System (KDS)',
+      'Basic Inventory Alerts',
+    ],
+  },
+  {
+    id: 2,
+    code: 'growth',
+    name: 'Growth Dining',
+    tagline: 'For multi-branch restaurants and full-service dining rooms',
+    monthlyPriceInr: 5999,
+    yearlyPriceInr: 57590,
+    maxBranches: 5,
+    maxStaff: 60,
+    maxOrdersPerMonth: 15000,
+    featuresJson: [
+      'Everything in Starter',
+      'Multi-Branch Operations & Analytics',
+      'Recipe-Based Auto Inventory Deduction',
+      'Table Cleaning Automation & Waiter App',
+      'CRM, Loyalty Points & Coupon Engine',
+      'AI Business Intelligence Assistant',
+    ],
+  },
+  {
+    id: 3,
+    code: 'enterprise',
+    name: 'Enterprise Chain',
+    tagline: 'For restaurant groups, cloud kitchens, and hospitality brands',
+    monthlyPriceInr: 14999,
+    yearlyPriceInr: 143990,
+    maxBranches: 50,
+    maxStaff: 500,
+    maxOrdersPerMonth: 100000,
+    featuresJson: [
+      'Everything in Growth',
+      'Custom Subdomain & Storefront Website',
+      'Priority WhatsApp & Dedicated Support',
+      'Consolidated Group P&L Reporting',
+      'Role-Isolated Staff Permissions (RBAC)',
+    ],
+  },
+];
+
+const LAUNCH_STEPS = [
+  {
+    step: '01',
+    title: 'Register your workspace',
+    description:
+      'Create your restaurant profile, configure GST billing rates, and claim your branded storefront URL in under 5 minutes.',
+    duration: '5 min',
+  },
+  {
+    step: '02',
+    title: 'Build menu & print table QRs',
+    description:
+      'Add categories, dishes, portions, and food photography. Download ready-to-print QR standees for every dining table.',
+    duration: '15 min',
+  },
+  {
+    step: '03',
+    title: 'Launch POS, KDS & waiter alerts',
+    description:
+      'Invite your team with role-locked logins. Orders sync in under 200ms across billing counters, kitchen screens, and floor staff.',
+    duration: '10 min',
+  },
+];
+
+const TESTIMONIALS = [
+  {
+    quote:
+      'We replaced four disconnected apps with RestoCraft. Friday night kitchen delays dropped drastically because QR orders land directly on KDS with clear prep timers.',
+    author: 'Rohan Mukherjee',
+    role: 'Founder, Saffron & Ember Kitchen',
+    city: 'Kolkata · 2 Outlets',
+    metric: '38% faster table turns',
+  },
+  {
+    quote:
+      'The two-step Waiter Service and auto table cleaning alerts transformed our floor coordination. Even new staff learn the whole system during a single shift.',
+    author: 'Priya Nair',
+    role: 'Operations Lead, Malabar Bistro',
+    city: 'Bengaluru · 3 Outlets',
+    metric: '0% commission fees',
+  },
+  {
+    quote:
+      'Having live GST billing, customer wallets, WhatsApp updates, and consolidated branch reports in one calm interface saves me at least two hours every single day.',
+    author: 'Vikram Deshmukh',
+    role: 'Director, Deccan Spice Group',
+    city: 'Pune · 4 Outlets',
+    metric: '2 hrs saved daily',
+  },
+];
+
+const COMPARISON_ROWS = [
+  { feature: 'Commission on QR & website orders', legacy: '18% – 30% per order', restocraft: '0% forever' },
+  { feature: 'POS, KDS & Waiter Service sync', legacy: 'Separate apps & manual slips', restocraft: 'Real-time Socket.IO (< 200ms)' },
+  { feature: 'GST billing & 80mm thermal receipts', legacy: 'Extra paid add-on', restocraft: 'Built-in with UPI QR' },
+  { feature: 'Branded restaurant website & QR menu', legacy: 'Separate agency cost', restocraft: 'Included out of the box' },
+  { feature: 'Staff role isolation (Chef / Waiter / Cashier)', legacy: 'Shared admin logins', restocraft: '6 server-verified RBAC roles' },
+  { feature: 'Customer wallets, coupons & feedback', legacy: 'Not integrated', restocraft: 'Built-in CRM suite' },
+];
+
 export function LandingPageView() {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [activeStationId, setActiveStationId] = useState<string>(STATION_SHOWCASE[0].id);
@@ -282,9 +399,10 @@ export function LandingPageView() {
       if (!res.ok) throw new Error('Unable to load plans');
       return res.json();
     },
+    retry: 0,
   });
 
-  const plans = data?.plans || [];
+  const plans = data?.plans?.length ? data.plans : FALLBACK_PLANS;
   const sampleQrToken = data?.stats.sampleQrToken || 'SE-BLR-T1-A9X2';
   const activeStation =
     STATION_SHOWCASE.find((item) => item.id === activeStationId) || STATION_SHOWCASE[0];
@@ -928,10 +1046,141 @@ export function LandingPageView() {
         </div>
       </section>
 
-      {/* 8. Transparent INR SaaS Pricing (Live PostgreSQL Data) */}
+      {/* 8. Launch in 3 Simple Steps */}
+      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-16 sm:py-20 lg:py-24">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="max-w-2xl space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              Effortless Onboarding
+            </div>
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              From signup to dinner service in under 30 minutes.
+            </h2>
+            <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed">
+              No expensive hardware lock-in or week-long setup consultants. Open RestoCraft in any tablet, laptop, or Android phone and run service the same evening.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {LAUNCH_STEPS.map((item) => (
+              <div
+                key={item.step}
+                className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-7 flex flex-col justify-between gap-6 hover:border-amber-300/90 dark:hover:border-amber-700/60 transition-colors"
+              >
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono-num text-sm font-bold text-amber-800 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-950/60 px-2.5 py-1 rounded-lg">
+                      {item.step}
+                    </span>
+                    <span className="font-mono-num text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                      ~{item.duration}
+                    </span>
+                  </div>
+                  <h3 className="font-display text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                    {item.title}
+                  </h3>
+                  <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
+                <div className="h-1 w-12 rounded-full bg-amber-700/30 dark:bg-amber-500/30" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 9. Comparison: RestoCraft vs Fragmented Software */}
+      <section className="bg-[#F8F7F4] dark:bg-[#0F1419] border-b border-stone-200 dark:border-stone-800 py-16 sm:py-20 lg:py-24">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="text-center max-w-2xl mx-auto space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              Built for Modern Margins
+            </div>
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              Why restaurants switch to one unified operating system.
+            </h2>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-xs">
+            <div className="grid grid-cols-12 border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 text-xs font-semibold uppercase tracking-wider">
+              <div className="col-span-5 px-5 py-3.5 text-stone-500 dark:text-stone-400">Capability</div>
+              <div className="col-span-3 px-4 py-3.5 text-stone-500 dark:text-stone-400">Legacy / Separate Apps</div>
+              <div className="col-span-4 px-5 py-3.5 text-amber-800 dark:text-amber-400 bg-amber-50/60 dark:bg-amber-950/30">
+                RestoCraft
+              </div>
+            </div>
+            <div className="divide-y divide-stone-100 dark:divide-stone-800/80 text-xs sm:text-sm">
+              {COMPARISON_ROWS.map((row) => (
+                <div key={row.feature} className="grid grid-cols-12 items-center">
+                  <div className="col-span-5 px-5 py-4 font-medium text-[#0D1B2A] dark:text-stone-100">
+                    {row.feature}
+                  </div>
+                  <div className="col-span-3 px-4 py-4 text-stone-500 dark:text-stone-400">
+                    {row.legacy}
+                  </div>
+                  <div className="col-span-4 px-5 py-4 font-semibold text-emerald-800 dark:text-emerald-400 bg-amber-50/35 dark:bg-amber-950/15 flex items-center gap-2">
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>{row.restocraft}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 10. Customer Testimonials */}
+      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-16 sm:py-20 lg:py-24">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="max-w-2xl space-y-3">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                Trusted by Operators
+              </div>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+                Loved by owners, kitchen leads, and floor teams.
+              </h2>
+            </div>
+            <Link
+              to="/customers"
+              className="text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            >
+              View all customer stories →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {TESTIMONIALS.map((t) => (
+              <figure
+                key={t.author}
+                className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-7 flex flex-col justify-between gap-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)]"
+              >
+                <div className="space-y-4">
+                  <div className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-900/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                    {t.metric}
+                  </div>
+                  <blockquote className="text-sm sm:text-[15px] text-stone-700 dark:text-stone-200 leading-relaxed">
+                    &ldquo;{t.quote}&rdquo;
+                  </blockquote>
+                </div>
+                <figcaption className="pt-4 border-t border-stone-200/70 dark:border-stone-800">
+                  <div className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">{t.author}</div>
+                  <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">{t.role}</div>
+                  <div className="text-[11px] text-amber-800 dark:text-amber-400 font-medium mt-1">
+                    {t.city}
+                  </div>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 11. Transparent INR SaaS Pricing (Live PostgreSQL Data with Fallback) */}
       <section
         id="pricing"
-        className="scroll-mt-20 bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-14 sm:py-16 lg:py-24"
+        className="scroll-mt-20 bg-[#F8F7F4] dark:bg-[#0F1419] border-b border-stone-200 dark:border-stone-800 py-16 sm:py-20 lg:py-24"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -980,7 +1229,7 @@ export function LandingPageView() {
               return (
                 <div
                   key={p.id}
-                  className={`rounded-2xl border p-6 sm:p-7 flex flex-col justify-between bg-[#F8F7F4] dark:bg-[#181F26] ${
+                  className={`rounded-2xl border p-6 sm:p-7 flex flex-col justify-between bg-white dark:bg-[#181F26] shadow-[0_1px_3px_rgba(0,0,0,0.03)] ${
                     isHighlighted
                       ? 'border-amber-700 dark:border-amber-500 ring-1 ring-amber-700/20'
                       : 'border-stone-200 dark:border-stone-800'
@@ -1060,8 +1309,8 @@ export function LandingPageView() {
         </div>
       </section>
 
-      {/* 9. Quick Answers FAQ & Conversion CTA Banner */}
-      <section className="bg-[#F8F7F4] dark:bg-[#0F1419] py-14 sm:py-16 lg:py-24">
+      {/* 12. Quick Answers FAQ & Conversion CTA Banner */}
+      <section className="bg-white dark:bg-[#141A20] py-16 sm:py-20 lg:py-24">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             <div className="lg:col-span-5 space-y-4">

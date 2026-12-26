@@ -4,10 +4,14 @@ import {
   AlertCircle,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   FileText,
+  Globe,
   History,
   Image as ImageIcon,
   Loader2,
+  Lock,
   MessageSquare,
   Mic,
   Paperclip,
@@ -15,7 +19,9 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Save,
   Send,
+  Settings2,
   Shuffle,
   Trash2,
   Unlink,
@@ -30,6 +36,8 @@ interface WhatsFlowConfigStatus {
   configured: boolean;
   baseUrlConfigured: boolean;
   pinConfigured: boolean;
+  pinMasked?: string;
+  source?: 'db' | 'env' | 'none';
   baseUrl: string;
 }
 
@@ -99,6 +107,14 @@ export function WhatsFlowProPanel() {
 
   const [sectionTab, setSectionTab] = useState<'accounts' | 'send' | 'history'>('accounts');
 
+  // API Credentials state
+  const [showCredsForm, setShowCredsForm] = useState(false);
+  const [credBaseUrl, setCredBaseUrl] = useState('');
+  const [credApiPin, setCredApiPin] = useState('');
+  const [showCredPin, setShowCredPin] = useState(false);
+  const [savingCreds, setSavingCreds] = useState(false);
+  const [credsError, setCredsError] = useState('');
+
   // Linking state
   const [linkMode, setLinkMode] = useState<'qr' | 'phone'>('qr');
   const [linkingBusy, setLinkingBusy] = useState(false);
@@ -137,6 +153,54 @@ export function WhatsFlowProPanel() {
   });
 
   const isConfigured = Boolean(configQuery.data?.configured);
+
+  useEffect(() => {
+    if (configQuery.data?.baseUrl) {
+      setCredBaseUrl((prev) => prev || configQuery.data.baseUrl);
+    }
+  }, [configQuery.data?.baseUrl]);
+
+  const handleSaveCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCredsError('');
+    const cleanUrl = credBaseUrl.trim();
+    if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+      setCredsError('Enter a valid API Base URL starting with http:// or https://');
+      return;
+    }
+    if (!credApiPin.trim() && !configQuery.data?.pinConfigured) {
+      setCredsError('Enter your WhatsFlow Pro API PIN / Key.');
+      return;
+    }
+
+    setSavingCreds(true);
+    try {
+      const updated = await apiFetch<WhatsFlowConfigStatus>('/api/whatsflow/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          baseUrl: cleanUrl,
+          apiPin: credApiPin.trim(),
+        }),
+      });
+      qc.setQueryData(['whatsflow-config'], updated);
+      setCredApiPin('');
+      setShowCredsForm(false);
+      addToast({
+        type: 'success',
+        title: 'WhatsApp API credentials saved',
+        description: updated.baseUrl,
+      });
+      void qc.invalidateQueries({ queryKey: ['whatsflow-linked'] });
+      void qc.invalidateQueries({ queryKey: ['whatsflow-stats'] });
+      void qc.invalidateQueries({ queryKey: ['whatsflow-random-send'] });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to save credentials.';
+      setCredsError(msg);
+      addToast({ type: 'error', title: 'Save failed', description: msg });
+    } finally {
+      setSavingCreds(false);
+    }
+  };
 
   const linkedQuery = useQuery<LinkedResponse>({
     queryKey: ['whatsflow-linked'],
@@ -540,30 +604,178 @@ export function WhatsFlowProPanel() {
           )}
           <button
             type="button"
+            data-testid="whatsflow-credentials-toggle-btn"
+            onClick={() => {
+              setCredsError('');
+              if (configQuery.data?.baseUrl && !credBaseUrl) {
+                setCredBaseUrl(configQuery.data.baseUrl);
+              }
+              setShowCredsForm((v) => !v);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              showCredsForm
+                ? 'bg-stone-900 border-stone-900 text-white dark:bg-stone-100 dark:border-stone-100 dark:text-stone-900'
+                : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+            }`}
+          >
+            <Settings2 className="w-3.5 h-3.5 shrink-0" />
+            <span>API Credentials</span>
+          </button>
+          <button
+            type="button"
             onClick={handleRefreshAll}
             aria-label="Refresh WhatsApp status"
-            className="w-9 h-9 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 flex items-center justify-center shrink-0"
+            className="w-9 h-9 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${linkedQuery.isFetching ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {/* Config Alert when .env vars missing */}
-      {!configQuery.isLoading && !isConfigured && (
-        <div className="m-4 sm:m-6 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/70 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
-          <div className="space-y-1.5 text-xs text-amber-950 dark:text-amber-100">
-            <div className="font-bold">Set WhatsFlow Pro credentials in your server `.env`</div>
-            <p className="text-amber-900/90 dark:text-amber-200/90">
-              All API requests are proxied server-side so your PIN is never exposed to browsers. Add these two lines to `.env` and restart the server:
-            </p>
-            <pre className="p-2.5 rounded-lg bg-white/80 dark:bg-stone-950/70 border border-amber-200/70 dark:border-amber-900/60 font-mono text-[11px] overflow-x-auto">
-              WHATSAPP_API_BASE_URL=http://localhost:4000{'\n'}
-              WHATSAPP_API_PIN=123456
-            </pre>
+      {/* Inline API Credentials Form (auto-open when not configured, or toggled anytime) */}
+      {(showCredsForm || (!configQuery.isLoading && !isConfigured)) && (
+        <form
+          onSubmit={handleSaveCredentials}
+          data-testid="whatsflow-credentials-form"
+          className="px-4 sm:px-6 py-4 border-b border-stone-200/80 dark:border-stone-800 bg-stone-50/90 dark:bg-[#11171D] space-y-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                <Lock className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">
+                  WhatsFlow Pro API Credentials
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  Saved securely in PostgreSQL &amp; proxied server-side. Your API PIN is never exposed to browsers.
+                </p>
+              </div>
+            </div>
+            {isConfigured && (
+              <button
+                type="button"
+                onClick={() => setShowCredsForm(false)}
+                aria-label="Close credentials form"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
-        </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="whatsflow-base-url"
+                className="block text-xs font-medium text-stone-700 dark:text-stone-300"
+              >
+                API Base URL <span className="text-red-600">*</span>
+              </label>
+              <div className="relative">
+                <Globe className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="whatsflow-base-url"
+                  type="url"
+                  value={credBaseUrl}
+                  onChange={(e) => {
+                    setCredBaseUrl(e.target.value);
+                    if (credsError) setCredsError('');
+                  }}
+                  placeholder="http://localhost:4000 or https://wa.yourdomain.com"
+                  className="w-full h-10 pl-9 pr-3.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs sm:text-sm font-mono-num text-stone-900 dark:text-stone-100 placeholder:font-sans placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="whatsflow-api-pin"
+                  className="block text-xs font-medium text-stone-700 dark:text-stone-300"
+                >
+                  API PIN / Key <span className="text-red-600">*</span>
+                </label>
+                {configQuery.data?.pinConfigured && configQuery.data?.pinMasked && (
+                  <span className="text-[11px] font-mono-num text-emerald-700 dark:text-emerald-400">
+                    Saved ({configQuery.data.pinMasked})
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="whatsflow-api-pin"
+                  type={showCredPin ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={credApiPin}
+                  onChange={(e) => {
+                    setCredApiPin(e.target.value);
+                    if (credsError) setCredsError('');
+                  }}
+                  placeholder={
+                    configQuery.data?.pinConfigured
+                      ? 'Leave blank to keep saved PIN'
+                      : 'Enter API PIN / Key'
+                  }
+                  className="w-full h-10 pl-9 pr-10 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs sm:text-sm font-mono-num text-stone-900 dark:text-stone-100 placeholder:font-sans placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCredPin((v) => !v)}
+                  aria-label={showCredPin ? 'Hide API PIN' : 'Show API PIN'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+                >
+                  {showCredPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {credsError && (
+            <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+              {credsError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] text-stone-500 dark:text-stone-400">
+              Source:{' '}
+              <strong className="font-semibold text-stone-700 dark:text-stone-300 uppercase">
+                {configQuery.data?.source === 'db'
+                  ? 'Saved in Database'
+                  : configQuery.data?.source === 'env'
+                  ? 'Server .env'
+                  : 'Not set'}
+              </strong>
+            </span>
+            <div className="flex items-center gap-2">
+              {isConfigured && (
+                <button
+                  type="button"
+                  onClick={() => setShowCredsForm(false)}
+                  className="h-9 px-3.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={savingCreds}
+                data-testid="whatsflow-credentials-save-btn"
+                className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              >
+                {savingCreds ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>{savingCreds ? 'Saving...' : 'Save Credentials'}</span>
+              </button>
+            </div>
+          </div>
+        </form>
       )}
 
       {isConfigured && (
@@ -782,9 +994,13 @@ export function WhatsFlowProPanel() {
                       </p>
                     </div>
                     {linkedQuery.isError && (
-                      <span className="text-[11px] text-red-600">
-                        Could not load accounts — check API server.
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowCredsForm(true)}
+                        className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
+                      >
+                        Could not load accounts — Update API Credentials
+                      </button>
                     )}
                   </div>
 

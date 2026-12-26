@@ -1,17 +1,131 @@
+import { eq } from 'drizzle-orm';
+import { db } from '../db/index.ts';
+import { platformMessagingSettings } from '../db/schema.ts';
+
 export interface WhatsFlowConfig {
   baseUrl: string;
   apiPin: string;
   configured: boolean;
+  source: 'db' | 'env' | 'none';
+  pinMasked: string;
 }
 
-export function getWhatsFlowConfig(): WhatsFlowConfig {
+function maskSecret(secret: string): string {
+  if (!secret) return '';
+  if (secret.length <= 4) return '••••';
+  return `••••${secret.slice(-4)}`;
+}
+
+function getEnvWhatsFlowConfig(): WhatsFlowConfig {
   const baseUrl = (process.env.WHATSAPP_API_BASE_URL || '').trim().replace(/\/+$/, '');
   const apiPin = (process.env.WHATSAPP_API_PIN || '').trim();
   return {
     baseUrl,
     apiPin,
     configured: Boolean(baseUrl && apiPin),
+    source: baseUrl || apiPin ? 'env' : 'none',
+    pinMasked: maskSecret(apiPin),
   };
+}
+
+let cachedConfig: { value: WhatsFlowConfig; expiresAt: number } | null = null;
+
+export function clearWhatsFlowConfigCache() {
+  cachedConfig = null;
+}
+
+export function getWhatsFlowConfig(): WhatsFlowConfig {
+  if (cachedConfig && cachedConfig.expiresAt > Date.now()) {
+    return cachedConfig.value;
+  }
+  return getEnvWhatsFlowConfig();
+}
+
+export async function resolveWhatsFlowConfig(): Promise<WhatsFlowConfig> {
+  if (cachedConfig && cachedConfig.expiresAt > Date.now()) {
+    return cachedConfig.value;
+  }
+
+  const envCfg = getEnvWhatsFlowConfig();
+  try {
+    const [row] = await db
+      .select({
+        waGatewayUrl: platformMessagingSettings.waGatewayUrl,
+        waGatewayApiKey: platformMessagingSettings.waGatewayApiKey,
+      })
+      .from(platformMessagingSettings)
+      .where(eq(platformMessagingSettings.id, 1))
+      .limit(1);
+
+    const dbUrl = (row?.waGatewayUrl || '').trim().replace(/\/+$/, '');
+    const dbPin = (row?.waGatewayApiKey || '').trim();
+
+    if (dbUrl || dbPin) {
+      const baseUrl = dbUrl || envCfg.baseUrl;
+      const apiPin = dbPin || envCfg.apiPin;
+      const resolved: WhatsFlowConfig = {
+        baseUrl,
+        apiPin,
+        configured: Boolean(baseUrl && apiPin),
+        source: 'db',
+        pinMasked: maskSecret(apiPin),
+      };
+      cachedConfig = { value: resolved, expiresAt: Date.now() + 15_000 };
+      return resolved;
+    }
+  } catch {
+    // Fall back silently to environment variables if DB isn't reachable
+  }
+
+  cachedConfig = { value: envCfg, expiresAt: Date.now() + 10_000 };
+  return envCfg;
+}
+
+export async function saveWhatsFlowConfig(params: {
+  baseUrl: string;
+  apiPin?: string;
+  updatedByEmail?: string;
+}): Promise<WhatsFlowConfig> {
+  const cleanUrl = params.baseUrl.trim().replace(/\/+$/, '');
+  const incomingPin = (params.apiPin || '').trim();
+
+  const [existing] = await db
+    .select({
+      id: platformMessagingSettings.id,
+      waGatewayApiKey: platformMessagingSettings.waGatewayApiKey,
+    })
+    .from(platformMessagingSettings)
+    .where(eq(platformMessagingSettings.id, 1))
+    .limit(1);
+
+  const envPin = (process.env.WHATSAPP_API_PIN || '').trim();
+  const nextPin = incomingPin || (existing?.waGatewayApiKey || '').trim() || envPin;
+  const now = new Date();
+
+  if (existing) {
+    await db
+      .update(platformMessagingSettings)
+      .set({
+        waGatewayUrl: cleanUrl,
+        waGatewayApiKey: nextPin,
+        waEnabled: Boolean(cleanUrl && nextPin),
+        updatedByEmail: params.updatedByEmail || '',
+        updatedAt: now,
+      })
+      .where(eq(platformMessagingSettings.id, 1));
+  } else {
+    await db.insert(platformMessagingSettings).values({
+      id: 1,
+      waGatewayUrl: cleanUrl,
+      waGatewayApiKey: nextPin,
+      waEnabled: Boolean(cleanUrl && nextPin),
+      updatedByEmail: params.updatedByEmail || '',
+      updatedAt: now,
+    });
+  }
+
+  clearWhatsFlowConfigCache();
+  return resolveWhatsFlowConfig();
 }
 
 export interface WhatsFlowResult<T = unknown> {
@@ -38,13 +152,13 @@ export async function whatsflowJsonRequest<T = Record<string, unknown>>(
     timeoutMs?: number;
   } = {}
 ): Promise<WhatsFlowResult<T>> {
-  const cfg = getWhatsFlowConfig();
+  const cfg = await resolveWhatsFlowConfig();
   if (!cfg.configured) {
     return {
       ok: false,
       status: 503,
       error:
-        'WhatsFlow Pro API is not configured. Set WHATSAPP_API_BASE_URL and WHATSAPP_API_PIN in your server .env file.',
+        'WhatsFlow Pro API is not configured. Open API Credentials to enter your API Base URL and PIN.',
     };
   }
 
@@ -117,7 +231,7 @@ export async function whatsflowQrPngRequest(sessionId: string): Promise<{
   contentType?: string;
   error?: string;
 }> {
-  const cfg = getWhatsFlowConfig();
+  const cfg = await resolveWhatsFlowConfig();
   if (!cfg.configured) {
     return {
       ok: false,
@@ -164,13 +278,13 @@ export async function whatsflowSendMediaRequest(params: {
   fileName: string;
   mimeType: string;
 }): Promise<WhatsFlowResult> {
-  const cfg = getWhatsFlowConfig();
+  const cfg = await resolveWhatsFlowConfig();
   if (!cfg.configured) {
     return {
       ok: false,
       status: 503,
       error:
-        'WhatsFlow Pro API is not configured. Set WHATSAPP_API_BASE_URL and WHATSAPP_API_PIN in your server .env file.',
+        'WhatsFlow Pro API is not configured. Open API Credentials to enter your API Base URL and PIN.',
     };
   }
 

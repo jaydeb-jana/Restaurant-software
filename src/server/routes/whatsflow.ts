@@ -1,25 +1,85 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  getWhatsFlowConfig,
+  resolveWhatsFlowConfig,
+  saveWhatsFlowConfig,
   whatsflowJsonRequest,
   whatsflowQrPngRequest,
   whatsflowSendMediaRequest,
 } from '../whatsflowPro.ts';
+import type { AuthedRequest } from '../../middleware/auth.ts';
 
 export const whatsflowRouter = Router();
 
 // Public-safe config check (never exposes WHATSAPP_API_PIN)
-whatsflowRouter.get('/config', (_req, res) => {
-  const cfg = getWhatsFlowConfig();
+whatsflowRouter.get('/config', async (_req, res) => {
+  const cfg = await resolveWhatsFlowConfig();
   res.json({
     success: true,
     configured: cfg.configured,
     baseUrlConfigured: Boolean(cfg.baseUrl),
     pinConfigured: Boolean(cfg.apiPin),
+    pinMasked: cfg.pinMasked,
+    source: cfg.source,
     baseUrl: cfg.baseUrl ? cfg.baseUrl.replace(/\/\/[^@]+@/, '//') : '',
   });
 });
+
+// Save WhatsFlow Pro API credentials (stored server-side in PostgreSQL)
+const updateConfigHandler = async (req: AuthedRequest, res: import('express').Response) => {
+  const schema = z.object({
+    baseUrl: z
+      .string()
+      .trim()
+      .min(1, 'Enter the WhatsFlow Pro API Base URL.')
+      .max(240)
+      .refine((v) => /^https?:\/\//i.test(v), 'API Base URL must start with http:// or https://'),
+    apiPin: z.string().trim().max(256).optional().default(''),
+  });
+
+  const parsed = schema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Invalid API credentials.',
+    });
+  }
+
+  try {
+    const existing = await resolveWhatsFlowConfig();
+    if (!parsed.data.apiPin && !existing.apiPin) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter your WhatsFlow Pro API PIN / Key.',
+      });
+    }
+
+    const updated = await saveWhatsFlowConfig({
+      baseUrl: parsed.data.baseUrl,
+      apiPin: parsed.data.apiPin,
+      updatedByEmail: req.auth?.email || '',
+    });
+
+    return res.json({
+      success: true,
+      configured: updated.configured,
+      baseUrlConfigured: Boolean(updated.baseUrl),
+      pinConfigured: Boolean(updated.apiPin),
+      pinMasked: updated.pinMasked,
+      source: updated.source,
+      baseUrl: updated.baseUrl ? updated.baseUrl.replace(/\/\/[^@]+@/, '//') : '',
+    });
+  } catch (err) {
+    console.error('Failed to save WhatsFlow Pro credentials:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to save API credentials.',
+    });
+  }
+};
+
+whatsflowRouter.put('/config', updateConfigHandler);
+whatsflowRouter.post('/config', updateConfigHandler);
 
 // 1. List linked accounts & sender codes
 whatsflowRouter.get('/linked', async (req, res) => {

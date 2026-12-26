@@ -161,45 +161,38 @@
       }
       .rc-boot-mark-wrap {
         position: relative;
-        width: 104px;
-        height: 104px;
-        margin-bottom: 24px;
+        width: 124px;
+        height: 124px;
+        margin-bottom: 22px;
         display: flex;
         align-items: center;
         justify-content: center;
       }
-      .rc-boot-orbit-track {
+      .rc-boot-orbit-svg {
         position: absolute;
         inset: 0;
-        border-radius: 9999px;
-        border: 1px solid rgba(28, 25, 23, 0.07);
+        width: 124px;
+        height: 124px;
+        animation: rcBootOrbit 1.7s linear infinite;
+      }
+      .rc-boot-orbit-track {
+        stroke: rgba(13, 27, 42, 0.07);
       }
       .dark .rc-boot-orbit-track {
-        border-color: rgba(255, 255, 255, 0.09);
-      }
-      .rc-boot-orbit-arc {
-        position: absolute;
-        inset: -1px;
-        border-radius: 9999px;
-        background: conic-gradient(from 0deg, transparent 0deg, transparent 225deg, rgba(217, 119, 6, 0.9) 325deg, rgba(13, 27, 42, 0.45) 360deg);
-        -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
-        mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
-        animation: rcBootOrbit 1.85s linear infinite;
-      }
-      .dark .rc-boot-orbit-arc {
-        background: conic-gradient(from 0deg, transparent 0deg, transparent 220deg, rgba(251, 146, 60, 0.95) 330deg, rgba(255, 255, 255, 0.25) 360deg);
+        stroke: rgba(255, 255, 255, 0.09);
       }
       .rc-boot-tile {
         position: relative;
-        width: 78px;
-        height: 78px;
-        border-radius: 22px;
+        z-index: 2;
+        width: 76px;
+        height: 76px;
+        border-radius: 20px;
         background: linear-gradient(145deg, #ffffff 0%, #fcfaf7 100%);
         border: 1px solid rgba(231, 229, 228, 0.95);
         box-shadow:
           0 2px 4px rgba(13, 27, 42, 0.04),
           0 14px 30px -10px rgba(13, 27, 42, 0.14),
-          0 20px 44px -16px rgba(180, 83, 9, 0.2);
+          0 20px 44px -16px rgba(180, 83, 9, 0.18);
         padding: 11px;
         box-sizing: border-box;
         overflow: hidden;
@@ -259,7 +252,7 @@
       }
       .rc-boot-rail {
         margin-top: 26px;
-        width: 210px;
+        width: 236px;
         height: 3px;
         border-radius: 9999px;
         background: rgba(13, 27, 42, 0.08);
@@ -273,30 +266,32 @@
         position: absolute;
         inset-block: 0;
         left: 0;
-        width: 46%;
+        width: 44%;
         border-radius: 9999px;
-        background: linear-gradient(90deg, rgba(180, 83, 9, 0.15) 0%, #b45309 45%, #f59e0b 75%, rgba(245, 158, 11, 0.25) 100%);
+        background: linear-gradient(90deg, rgba(180, 83, 9, 0.1) 0%, #c2410c 50%, #f59e0b 100%);
         animation: rcBootSlide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
       }
       .rc-boot-pills {
-        margin-top: 18px;
+        margin-top: 16px;
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
         justify-content: center;
         gap: 6px;
+        max-width: 100%;
       }
       .rc-boot-pill {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        padding: 4px 10px;
+        padding: 4.5px 9.5px;
         border-radius: 9999px;
-        border: 1px solid rgba(28, 25, 23, 0.08);
-        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(13, 27, 42, 0.08);
+        background: rgba(255, 255, 255, 0.78);
         font-size: 10px;
         font-weight: 600;
         letter-spacing: 0.01em;
+        white-space: nowrap;
         color: #78716c;
         box-shadow: 0 1px 2px rgba(13, 27, 42, 0.03);
       }
@@ -341,7 +336,7 @@
         animation: rcBootPulse 2s ease-in-out infinite;
       }
       @media (prefers-reduced-motion: reduce) {
-        .rc-boot-orbit-arc, .rc-boot-aura, .rc-boot-sheen, .rc-boot-bar, .rc-boot-inner, .rc-boot-dot, .rc-boot-pill { animation: none; }
+        .rc-boot-orbit-svg, .rc-boot-aura, .rc-boot-sheen, .rc-boot-bar, .rc-boot-inner, .rc-boot-dot, .rc-boot-pill { animation: none; }
         .rc-boot-bar { width: 100%; transform: none; }
       }
     </style>
@@ -349,12 +344,25 @@
   <body class="bg-[#FAF8F4] text-[#1C1917] dark:bg-[#0D1117] dark:text-[#F5F5F4] antialiased selection:bg-amber-600/20 selection:text-amber-900 dark:selection:text-amber-200">
     <div id="root">
       <div class="rc-boot" role="status" aria-live="polite" aria-label="Loading RestoCraft">
-        <div class="rc-boot-grid" aria-hidden="true"></div>
         <div class="rc-boot-aura" aria-hidden="true"></div>
         <div class="rc-boot-inner">
           <div class="rc-boot-mark-wrap">
-            <span class="rc-boot-orbit-track" aria-hidden="true"></span>
-            <span class="rc-boot-orbit-arc" aria-hidden="true"></span>
+            <svg class="rc-boot-orbit-svg" viewBox="0 0 124 124" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="rcOrbitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0" />
+                  <stop offset="45%" stop-color="#ea580c" stop-opacity="0.85" />
+                  <stop offset="100%" stop-color="#b45309" stop-opacity="1" />
+                </linearGradient>
+              </defs>
+              <circle class="rc-boot-orbit-track" cx="62" cy="62" r="59" stroke-width="1.5" />
+              <path
+                d="M 62 3 A 59 59 0 0 1 121 62"
+                stroke="url(#rcOrbitGrad)"
+                stroke-width="2.2"
+                stroke-linecap="round"
+              />
+            </svg>
             <div class="rc-boot-tile">
               <span class="rc-boot-sheen" aria-hidden="true"></span>
               <img src="/assets/aistudio/file_000000001ae48208871448b294b2d1f3_e81cf945.png" alt="RestoCraft" />

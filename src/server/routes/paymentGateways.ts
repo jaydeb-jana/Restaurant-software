@@ -880,12 +880,40 @@ paymentGatewaysRouter.patch(
             }
           : {};
 
+      const prevRzp =
+        existingPg.razorpay && typeof existingPg.razorpay === 'object'
+          ? (existingPg.razorpay as Record<string, unknown>)
+          : undefined;
+      const prevPay0 =
+        existingPg.pay0 && typeof existingPg.pay0 === 'object'
+          ? (existingPg.pay0 as Record<string, unknown>)
+          : undefined;
+
+      // Enforce strictly one active payment gateway at a time
+      const nextPg: Record<string, unknown> = {
+        ...existingPg,
+        defaultProvider: parsed.data.defaultProvider,
+        ...(prevRzp
+          ? {
+              razorpay: {
+                ...prevRzp,
+                enabled: parsed.data.defaultProvider === 'razorpay',
+              },
+            }
+          : {}),
+        ...(prevPay0
+          ? {
+              pay0: {
+                ...prevPay0,
+                enabled: parsed.data.defaultProvider === 'pay0',
+              },
+            }
+          : {}),
+      };
+
       const nextSocial = mergePaymentGatewaySocialJson({
         existingSocial: existingTenant.socialLinksJson,
-        paymentGateways: {
-          ...existingPg,
-          defaultProvider: parsed.data.defaultProvider,
-        },
+        paymentGateways: nextPg,
         paymentGatewaySecrets: existingSecrets,
       });
 

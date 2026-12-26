@@ -90,7 +90,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   const [lastPreviewResult, setLastPreviewResult] =
     useState<PaymentPreviewSuccessPayload | null>(null);
 
-  // Razorpay form state
+  // Razorpay form state (mutually exclusive with Pay0 UPI)
   const [rzpEnabled, setRzpEnabled] = useState(true);
   const [rzpMode, setRzpMode] = useState<RazorpayMode>('test');
   const [rzpKeyId, setRzpKeyId] = useState('');
@@ -102,8 +102,8 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   const [rzpError, setRzpError] = useState('');
   const [rzpTesting, setRzpTesting] = useState(false);
 
-  // Pay0 3rd-party UPI form state
-  const [pay0Enabled, setPay0Enabled] = useState(true);
+  // Pay0 3rd-party UPI form state (mutually exclusive with Razorpay)
+  const [pay0Enabled, setPay0Enabled] = useState(false);
   const [pay0BaseUrl, setPay0BaseUrl] = useState(DEFAULT_PAY0_BASE_URL);
   const [pay0MerchantLabel, setPay0MerchantLabel] = useState('Instant UPI Pay');
   const [pay0UserToken, setPay0UserToken] = useState('');
@@ -121,19 +121,59 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
     } else if (razorpay.configured) {
       setSelectedProvider('razorpay');
     }
-    setRzpEnabled(razorpay.configured ? razorpay.enabled : true);
+
+    // Never allow both toggles to be true at the same time
+    const nextRzpEnabled = razorpay.configured
+      ? razorpay.enabled
+      : pay0.configured && pay0.enabled
+      ? false
+      : true;
+    const nextPay0Enabled = nextRzpEnabled
+      ? false
+      : pay0.configured
+      ? pay0.enabled
+      : !razorpay.configured;
+
+    setRzpEnabled(nextRzpEnabled);
     setRzpMode(razorpay.mode || 'test');
     setRzpKeyId(razorpay.keyId || '');
     setRzpAutoCapture(razorpay.autoCapture !== false);
     setRzpKeySecret('');
     setRzpWebhookSecret('');
 
-    setPay0Enabled(pay0.configured ? pay0.enabled : true);
+    setPay0Enabled(nextPay0Enabled);
     setPay0BaseUrl(pay0.baseUrl || DEFAULT_PAY0_BASE_URL);
     setPay0MerchantLabel(pay0.merchantLabel || 'Instant UPI Pay');
     setPay0RedirectUrl(pay0.redirectUrl || '');
     setPay0UserToken('');
   }, [data]);
+
+  function handleSelectProvider(next: PaymentGatewayProvider) {
+    setSelectedProvider(next);
+    const rzpCfg = data?.config.razorpay;
+    const pay0Cfg = data?.config.pay0;
+    // If neither gateway is linked yet, keep only the selected one toggled ON
+    if (!rzpCfg?.configured && !pay0Cfg?.configured) {
+      setRzpEnabled(next === 'razorpay');
+      setPay0Enabled(next === 'pay0');
+    }
+  }
+
+  function handleToggleRazorpay() {
+    setRzpEnabled((prev) => {
+      const next = !prev;
+      if (next) setPay0Enabled(false);
+      return next;
+    });
+  }
+
+  function handleTogglePay0() {
+    setPay0Enabled((prev) => {
+      const next = !prev;
+      if (next) setRzpEnabled(false);
+      return next;
+    });
+  }
 
   function openPreview(target: DefaultPaymentGateway) {
     setPreviewProvider(target);
@@ -437,11 +477,13 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           type="button"
           role="tab"
           aria-selected={isRazorpay}
-          onClick={() => setSelectedProvider('razorpay')}
+          onClick={() => handleSelectProvider('razorpay')}
           data-testid="pg-select-razorpay"
           className={`group flex items-start justify-between gap-3 p-4 rounded-xl border text-left transition-all cursor-pointer ${
             isRazorpay
               ? 'border-blue-600/80 dark:border-blue-500/70 bg-blue-50/40 dark:bg-blue-950/20 ring-2 ring-blue-600/10'
+              : razorpayLockedByPay0
+              ? 'border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 opacity-65'
               : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700'
           }`}
         >
@@ -505,11 +547,13 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           type="button"
           role="tab"
           aria-selected={!isRazorpay}
-          onClick={() => setSelectedProvider('pay0')}
+          onClick={() => handleSelectProvider('pay0')}
           data-testid="pg-select-pay0"
           className={`group flex items-start justify-between gap-3 p-4 rounded-xl border text-left transition-all cursor-pointer ${
             !isRazorpay
               ? 'border-emerald-600/80 dark:border-emerald-500/70 bg-emerald-50/40 dark:bg-emerald-950/20 ring-2 ring-emerald-600/10'
+              : pay0LockedByRazorpay
+              ? 'border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 opacity-65'
               : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700'
           }`}
         >
@@ -668,7 +712,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                   role="switch"
                   aria-checked={rzpEnabled}
                   aria-label="Use Razorpay"
-                  onClick={() => setRzpEnabled((v) => !v)}
+                  onClick={handleToggleRazorpay}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                     rzpEnabled
                       ? 'border-blue-600 bg-blue-600'
@@ -1040,7 +1084,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                 role="switch"
                 aria-checked={pay0Enabled}
                 aria-label="Use Pay0 UPI Gateway"
-                onClick={() => setPay0Enabled((v) => !v)}
+                onClick={handleTogglePay0}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                   pay0Enabled
                     ? 'border-emerald-600 bg-emerald-600'

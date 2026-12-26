@@ -211,14 +211,7 @@ paymentGatewaysRouter.put(
           ? (existingPg.pay0 as Record<string, unknown>)
           : undefined;
 
-      // Enforce strictly one linked payment gateway at a time
-      if (prevPay0?.configured === true) {
-        return res.status(409).json({
-          error:
-            'Pay0 UPI is already linked. Remove Pay0 UPI first — only one payment gateway can be linked at a time.',
-        });
-      }
-
+      // Allow configuring both gateways; activating this one automatically deactivates the other
       const nextPg: Record<string, unknown> = {
         ...existingPg,
         razorpay: {
@@ -549,14 +542,7 @@ paymentGatewaysRouter.put(
           ? (existingPg.razorpay as Record<string, unknown>)
           : undefined;
 
-      // Enforce strictly one linked payment gateway at a time
-      if (prevRzpObj?.configured === true) {
-        return res.status(409).json({
-          error:
-            'Razorpay is already linked. Remove Razorpay first — only one payment gateway can be linked at a time.',
-        });
-      }
-
+      // Allow configuring both gateways; activating this one automatically deactivates the other
       const nowIso = new Date().toISOString();
       const nextPg: Record<string, unknown> = {
         ...existingPg,

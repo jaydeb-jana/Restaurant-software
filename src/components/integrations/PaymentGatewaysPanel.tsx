@@ -408,8 +408,6 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
 
   const { razorpay, pay0 } = data.config;
   const isRazorpay = selectedProvider === 'razorpay';
-  const razorpayLockedByPay0 = pay0.configured && !razorpay.configured;
-  const pay0LockedByRazorpay = razorpay.configured && !pay0.configured;
   const rzpKeyModeWarning =
     rzpKeyId.trim() && validateRazorpayKeyId(rzpKeyId, rzpMode).warning
       ? validateRazorpayKeyId(rzpKeyId, rzpMode).warning
@@ -445,14 +443,14 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
         </div>
       )}
 
-      {/* Header Row: Single-Gateway Rule + Preview Button */}
+      {/* Header Row: Add Both, Only One Active + Preview Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-0.5">
           <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-            Choose Payment Gateway
+            Payment Gateways
           </h3>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Only one gateway can be linked at a time. Disconnect the current one to switch.
+            Add &amp; save credentials for both gateways anytime — only one gateway can be active at a time.
           </p>
         </div>
 
@@ -467,7 +465,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
         </button>
       </div>
 
-      {/* Mutually Exclusive 2-Card Gateway Selector */}
+      {/* 2-Card Gateway Selector (Both Configurable, Strictly One Active) */}
       <div
         role="tablist"
         aria-label="Choose payment gateway"
@@ -482,8 +480,6 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           className={`group flex items-start justify-between gap-3 p-4 rounded-xl border text-left transition-all cursor-pointer ${
             isRazorpay
               ? 'border-blue-600/80 dark:border-blue-500/70 bg-blue-50/40 dark:bg-blue-950/20 ring-2 ring-blue-600/10'
-              : razorpayLockedByPay0
-              ? 'border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 opacity-65'
               : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700'
           }`}
         >
@@ -508,37 +504,29 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           </div>
 
           <span
-            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 border ${
-              razorpay.configured
-                ? razorpay.enabled
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/70'
-                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/70'
-                : razorpayLockedByPay0
-                ? 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 border-stone-200 dark:border-stone-700'
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 border ${
+              razorpay.configured && razorpay.enabled
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/70'
+                : razorpay.configured
+                ? 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
                 : 'bg-white dark:bg-stone-900 text-stone-500 dark:text-stone-400 border-stone-200/80 dark:border-stone-700/80'
             }`}
           >
-            {razorpayLockedByPay0 ? (
-              <Lock className="w-2.5 h-2.5" />
-            ) : (
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  razorpay.configured
-                    ? razorpay.enabled
-                      ? 'bg-emerald-500'
-                      : 'bg-amber-500'
-                    : 'bg-stone-300 dark:bg-stone-600'
-                }`}
-              />
-            )}
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                razorpay.configured && razorpay.enabled
+                  ? 'bg-emerald-500'
+                  : razorpay.configured
+                  ? 'bg-stone-400 dark:bg-stone-500'
+                  : 'bg-stone-300 dark:bg-stone-600'
+              }`}
+            />
             <span>
               {razorpay.configured
                 ? razorpay.enabled
-                  ? 'Linked'
-                  : 'Paused'
-                : razorpayLockedByPay0
-                ? 'Locked'
-                : 'Available'}
+                  ? 'Active'
+                  : 'Saved'
+                : 'Not set'}
             </span>
           </span>
         </button>
@@ -552,8 +540,6 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           className={`group flex items-start justify-between gap-3 p-4 rounded-xl border text-left transition-all cursor-pointer ${
             !isRazorpay
               ? 'border-emerald-600/80 dark:border-emerald-500/70 bg-emerald-50/40 dark:bg-emerald-950/20 ring-2 ring-emerald-600/10'
-              : pay0LockedByRazorpay
-              ? 'border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 opacity-65'
               : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700'
           }`}
         >
@@ -578,37 +564,29 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           </div>
 
           <span
-            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 border ${
-              pay0.configured
-                ? pay0.enabled
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/70'
-                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/70'
-                : pay0LockedByRazorpay
-                ? 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 border-stone-200 dark:border-stone-700'
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 border ${
+              pay0.configured && pay0.enabled
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/70'
+                : pay0.configured
+                ? 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
                 : 'bg-white dark:bg-stone-900 text-stone-500 dark:text-stone-400 border-stone-200/80 dark:border-stone-700/80'
             }`}
           >
-            {pay0LockedByRazorpay ? (
-              <Lock className="w-2.5 h-2.5" />
-            ) : (
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  pay0.configured
-                    ? pay0.enabled
-                      ? 'bg-emerald-500'
-                      : 'bg-amber-500'
-                    : 'bg-stone-300 dark:bg-stone-600'
-                }`}
-              />
-            )}
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                pay0.configured && pay0.enabled
+                  ? 'bg-emerald-500'
+                  : pay0.configured
+                  ? 'bg-stone-400 dark:bg-stone-500'
+                  : 'bg-stone-300 dark:bg-stone-600'
+              }`}
+            />
             <span>
               {pay0.configured
                 ? pay0.enabled
-                  ? 'Linked'
-                  : 'Paused'
-                : pay0LockedByRazorpay
-                ? 'Locked'
-                : 'Available'}
+                  ? 'Active'
+                  : 'Saved'
+                : 'Not set'}
             </span>
           </span>
         </button>
@@ -673,29 +651,16 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           </div>
 
           <form onSubmit={handleSaveRazorpay} className="p-4 sm:p-6 space-y-5" noValidate>
-            {razorpayLockedByPay0 && (
-              <div
-                data-testid="razorpay-locked-banner"
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200/90 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/25 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
-              >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
-                  <span>
-                    <strong>Pay0 UPI</strong> is currently linked. Only one gateway can be linked at a time — disconnect Pay0 UPI to link Razorpay.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRemoveTarget('pay0')}
-                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Disconnect Pay0</span>
-                </button>
+            {pay0.configured && pay0.enabled && rzpEnabled && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/25 px-4 py-2.5 text-xs text-blue-900 dark:text-blue-200">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
+                <span>
+                  <strong>Pay0 UPI</strong> is currently active. Saving with Razorpay enabled will automatically switch Pay0 UPI to paused — both credentials stay saved.
+                </span>
               </div>
             )}
 
-            <fieldset disabled={razorpayLockedByPay0} className="space-y-5 disabled:opacity-55 disabled:pointer-events-none">
+            <div className="space-y-5">
             {/* Enable & Environment */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-4 rounded-xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
               <div className="flex items-center justify-between sm:justify-start gap-3">
@@ -908,7 +873,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                 )}
               </button>
             </div>
-            </fieldset>
+            </div>
 
             {razorpay.lastTestMessage && (
               <div
@@ -970,7 +935,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                 )}
                 <button
                   type="submit"
-                  disabled={saveRazorpayMutation.isPending || razorpayLockedByPay0}
+                  disabled={saveRazorpayMutation.isPending}
                   data-testid="razorpay-save-btn"
                   className="inline-flex items-center justify-center gap-2 min-h-[40px] px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors cursor-pointer"
                 >
@@ -978,11 +943,9 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                   <span>
                     {saveRazorpayMutation.isPending
                       ? 'Saving...'
-                      : razorpayLockedByPay0
-                      ? 'Disconnect Pay0 First'
                       : rzpEnabled
                       ? 'Save & Activate'
-                      : 'Save Changes'}
+                      : 'Save Credentials'}
                   </span>
                 </button>
               </div>
@@ -1045,29 +1008,16 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           </div>
 
           <form onSubmit={handleSavePay0} className="p-4 sm:p-6 space-y-5" noValidate>
-            {pay0LockedByRazorpay && (
-              <div
-                data-testid="pay0-locked-banner"
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200/90 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/25 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
-              >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
-                  <span>
-                    <strong>Razorpay</strong> is currently linked. Only one gateway can be linked at a time — disconnect Razorpay to link Pay0 UPI.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRemoveTarget('razorpay')}
-                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Disconnect Razorpay</span>
-                </button>
+            {razorpay.configured && razorpay.enabled && pay0Enabled && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 px-4 py-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                <span>
+                  <strong>Razorpay</strong> is currently active. Saving with Pay0 UPI enabled will automatically switch Razorpay to paused — both credentials stay saved.
+                </span>
               </div>
             )}
 
-            <fieldset disabled={pay0LockedByRazorpay} className="space-y-5 disabled:opacity-55 disabled:pointer-events-none">
+            <div className="space-y-5">
 
             {/* Enable Toggle */}
             <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
@@ -1232,7 +1182,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                 )}
               </button>
             </div>
-            </fieldset>
+            </div>
 
             {pay0.lastTestMessage && (
               <div
@@ -1294,7 +1244,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                 )}
                 <button
                   type="submit"
-                  disabled={savePay0Mutation.isPending || pay0LockedByRazorpay}
+                  disabled={savePay0Mutation.isPending}
                   data-testid="pay0-save-btn"
                   className="inline-flex items-center justify-center gap-2 min-h-[40px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors cursor-pointer"
                 >
@@ -1302,11 +1252,9 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                   <span>
                     {savePay0Mutation.isPending
                       ? 'Saving...'
-                      : pay0LockedByRazorpay
-                      ? 'Disconnect Razorpay First'
                       : pay0Enabled
                       ? 'Save & Activate'
-                      : 'Save Changes'}
+                      : 'Save Credentials'}
                   </span>
                 </button>
               </div>

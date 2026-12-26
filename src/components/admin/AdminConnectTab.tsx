@@ -162,36 +162,43 @@ export function AdminConnectTab() {
       <WhatsFlowProPanel />
 
       {/* 2. Email Connection via Resend API */}
-      <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+      <section className="bg-white dark:bg-[#111827] border border-stone-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_1px_4px_rgba(13,27,42,0.04)]">
+        {/* Matching Sky Accent Bar */}
+        <div className="h-1 bg-gradient-to-r from-sky-500 via-blue-500 to-sky-600" />
+
+        <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-slate-800/80 flex items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
               <Mail className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="min-w-0">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#0D1B2A] dark:text-slate-100 leading-tight">
                 Email (Resend API)
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Connect your Resend API key to send broadcast emails automatically
+              <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                Connect your Resend API key to send broadcast emails automatically.
               </p>
             </div>
           </div>
           <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap shrink-0 ${
               s.resendHasApiKey && s.resendEnabled && Boolean(s.resendFromEmail)
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
             }`}
           >
-            {s.resendHasApiKey && s.resendEnabled && Boolean(s.resendFromEmail) && (
+            {s.resendHasApiKey && s.resendEnabled && Boolean(s.resendFromEmail) ? (
               <CheckCircle2 className="w-3 h-3" />
+            ) : (
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
             )}
             {s.resendHasApiKey && s.resendEnabled && Boolean(s.resendFromEmail)
               ? 'Connected'
               : 'Not Connected'}
           </span>
         </div>
+
+        <div className="p-4 sm:p-6 space-y-4">
 
         {/* Prominent Connected Email Summary Card */}
         {isResendConnected && (
@@ -404,6 +411,7 @@ export function AdminConnectTab() {
               {s.resendLastTestAt ? ` · ${formatCompactDateTime(s.resendLastTestAt)}` : ''}
             </div>
           )}
+        </div>
         </div>
       </section>
 

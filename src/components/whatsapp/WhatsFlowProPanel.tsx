@@ -569,16 +569,30 @@ export function WhatsFlowProPanel() {
                 WhatsApp Connect
               </h2>
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border whitespace-nowrap ${
-                  isConfigured
-                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
+                  !isConfigured
+                    ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+                    : linkedQuery.isError
+                    ? 'bg-red-50 dark:bg-red-950/50 border-red-200/80 dark:border-red-900 text-red-700 dark:text-red-300'
+                    : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
                 }`}
               >
                 <span
-                  className={`w-1.5 h-1.5 rounded-full ${isConfigured ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    !isConfigured
+                      ? 'bg-amber-500'
+                      : linkedQuery.isError
+                      ? 'bg-red-500'
+                      : 'bg-emerald-500'
+                  }`}
                 />
-                <span>{isConfigured ? 'API Connected' : 'Setup Needed'}</span>
+                <span>
+                  {!isConfigured
+                    ? 'Setup Needed'
+                    : linkedQuery.isError
+                    ? 'API Unreachable'
+                    : 'API Connected'}
+                </span>
               </span>
             </div>
             <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
@@ -993,16 +1007,29 @@ export function WhatsFlowProPanel() {
                         Manage active sessions or remove unused senders
                       </p>
                     </div>
-                    {linkedQuery.isError && (
+                  </div>
+
+                  {linkedQuery.isError && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-red-200/85 dark:border-red-900/60 bg-red-50/75 dark:bg-red-950/25 px-3.5 py-3">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                        <div className="text-xs text-red-800 dark:text-red-200 min-w-0">
+                          <span className="font-semibold">Could not reach WhatsFlow Pro API.</span>{' '}
+                          <span className="text-red-700/85 dark:text-red-300/85">
+                            Check your server URL and API PIN.
+                          </span>
+                        </div>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setShowCredsForm(true)}
-                        className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-white dark:bg-stone-900 border border-red-200 dark:border-red-800 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100/70 dark:hover:bg-red-950/50 transition-colors shrink-0 cursor-pointer whitespace-nowrap"
                       >
-                        Could not load accounts — Update API Credentials
+                        <Settings2 className="w-3.5 h-3.5" />
+                        <span>Update Credentials</span>
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {accounts.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-white dark:bg-[#161C23] py-10 px-4 text-center text-xs text-stone-500">

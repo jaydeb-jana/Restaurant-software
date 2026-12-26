@@ -59,6 +59,13 @@ export function AdminConnectTab() {
   const [resendReplyTo, setResendReplyTo] = useState('');
   const [testEmailTo, setTestEmailTo] = useState('');
   const [confirmDisconnectResend, setConfirmDisconnectResend] = useState(false);
+  const [editingResend, setEditingResend] = useState(false);
+
+  const isResendConnected = Boolean(s?.resendHasApiKey && s?.resendFromEmail);
+  const isResendVerified = Boolean(
+    isResendConnected && s?.resendLastStatus?.toLowerCase().includes('verified')
+  );
+  const showResendForm = !isResendConnected || editingResend;
 
   useEffect(() => {
     if (!s) return;
@@ -82,6 +89,7 @@ export function AdminConnectTab() {
       }),
     onSuccess: (res) => {
       setResendApiKey('');
+      setEditingResend(false);
       queryClient.setQueryData(['super-admin-messaging-settings'], res);
       addToast({ type: 'success', title: 'Resend email settings saved' });
     },
@@ -185,6 +193,67 @@ export function AdminConnectTab() {
           </span>
         </div>
 
+        {/* Prominent Connected Email Summary Card */}
+        {isResendConnected && (
+          <div className="rounded-xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200/85 dark:border-emerald-800/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="relative w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <CheckCircle2 className="w-5 h-5" />
+                {s.resendEnabled && (
+                  <span
+                    className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-emerald-950"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                    {s.resendEnabled ? 'Linked & Active' : 'Linked (Paused)'}
+                  </span>
+                  {isResendVerified && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600/10 text-emerald-800 dark:text-emerald-200 text-[10px] font-semibold">
+                      Verified
+                    </span>
+                  )}
+                </div>
+                <div className="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                  {s.resendFromEmail}
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span>Sender: <strong>{s.resendFromName || 'RestoCraft'}</strong></span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="font-mono-num">Key: {s.resendApiKeyMasked}</span>
+                  {s.resendLastTestAt && (
+                    <>
+                      <span className="text-slate-300 dark:text-slate-600">·</span>
+                      <span>Checked {formatCompactDateTime(s.resendLastTestAt)}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setEditingResend((v) => !v)}
+                className="h-8 px-3 rounded-lg border border-emerald-300/80 dark:border-emerald-800 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors whitespace-nowrap"
+              >
+                {editingResend ? 'Hide Settings' : 'Edit Settings'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDisconnectResend(true)}
+                className="h-8 px-3 rounded-lg border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Unplug className="w-3.5 h-3.5" />
+                <span>Disconnect</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 px-3.5 py-2.5">
           <div>
             <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -201,83 +270,101 @@ export function AdminConnectTab() {
           />
         </div>
 
-        <div className="space-y-3">
-          <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">
-              Resend API Key {s.resendHasApiKey && <span className="text-emerald-600">({s.resendApiKeyMasked})</span>}
-            </label>
-            <input
-              type="password"
-              value={resendApiKey}
-              onChange={(e) => setResendApiKey(e.target.value)}
-              placeholder={s.resendHasApiKey ? 'Leave blank to keep saved key' : 're_xxxxxxxxxxxxxxxxxxxx'}
-              className="w-full h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20 font-mono-num"
-            />
-          </div>
+        {showResendForm && (
+          <>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Resend API Key {s.resendHasApiKey && <span className="text-emerald-600">({s.resendApiKeyMasked})</span>}
+                </label>
+                <input
+                  type="password"
+                  value={resendApiKey}
+                  onChange={(e) => setResendApiKey(e.target.value)}
+                  placeholder={s.resendHasApiKey ? 'Leave blank to keep saved key' : 're_xxxxxxxxxxxxxxxxxxxx'}
+                  className="w-full h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20 font-mono-num"
+                />
+              </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                From Email *
-              </label>
-              <input
-                type="email"
-                value={resendFromEmail}
-                onChange={(e) => setResendFromEmail(e.target.value)}
-                placeholder="noreply@yourdomain.com"
-                className="w-full h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    From Email *
+                  </label>
+                  <input
+                    type="email"
+                    value={resendFromEmail}
+                    onChange={(e) => setResendFromEmail(e.target.value)}
+                    placeholder="noreply@yourdomain.com"
+                    className="w-full h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    From Name
+                  </label>
+                  <input
+                    type="text"
+                    value={resendFromName}
+                    onChange={(e) => setResendFromName(e.target.value)}
+                    placeholder="RestoCraft"
+                    className="w-full h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Reply-To Email (optional)
+                </label>
+                <input
+                  type="email"
+                  value={resendReplyTo}
+                  onChange={(e) => setResendReplyTo(e.target.value)}
+                  placeholder="support@yourdomain.com"
+                  className="w-full h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                From Name
-              </label>
-              <input
-                type="text"
-                value={resendFromName}
-                onChange={(e) => setResendFromName(e.target.value)}
-                placeholder="RestoCraft"
-                className="w-full h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-              />
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={saveResendMutation.isPending}
+                onClick={() => saveResendMutation.mutate()}
+                className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60 inline-flex items-center gap-1.5"
+              >
+                {saveResendMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Save Resend Settings</span>
+              </button>
+
+              {s.resendHasApiKey && !isResendConnected && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDisconnectResend(true)}
+                  className="h-9 px-3 rounded-lg border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <Unplug className="w-3.5 h-3.5" />
+                  <span>Disconnect</span>
+                </button>
+              )}
             </div>
-          </div>
+          </>
+        )}
 
-          <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">
-              Reply-To Email (optional)
-            </label>
-            <input
-              type="email"
-              value={resendReplyTo}
-              onChange={(e) => setResendReplyTo(e.target.value)}
-              placeholder="support@yourdomain.com"
-              className="w-full h-10 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <button
-            type="button"
-            disabled={saveResendMutation.isPending}
-            onClick={() => saveResendMutation.mutate()}
-            className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60 inline-flex items-center gap-1.5"
-          >
-            {saveResendMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>Save Resend Settings</span>
-          </button>
-
-          {s.resendHasApiKey && (
+        {!showResendForm && resendEnabled !== s.resendEnabled && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setConfirmDisconnectResend(true)}
-              className="h-9 px-3 rounded-lg border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-medium inline-flex items-center gap-1.5"
+              disabled={saveResendMutation.isPending}
+              onClick={() => saveResendMutation.mutate()}
+              className="h-8 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60 inline-flex items-center gap-1.5"
             >
-              <Unplug className="w-3.5 h-3.5" />
-              <span>Disconnect</span>
+              {saveResendMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Save Status Change</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Test Email */}
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">

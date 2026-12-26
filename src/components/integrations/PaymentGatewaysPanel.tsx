@@ -23,10 +23,6 @@ import { apiFetch } from '../../lib/api';
 import { useAppStore } from '../../store/useAppStore';
 import { ModalDialog, SkeletonBlock } from '../ui/Primitives';
 import {
-  PaymentPreviewModal,
-  type PaymentPreviewSuccessPayload,
-} from './PaymentPreviewModal';
-import {
   DEFAULT_PAY0_BASE_URL,
   RAZORPAY_DASHBOARD_KEYS_URL,
   validatePay0BaseUrl,
@@ -83,12 +79,6 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   const [selectedProvider, setSelectedProvider] = useState<PaymentGatewayProvider>('razorpay');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<PaymentGatewayProvider | null>(null);
-
-  // Preview checkout popup (clearly marked Preview Mode)
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewProvider, setPreviewProvider] = useState<DefaultPaymentGateway>('razorpay');
-  const [lastPreviewResult, setLastPreviewResult] =
-    useState<PaymentPreviewSuccessPayload | null>(null);
 
   // Razorpay form state (mutually exclusive with Pay0 UPI)
   const [rzpEnabled, setRzpEnabled] = useState(true);
@@ -177,11 +167,6 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
       if (next) setRzpEnabled(false);
       return next;
     });
-  }
-
-  function openPreview(target: DefaultPaymentGateway) {
-    setPreviewProvider(target);
-    setPreviewOpen(true);
   }
 
   function applyPayload(updated: PaymentGatewaysApiPayload) {
@@ -516,54 +501,14 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
 
   return (
     <div className="space-y-5">
-      {/* Last Preview Confirmation Banner */}
-      {lastPreviewResult && (
-        <div
-          data-testid="payment-preview-banner"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/25 px-4 py-3"
-        >
-          <div className="flex items-start gap-3 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
-                Payment Successful (Preview) · ₹{lastPreviewResult.amountInr.toLocaleString('en-IN')}{' '}
-                via {lastPreviewResult.providerLabel}
-              </p>
-              <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 font-mono-num truncate">
-                {lastPreviewResult.method} · Ref {lastPreviewResult.referenceId}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setLastPreviewResult(null)}
-            className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:underline self-end sm:self-center shrink-0 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Header Row: Add Both, Only One Active + Preview Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-            Payment Gateways
-          </h3>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Add &amp; save credentials for both gateways anytime — only the Primary gateway is used.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => openPreview(selectedProvider)}
-          data-testid="open-payment-preview-btn"
-          className="inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 shadow-xs transition-colors shrink-0 cursor-pointer whitespace-nowrap"
-        >
-          <Play className="w-3 h-3 fill-current text-amber-700 dark:text-amber-400" />
-          <span>Preview Payment Popup</span>
-        </button>
+      {/* Header Row */}
+      <div className="space-y-0.5">
+        <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+          Payment Gateways
+        </h3>
+        <p className="text-xs text-stone-500 dark:text-stone-400">
+          Add &amp; save credentials for both gateways anytime — only the Primary gateway is used.
+        </p>
       </div>
 
       {/* Prominent Primary Payment Gateway Switcher */}
@@ -1450,31 +1395,6 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           </form>
         </section>
       )}
-
-      {/* Preview Payment Confirmation Popup (Simulated Mode) */}
-      <PaymentPreviewModal
-        open={previewOpen}
-        onClose={() => setPreviewOpen(false)}
-        provider={previewProvider}
-        restaurantName={data.restaurantName || tenant?.name || 'Your Restaurant'}
-        pay0Label={pay0MerchantLabel || pay0.merchantLabel}
-        pay0BaseUrl={pay0BaseUrl || pay0.baseUrl}
-        onConfirmed={(result) => {
-          setLastPreviewResult(result);
-          addToast({
-            type: 'success',
-            title: 'Payment Successful (Preview)',
-            description: `₹${result.amountInr.toLocaleString('en-IN')} confirmed via ${result.providerLabel} · Ref ${result.referenceId}`,
-          });
-        }}
-        onCancelled={(label) => {
-          addToast({
-            type: 'info',
-            title: 'Payment preview cancelled',
-            description: `${label} test checkout closed.`,
-          });
-        }}
-      />
 
       {/* Confirm Removal Dialog */}
       <ModalDialog

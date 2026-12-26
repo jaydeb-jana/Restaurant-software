@@ -25,6 +25,10 @@ import {
 import { PublicSiteLayout } from '../components/public/PublicSiteLayout';
 import { PublicPageHero } from '../components/public/PublicPageHero';
 import { BrandedImage, RESTOCRAFT_IMAGES } from '../components/public/BrandedImage';
+import {
+  PageClosingShowcase,
+  SHOWCASE_GALLERIES,
+} from '../components/public/PageClosingShowcase';
 import { LegalDocumentShell } from './PublicPagesView';
 
 interface SolutionBlueprint {
@@ -458,6 +462,13 @@ export function SolutionsPageView() {
           </div>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="Built for Every Format"
+        title="One platform that adapts effortlessly to cafes, fine dining, and cloud kitchens."
+        description="Configure service flows, tax rules, and staff permissions uniquely per outlet without juggling separate software vendors."
+        gallery={[...SHOWCASE_GALLERIES.solutions]}
+      />
     </PublicSiteLayout>
   );
 }
@@ -728,6 +739,13 @@ export function IntegrationsPageView() {
           </div>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="Plug-and-Play Hardware & Channels"
+        title="Connect printers, soundbox alerts, UPI payments, and storefronts in minutes."
+        description="No proprietary hardware lock-in — run RestoCraft on the tablets, Android phones, and thermal printers you already own."
+        gallery={[...SHOWCASE_GALLERIES.integrations]}
+      />
     </PublicSiteLayout>
   );
 }
@@ -961,6 +979,13 @@ export function SecurityPageView() {
           </Link>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="Enterprise-Grade Protection"
+        title="Strict tenant isolation, role-locked access, and transparent audit logs."
+        description="Built so restaurant owners stay in complete control of financial records, staff actions, and guest data."
+        gallery={[...SHOWCASE_GALLERIES.security]}
+      />
     </PublicSiteLayout>
   );
 }
@@ -1222,6 +1247,13 @@ export function CustomersPageView() {
           </div>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="Real Hospitality Impact"
+        title="Faster table turns, calmer kitchens, and clearer owner visibility."
+        description="See how teams replace paper slips and fragmented apps with one unified RestoCraft workspace."
+        gallery={[...SHOWCASE_GALLERIES.customers]}
+      />
     </PublicSiteLayout>
   );
 }

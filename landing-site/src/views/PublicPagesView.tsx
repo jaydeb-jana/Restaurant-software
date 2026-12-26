@@ -21,6 +21,10 @@ import {
 import { PublicSiteLayout } from '../components/public/PublicSiteLayout';
 import { PublicPageHero } from '../components/public/PublicPageHero';
 import { BrandedImage, RESTOCRAFT_IMAGES } from '../components/public/BrandedImage';
+import {
+  PageClosingShowcase,
+  SHOWCASE_GALLERIES,
+} from '../components/public/PageClosingShowcase';
 import { PLATFORM_FAQ_ITEMS } from '../lib/platform-seo';
 import { SkeletonPricingGrid } from '../components/ui/Skeletons';
 import type { SubscriptionPlan } from '../types/restaurant';
@@ -398,6 +402,13 @@ export function FeaturesPageView() {
           </div>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="Platform in Action"
+        title="Designed to keep kitchen, counter, and floor in complete sync."
+        description="Every module shares one real-time database and live Socket.IO event stream so your staff never chases paper tickets or duplicate bills."
+        gallery={[...SHOWCASE_GALLERIES.features]}
+      />
     </PublicSiteLayout>
   );
 }
@@ -764,6 +775,13 @@ export function PricingPageView() {
           </Link>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="Included With Every Plan"
+        title="Everything a modern restaurant needs — without surprise add-on fees."
+        description="Stop paying extra for QR menus, GST invoices, thermal receipt formatting, or your restaurant website."
+        gallery={[...SHOWCASE_GALLERIES.pricing]}
+      />
     </PublicSiteLayout>
   );
 }
@@ -927,6 +945,13 @@ export function AboutPageView() {
           </div>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="Built for Real Hospitality"
+        title="Software shaped by busy kitchens, floor captains, and multi-outlet founders."
+        description="We focus on calm typography, instant feedback, and zero clutter so teams adopt RestoCraft in a single shift."
+        gallery={[...SHOWCASE_GALLERIES.about]}
+      />
     </PublicSiteLayout>
   );
 }
@@ -1361,6 +1386,13 @@ export function ContactPageView() {
           </div>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="What Happens Next"
+        title="From first call to live service with hands-on onboarding."
+        description="Our specialists guide menu setup, thermal printer checks, QR standee exports, and staff role configuration."
+        gallery={[...SHOWCASE_GALLERIES.contact]}
+      />
     </PublicSiteLayout>
   );
 }
@@ -1918,6 +1950,13 @@ export function FaqPageView() {
           </Link>
         </div>
       </section>
+
+      <PageClosingShowcase
+        eyebrow="Go Live Faster"
+        title="See how outlets launch QR menus, security roles, and table resets."
+        description="Everything works directly in your browser on Android phones, iPads, and desktop billing counters."
+        gallery={[...SHOWCASE_GALLERIES.faq]}
+      />
     </PublicSiteLayout>
   );
 }

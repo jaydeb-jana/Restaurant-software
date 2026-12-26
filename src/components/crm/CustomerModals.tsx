@@ -296,12 +296,12 @@ export function UserDetailsOnlyModal({
               )}
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className="font-display text-lg font-bold text-stone-900 dark:text-stone-100 truncate">
+                  <div className="font-display text-lg font-bold tracking-tight text-stone-900 dark:text-stone-100 truncate">
                     {customer.fullName}
                   </div>
                   <CustomerAccessBadge customer={customer} compact />
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                <div className="flex items-center gap-2 flex-wrap text-xs text-stone-500 dark:text-stone-400 mt-1">
                   {customer.isGoogleVerified ? (
                     <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -310,95 +310,93 @@ export function UserDetailsOnlyModal({
                   ) : (
                     <span>Guest Profile</span>
                   )}
+                  <span className="text-stone-300 dark:text-stone-600">·</span>
+                  <CustomerRankBadge membershipTier={customer.membershipTier} showRegular />
                 </div>
               </div>
             </div>
 
             <div
               data-testid="readonly-profile-notice"
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 dark:text-stone-400 shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-100 dark:bg-stone-800/80 border border-stone-200/80 dark:border-stone-700/80 text-[10.5px] font-semibold text-stone-500 dark:text-stone-400 shrink-0"
             >
-              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <Lock className="w-3 h-3 shrink-0" />
               <span>View only</span>
             </div>
           </div>
 
-          {/* Read-Only Structured Dossier Rows */}
+          {/* 3-Column KPI Stat Strip */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="rounded-xl border border-amber-200/70 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 px-3 py-2.5 text-center">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-800/70 dark:text-amber-300/80">
+                Wallet
+              </div>
+              <div className="mt-1 font-display text-base sm:text-lg font-bold font-mono-num tabular-nums text-amber-800 dark:text-amber-400 truncate">
+                {formatInr(customer.walletBalanceInr || 0)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 px-3 py-2.5 text-center">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                Orders
+              </div>
+              <div className="mt-1 font-display text-base sm:text-lg font-bold font-mono-num tabular-nums text-stone-900 dark:text-stone-100 truncate">
+                {customer.orderCount}
+              </div>
+            </div>
+            <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 px-3 py-2.5 text-center">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-emerald-800/70 dark:text-emerald-300/80">
+                Total Spend
+              </div>
+              <div className="mt-1 font-display text-base sm:text-lg font-bold font-mono-num tabular-nums text-emerald-700 dark:text-emerald-400 truncate">
+                {formatInr(customer.totalSpentInr)}
+              </div>
+            </div>
+          </div>
+
+          {/* Clean Grouped Contact & Profile Card */}
           <dl
             data-testid="user-details-readonly-list"
-            className="divide-y divide-stone-100 dark:divide-stone-800/80 text-sm"
+            className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/35 divide-y divide-stone-200/60 dark:divide-stone-800/80 text-xs overflow-hidden"
           >
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">Full Name</dt>
-              <dd className="font-semibold text-stone-900 dark:text-stone-100 text-right truncate">
-                {customer.fullName}
-              </dd>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">
+            <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+              <dt className="font-medium text-stone-500 dark:text-stone-400 shrink-0">
                 WhatsApp Number
               </dt>
               <dd className="font-mono-num tabular-nums font-semibold text-stone-900 dark:text-stone-100 text-right">
                 {customer.phone || 'Not provided'}
               </dd>
             </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">
+            <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+              <dt className="font-medium text-stone-500 dark:text-stone-400 shrink-0">
                 Email Address
               </dt>
               <dd className="font-medium text-stone-900 dark:text-stone-100 text-right truncate max-w-[260px]">
                 {customer.email || 'Not provided'}
               </dd>
             </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">Joined On</dt>
-              <dd className="font-mono-num tabular-nums text-xs font-semibold text-stone-700 dark:text-stone-300 text-right">
+            <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+              <dt className="font-medium text-stone-500 dark:text-stone-400 shrink-0">
+                Joined On
+              </dt>
+              <dd className="font-mono-num tabular-nums font-medium text-stone-700 dark:text-stone-300 text-right">
                 {formatDateTime(customer.createdAt)}
               </dd>
             </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                Customer Rank
-              </dt>
-              <dd className="text-right">
-                <CustomerRankBadge membershipTier={customer.membershipTier} showRegular />
-              </dd>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                Wallet Balance
-              </dt>
-              <dd className="font-mono-num tabular-nums font-bold text-amber-800 dark:text-amber-400 text-right">
-                {formatInr(customer.walletBalanceInr || 0)}
-              </dd>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                Total Orders
-              </dt>
-              <dd className="font-mono-num tabular-nums font-semibold text-stone-900 dark:text-stone-100 text-right">
-                {customer.orderCount}
-              </dd>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                Lifetime Spend
-              </dt>
-              <dd className="font-mono-num tabular-nums font-semibold text-stone-900 dark:text-stone-100 text-right">
-                {formatInr(customer.totalSpentInr)}
-              </dd>
-            </div>
             {customer.birthday && (
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">Birthday</dt>
-                <dd className="font-mono-num tabular-nums text-xs font-semibold text-stone-800 dark:text-stone-200 text-right">
+              <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                <dt className="font-medium text-stone-500 dark:text-stone-400 shrink-0">
+                  Birthday
+                </dt>
+                <dd className="font-mono-num tabular-nums font-medium text-stone-800 dark:text-stone-200 text-right">
                   {customer.birthday}
                 </dd>
               </div>
             )}
-            <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-xs font-medium text-stone-500 dark:text-stone-400">Preferences</dt>
-              <dd className="text-xs font-medium text-stone-700 dark:text-stone-300 text-right max-w-[260px]">
+            <div className="px-4 py-2.5 flex items-start justify-between gap-4">
+              <dt className="font-medium text-stone-500 dark:text-stone-400 shrink-0">
+                Preferences
+              </dt>
+              <dd className="font-medium text-stone-700 dark:text-stone-300 text-right max-w-[260px] leading-relaxed">
                 {customer.preferences || 'No dietary notes'}
               </dd>
             </div>
@@ -408,15 +406,15 @@ export function UserDetailsOnlyModal({
           {onOpenAccessModal && (
             <div
               data-testid="user-access-control-section"
-              className="pt-4 border-t border-stone-200/80 dark:border-stone-800 space-y-3"
+              className="pt-3.5 border-t border-stone-200/80 dark:border-stone-800 space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+                <span className="text-xs font-semibold text-stone-800 dark:text-stone-200">
                   Account Access
                 </span>
                 {accessStatus === 'active' && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-900/60 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
                     Active
                   </span>
                 )}
@@ -428,7 +426,7 @@ export function UserDetailsOnlyModal({
                     type="button"
                     data-testid="open-suspend-user-btn"
                     onClick={() => onOpenAccessModal(customer, 'suspend')}
-                    className="h-10 px-3.5 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100/80 dark:hover:bg-amber-950/50 text-amber-900 dark:text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="h-10 px-3.5 rounded-xl border border-amber-300/90 dark:border-amber-800/80 bg-amber-50/80 dark:bg-amber-950/30 hover:bg-amber-100/80 dark:hover:bg-amber-950/50 text-amber-900 dark:text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Clock className="w-4 h-4 shrink-0" />
                     <span>Temporary Suspend</span>
@@ -437,7 +435,7 @@ export function UserDetailsOnlyModal({
                     type="button"
                     data-testid="open-block-user-btn"
                     onClick={() => onOpenAccessModal(customer, 'block')}
-                    className="h-10 px-3.5 rounded-xl border border-red-300 dark:border-red-900/80 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100/80 dark:hover:bg-red-950/50 text-red-700 dark:text-red-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="h-10 px-3.5 rounded-xl border border-red-200/90 dark:border-red-900/80 bg-red-50/80 dark:bg-red-950/30 hover:bg-red-100/80 dark:hover:bg-red-950/50 text-red-700 dark:text-red-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Ban className="w-4 h-4 shrink-0" />
                     <span>Block User</span>

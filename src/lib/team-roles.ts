@@ -181,6 +181,7 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
       '/tables',
       '/menu',
       '/crm',
+      '/analytics',
       '/whatsapp',
       '/integrations',
       '/ai-advisor',
@@ -210,6 +211,7 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
       '/tables',
       '/menu',
       '/crm',
+      '/analytics',
       '/whatsapp',
       '/integrations',
       '/ai-advisor',
@@ -477,7 +479,7 @@ export function canAccessRoute(
   if (matches('/whatsapp') || matches('/integrations')) {
     return permSet.has('whatsapp:manage');
   }
-  if (matches('/ai-advisor')) {
+  if (matches('/ai-advisor') || matches('/analytics')) {
     return permSet.has('analytics:view');
   }
   if (matches('/website')) {

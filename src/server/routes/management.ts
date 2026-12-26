@@ -392,6 +392,378 @@ managementRouter.get('/dashboard', async (req: AuthedRequest, res) => {
   }
 });
 
+// ---------- PROFESSIONAL ANALYTICS & BI ENDPOINT ----------
+
+managementRouter.get('/analytics', requirePermission('analytics:view'), async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const branchId = req.query.branchId ? Number(req.query.branchId) : null;
+    const { start: rangeStart, end: rangeEnd } = parseQueryDateBounds({
+      startDate: typeof req.query.startDate === 'string' ? req.query.startDate : undefined,
+      endDate: typeof req.query.endDate === 'string' ? req.query.endDate : undefined,
+      range: typeof req.query.range === 'string' ? req.query.range : undefined,
+      days: typeof req.query.days === 'string' ? req.query.days : undefined,
+    });
+
+    const [allOrders, allOrderItems, allPayments, allMenuItems, allCategories, allTables] = await Promise.all([
+      db.select().from(orders).where(eq(orders.tenantId, tenantId)).orderBy(desc(orders.createdAt)),
+      db.select().from(orderItems).where(eq(orderItems.tenantId, tenantId)),
+      db.select().from(payments).where(eq(payments.tenantId, tenantId)),
+      db.select().from(menuItems).where(eq(menuItems.tenantId, tenantId)),
+      db.select().from(menuCategories).where(eq(menuCategories.tenantId, tenantId)),
+      db.select().from(diningTables).where(eq(diningTables.tenantId, tenantId)),
+    ]);
+
+    const tableNumById = new Map<number, string>();
+    for (const tb of allTables) {
+      tableNumById.set(tb.id, String(tb.tableNumber || tb.id));
+    }
+
+    const filterBranch = <T extends { branchId: number }>(rows: T[]) =>
+      branchId && Number.isFinite(branchId) ? rows.filter((r) => r.branchId === branchId) : rows;
+
+    const scopedOrders = filterBranch(allOrders).filter((o) =>
+      isWithinDateBounds(o.createdAt, rangeStart, rangeEnd)
+    );
+    const nonCancelledOrders = scopedOrders.filter((o) => o.status !== 'cancelled');
+    const nonCancelledOrderIds = new Set(nonCancelledOrders.map((o) => o.id));
+    const scopedPayments = filterBranch(allPayments).filter(
+      (p) => p.status === 'completed' && isWithinDateBounds(p.createdAt, rangeStart, rangeEnd)
+    );
+
+    const catNameById = new Map<number, string>();
+    for (const c of allCategories) catNameById.set(c.id, c.name);
+    const menuCatByName = new Map<string, string>();
+    const menuCatById = new Map<number, string>();
+    for (const m of allMenuItems) {
+      const cname = catNameById.get(m.categoryId) || 'Uncategorized';
+      menuCatByName.set(m.name.trim().toLowerCase(), cname);
+      menuCatById.set(m.id, cname);
+    }
+
+    const orderById = new Map<number, (typeof nonCancelledOrders)[number]>();
+    for (const o of nonCancelledOrders) orderById.set(o.id, o);
+
+    // Total items sold & item-level aggregations
+    let totalItemsSold = 0;
+    const dishMap = new Map<
+      string,
+      { name: string; category: string; quantity: number; revenueInr: number; orderIds: Set<number> }
+    >();
+    const categoryMap = new Map<string, { category: string; quantity: number; revenueInr: number }>();
+    const dailyItemsMap = new Map<string, number>();
+
+    // Per-customer dish favorites map
+    const customerFavMap = new Map<
+      string,
+      {
+        name: string;
+        phone: string;
+        ordersCount: number;
+        totalSpentInr: number;
+        lastOrderAt: string;
+        dishCounts: Map<string, number>;
+        orderTypeCounts: Map<string, number>;
+      }
+    >();
+
+    for (const o of nonCancelledOrders) {
+      const phoneKey = String(o.customerPhone || '').replace(/\D/g, '').slice(-10);
+      const nameKey = String(o.customerName || '').trim() || 'Walk-in Guest';
+      const key = phoneKey || `name:${nameKey.toLowerCase()}`;
+      const existing = customerFavMap.get(key) || {
+        name: nameKey,
+        phone: phoneKey || '',
+        ordersCount: 0,
+        totalSpentInr: 0,
+        lastOrderAt: new Date(o.createdAt).toISOString(),
+        dishCounts: new Map<string, number>(),
+        orderTypeCounts: new Map<string, number>(),
+      };
+      existing.ordersCount += 1;
+      existing.totalSpentInr = roundInr(existing.totalSpentInr + (o.totalInr || 0));
+      const iso = new Date(o.createdAt).toISOString();
+      if (iso > existing.lastOrderAt) existing.lastOrderAt = iso;
+      existing.orderTypeCounts.set(
+        o.orderType,
+        (existing.orderTypeCounts.get(o.orderType) || 0) + 1
+      );
+      if (existing.name === 'Walk-in Guest' && nameKey !== 'Walk-in Guest') existing.name = nameKey;
+      customerFavMap.set(key, existing);
+    }
+
+    for (const line of allOrderItems) {
+      if (!nonCancelledOrderIds.has(line.orderId) || line.kitchenStatus === 'cancelled') continue;
+      const ord = orderById.get(line.orderId);
+      if (!ord) continue;
+      const qty = Math.max(1, Number(line.quantity) || 1);
+      const rev = Number(line.lineTotalInr) || 0;
+      totalItemsSold += qty;
+
+      const dateKey = new Date(ord.createdAt).toISOString().slice(0, 10);
+      dailyItemsMap.set(dateKey, (dailyItemsMap.get(dateKey) || 0) + qty);
+
+      const category =
+        (line.menuItemId && menuCatById.get(line.menuItemId)) ||
+        menuCatByName.get(line.itemName.trim().toLowerCase()) ||
+        'Other';
+
+      const dCur = dishMap.get(line.itemName) || {
+        name: line.itemName,
+        category,
+        quantity: 0,
+        revenueInr: 0,
+        orderIds: new Set<number>(),
+      };
+      dCur.quantity += qty;
+      dCur.revenueInr = roundInr(dCur.revenueInr + rev);
+      dCur.orderIds.add(line.orderId);
+      dishMap.set(line.itemName, dCur);
+
+      const cCur = categoryMap.get(category) || { category, quantity: 0, revenueInr: 0 };
+      cCur.quantity += qty;
+      cCur.revenueInr = roundInr(cCur.revenueInr + rev);
+      categoryMap.set(category, cCur);
+
+      // Track customer's favorite dish
+      const phoneKey = String(ord.customerPhone || '').replace(/\D/g, '').slice(-10);
+      const nameKey = String(ord.customerName || '').trim() || 'Walk-in Guest';
+      const custKey = phoneKey || `name:${nameKey.toLowerCase()}`;
+      const custRec = customerFavMap.get(custKey);
+      if (custRec) {
+        custRec.dishCounts.set(line.itemName, (custRec.dishCounts.get(line.itemName) || 0) + qty);
+      }
+    }
+
+    const totalRevenueInr = roundInr(nonCancelledOrders.reduce((s, o) => s + (o.totalInr || 0), 0));
+    const collectedRevenueInr = roundInr(scopedPayments.reduce((s, p) => s + (p.amountInr || 0), 0));
+    const completedOrders = scopedOrders.filter((o) => o.status === 'completed').length;
+    const cancelledOrders = scopedOrders.filter((o) => o.status === 'cancelled').length;
+    const avgOrderValueInr =
+      nonCancelledOrders.length > 0 ? roundInr(totalRevenueInr / nonCancelledOrders.length) : 0;
+
+    // Daily breakdown
+    const dailyMap = new Map<
+      string,
+      {
+        date: string;
+        orders: number;
+        completedOrders: number;
+        cancelledOrders: number;
+        revenueInr: number;
+        customerKeys: Set<string>;
+      }
+    >();
+    for (const o of scopedOrders) {
+      const dateKey = new Date(o.createdAt).toISOString().slice(0, 10);
+      const cur = dailyMap.get(dateKey) || {
+        date: dateKey,
+        orders: 0,
+        completedOrders: 0,
+        cancelledOrders: 0,
+        revenueInr: 0,
+        customerKeys: new Set<string>(),
+      };
+      cur.orders += 1;
+      if (o.status === 'completed') cur.completedOrders += 1;
+      if (o.status === 'cancelled') {
+        cur.cancelledOrders += 1;
+      } else {
+        cur.revenueInr = roundInr(cur.revenueInr + (o.totalInr || 0));
+        const ck =
+          String(o.customerPhone || '').replace(/\D/g, '').slice(-10) ||
+          String(o.customerName || 'guest').toLowerCase();
+        cur.customerKeys.add(ck);
+      }
+      dailyMap.set(dateKey, cur);
+    }
+
+    const dailyBreakdown = Array.from(dailyMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => {
+        const validOrders = d.orders - d.cancelledOrders;
+        return {
+          date: d.date,
+          orders: d.orders,
+          completedOrders: d.completedOrders,
+          cancelledOrders: d.cancelledOrders,
+          revenueInr: d.revenueInr,
+          itemsSold: dailyItemsMap.get(d.date) || 0,
+          uniqueCustomers: d.customerKeys.size,
+          avgOrderValueInr: validOrders > 0 ? roundInr(d.revenueInr / validOrders) : 0,
+        };
+      });
+
+    // Hourly distribution (0-23)
+    const hourlyBuckets = Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      label:
+        hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`,
+      orders: 0,
+      revenueInr: 0,
+    }));
+    const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const weekdayBuckets = weekdayNames.map((day) => ({ day, orders: 0, revenueInr: 0 }));
+
+    for (const o of nonCancelledOrders) {
+      const dt = new Date(o.createdAt);
+      const hr = dt.getHours();
+      hourlyBuckets[hr].orders += 1;
+      hourlyBuckets[hr].revenueInr = roundInr(hourlyBuckets[hr].revenueInr + (o.totalInr || 0));
+      const wd = dt.getDay();
+      weekdayBuckets[wd].orders += 1;
+      weekdayBuckets[wd].revenueInr = roundInr(weekdayBuckets[wd].revenueInr + (o.totalInr || 0));
+    }
+
+    const peakHourObj = [...hourlyBuckets].sort((a, b) => b.orders - a.orders)[0];
+    const peakDayObj = [...weekdayBuckets].sort((a, b) => b.revenueInr - a.revenueInr)[0];
+
+    // Dishes ranked
+    const totalDishRevenue = Array.from(dishMap.values()).reduce((s, d) => s + d.revenueInr, 0);
+    const topDishes = Array.from(dishMap.values())
+      .map((d) => ({
+        name: d.name,
+        category: d.category,
+        quantity: d.quantity,
+        revenueInr: d.revenueInr,
+        ordersCount: d.orderIds.size,
+        avgPriceInr: d.quantity > 0 ? roundInr(d.revenueInr / d.quantity) : 0,
+        sharePercent: totalDishRevenue > 0 ? Math.round((d.revenueInr / totalDishRevenue) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenueInr - a.revenueInr);
+
+    const categoryBreakdown = Array.from(categoryMap.values())
+      .map((c) => ({
+        ...c,
+        sharePercent: totalDishRevenue > 0 ? Math.round((c.revenueInr / totalDishRevenue) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenueInr - a.revenueInr);
+
+    // Order type breakdown
+    const orderTypeMap = new Map<string, { type: string; count: number; revenueInr: number }>();
+    for (const o of nonCancelledOrders) {
+      const label = o.orderType.replace(/_/g, ' ');
+      const prev = orderTypeMap.get(label) || { type: label, count: 0, revenueInr: 0 };
+      prev.count += 1;
+      prev.revenueInr = roundInr(prev.revenueInr + (o.totalInr || 0));
+      orderTypeMap.set(label, prev);
+    }
+    const orderTypeBreakdown = Array.from(orderTypeMap.values())
+      .map((v) => ({
+        ...v,
+        sharePercent: totalRevenueInr > 0 ? Math.round((v.revenueInr / totalRevenueInr) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenueInr - a.revenueInr);
+
+    // Payment method breakdown
+    const payMap = new Map<string, { method: string; count: number; amountInr: number }>();
+    for (const p of scopedPayments) {
+      const method = String(p.method || 'other').toUpperCase();
+      const prev = payMap.get(method) || { method, count: 0, amountInr: 0 };
+      prev.count += 1;
+      prev.amountInr = roundInr(prev.amountInr + (p.amountInr || 0));
+      payMap.set(method, prev);
+    }
+    const paymentBreakdown = Array.from(payMap.values())
+      .map((v) => ({
+        ...v,
+        sharePercent:
+          collectedRevenueInr > 0 ? Math.round((v.amountInr / collectedRevenueInr) * 100) : 0,
+      }))
+      .sort((a, b) => b.amountInr - a.amountInr);
+
+    // Customer Favorites list
+    const customerFavorites = Array.from(customerFavMap.values())
+      .map((c) => {
+        let favoriteDish = '—';
+        let favoriteDishCount = 0;
+        for (const [dish, cnt] of c.dishCounts.entries()) {
+          if (cnt > favoriteDishCount) {
+            favoriteDish = dish;
+            favoriteDishCount = cnt;
+          }
+        }
+        let favoriteOrderType = '—';
+        let maxTypeCount = 0;
+        for (const [type, cnt] of c.orderTypeCounts.entries()) {
+          if (cnt > maxTypeCount) {
+            favoriteOrderType = type.replace(/_/g, ' ');
+            maxTypeCount = cnt;
+          }
+        }
+        return {
+          name: c.name,
+          phone: c.phone,
+          ordersCount: c.ordersCount,
+          totalSpentInr: c.totalSpentInr,
+          avgOrderValueInr: c.ordersCount > 0 ? roundInr(c.totalSpentInr / c.ordersCount) : 0,
+          favoriteDish,
+          favoriteDishCount,
+          favoriteOrderType,
+          lastOrderAt: c.lastOrderAt,
+        };
+      })
+      .sort((a, b) => b.totalSpentInr - a.totalSpentInr)
+      .slice(0, 60);
+
+    const uniqueCustomers = customerFavMap.size;
+    const repeatCustomers = Array.from(customerFavMap.values()).filter((c) => c.ordersCount > 1).length;
+
+    // Table performance
+    const tableMap = new Map<string, { tableNumber: string; ordersCount: number; revenueInr: number }>();
+    for (const o of nonCancelledOrders) {
+      const resolvedTable =
+        (o.tableId ? tableNumById.get(o.tableId) : '') || String(o.customTableLabel || '').trim();
+      if (!resolvedTable) continue;
+      const tnum = resolvedTable.trim();
+      const prev = tableMap.get(tnum) || { tableNumber: tnum, ordersCount: 0, revenueInr: 0 };
+      prev.ordersCount += 1;
+      prev.revenueInr = roundInr(prev.revenueInr + (o.totalInr || 0));
+      tableMap.set(tnum, prev);
+    }
+    const tablePerformance = Array.from(tableMap.values())
+      .map((t) => ({
+        ...t,
+        avgOrderValueInr: t.ordersCount > 0 ? roundInr(t.revenueInr / t.ordersCount) : 0,
+      }))
+      .sort((a, b) => b.revenueInr - a.revenueInr)
+      .slice(0, 25);
+
+    res.json({
+      summary: {
+        totalRevenueInr,
+        collectedRevenueInr,
+        totalOrders: scopedOrders.length,
+        completedOrders,
+        cancelledOrders,
+        avgOrderValueInr,
+        totalItemsSold,
+        uniqueCustomers,
+        repeatCustomers,
+        repeatRatePercent:
+          uniqueCustomers > 0 ? Math.round((repeatCustomers / uniqueCustomers) * 100) : 0,
+        peakHourLabel: peakHourObj && peakHourObj.orders > 0 ? peakHourObj.label : '—',
+        peakHourOrders: peakHourObj?.orders || 0,
+        peakDayLabel: peakDayObj && peakDayObj.revenueInr > 0 ? peakDayObj.day : '—',
+        topDishName: topDishes[0]?.name || '—',
+        topDishQty: topDishes[0]?.quantity || 0,
+      },
+      dailyBreakdown,
+      hourlyDistribution: hourlyBuckets,
+      weekdayDistribution: weekdayBuckets,
+      topDishes,
+      categoryBreakdown,
+      orderTypeBreakdown,
+      paymentBreakdown,
+      customerFavorites,
+      tablePerformance,
+    });
+  } catch (error) {
+    console.error('Analytics aggregation failed:', error);
+    res.status(500).json({ error: 'Failed to load analytics report.' });
+  }
+});
+
 // ---------- MENU CATALOG, LIVE AVAILABILITY & RECIPES ----------
 
 managementRouter.get('/menu', async (req: AuthedRequest, res) => {

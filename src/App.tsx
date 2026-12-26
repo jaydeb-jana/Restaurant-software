@@ -23,6 +23,7 @@ import { MenuCatalogView } from './views/MenuCatalogView';
 import { CrmLoyaltyView } from './views/CrmLoyaltyView';
 import { QrCustomerView } from './views/QrCustomerView';
 import { AiAssistantView } from './views/AiAssistantView';
+import { AnalyticsView } from './views/AnalyticsView';
 import { WhatsAppView } from './views/WhatsAppView';
 import { WebsiteView } from './views/WebsiteView';
 import { SettingsStorefrontView } from './views/SettingsStorefrontView';
@@ -811,6 +812,7 @@ function AuthenticatedWorkspace() {
           element={guardRoute('/whatsapp', <WhatsAppView tenant={tenant} defaultTab="whatsapp" />)}
         />
         <Route path="/ai-advisor" element={guardRoute('/ai-advisor', <AiAssistantView />)} />
+        <Route path="/analytics" element={guardRoute('/analytics', <AnalyticsView />)} />
         <Route
           path="/website"
           element={guardRoute('/website', <WebsiteView tenant={tenant} />)}

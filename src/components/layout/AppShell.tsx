@@ -25,6 +25,7 @@ import {
   LifeBuoy,
   Settings,
   Blocks,
+  BarChart3,
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { useQueryClient } from '@tanstack/react-query';
@@ -71,6 +72,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
       { to: '/crm', label: 'Users & Wallets', icon: Users },
+      { to: '/analytics', label: 'Analytics', icon: BarChart3 },
       { to: '/integrations', label: 'Integrations', icon: Blocks },
       { to: '/ai-advisor', label: 'AI Advisor', icon: Sparkles },
     ],

@@ -33,6 +33,29 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  /* Restore pointer (hand) cursor on all clickable controls in Tailwind v4 */
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="link"]:not([aria-disabled="true"]),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="submit"]:not(:disabled),
+  input[type="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
 }
 
 /* Custom subtle scrollbars for dense POS & KDS panels */

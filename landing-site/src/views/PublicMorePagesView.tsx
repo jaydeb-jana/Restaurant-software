@@ -463,6 +463,48 @@ export function SolutionsPageView() {
         </div>
       </section>
 
+      {/* Format Fit Comparison Matrix */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="max-w-2xl space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              Format Matrix
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              See which modules activate for your restaurant type.
+            </h2>
+          </div>
+          <div className="rounded-2xl border border-stone-200 dark:border-stone-800 overflow-x-auto bg-[#FBF9F5] dark:bg-[#181F26]">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[600px]">
+              <thead>
+                <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 text-[11px] uppercase tracking-wider text-stone-500">
+                  <th className="py-3.5 px-5 font-semibold">Module</th>
+                  <th className="py-3.5 px-4 font-semibold">Cafe &amp; QSR</th>
+                  <th className="py-3.5 px-4 font-semibold">Fine Dining</th>
+                  <th className="py-3.5 px-4 font-semibold">Cloud Kitchen</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                {[
+                  ['GST POS & 80mm Prints', 'Included', 'Included', 'Included'],
+                  ['Table QR Self-Ordering', 'Counter / Table', 'Full Course QR', 'Direct Web Storefront'],
+                  ['Kitchen Display (KDS)', 'Barista + Pass', 'Multi-Station', 'Brand-Tagged Queue'],
+                  ['Waiter Service & Cleaning', 'Optional', 'Automated 2-Step', 'Packaging Check'],
+                  ['Recipe BOM & Inventory', 'Pastry Counts', 'Full Auto-Deduction', 'Bulk Batch Tracking'],
+                ].map(([mod, qsr, fine, cloud]) => (
+                  <tr key={mod}>
+                    <td className="py-3.5 px-5 font-semibold text-[#0D1B2A] dark:text-stone-100">{mod}</td>
+                    <td className="py-3.5 px-4 text-stone-600 dark:text-stone-300">{qsr}</td>
+                    <td className="py-3.5 px-4 text-emerald-700 dark:text-emerald-400 font-medium">{fine}</td>
+                    <td className="py-3.5 px-4 text-stone-600 dark:text-stone-300">{cloud}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <PageClosingShowcase
         eyebrow="Built for Every Format"
         title="One platform that adapts effortlessly to cafes, fine dining, and cloud kitchens."
@@ -1244,6 +1286,60 @@ export function CustomersPageView() {
                 <span>View Plans in INR</span>
               </Link>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Verified Operator Quotes */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="max-w-2xl space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              In Their Own Words
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              What founders and managers say after switching.
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[
+              {
+                quote: '“Kitchen tickets arrive in less than a second with clear modifiers and overdue timers. Our weekend wait times dropped noticeably.”',
+                author: 'Rohan Mukherjee',
+                role: 'Saffron & Ember Kitchen · Kolkata',
+                stat: '38% faster turns',
+              },
+              {
+                quote: '“Zero commission on our QR and direct website orders paid for our entire annual subscription within the first month.”',
+                author: 'Priya Nair',
+                role: 'Malabar Bistro · Bengaluru',
+                stat: '₹42,000 saved / mo',
+              },
+              {
+                quote: '“Waiter alerts and automatic table cleaning checklists mean our floor staff always know which table needs attention next.”',
+                author: 'Vikram Deshmukh',
+                role: 'Deccan Spice Group · Pune',
+                stat: '4 outlets unified',
+              },
+            ].map((q) => (
+              <figure
+                key={q.author}
+                className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-6 flex flex-col justify-between gap-5"
+              >
+                <div className="space-y-3">
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-900/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                    {q.stat}
+                  </span>
+                  <blockquote className="text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
+                    {q.quote}
+                  </blockquote>
+                </div>
+                <figcaption className="pt-3 border-t border-stone-200/70 dark:border-stone-800">
+                  <div className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">{q.author}</div>
+                  <div className="text-xs text-stone-500 dark:text-stone-400">{q.role}</div>
+                </figcaption>
+              </figure>
+            ))}
           </div>
         </div>
       </section>

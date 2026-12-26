@@ -171,6 +171,63 @@ const COMPARISON_ROWS: Array<{
 
 const SAVINGS_PRESETS = [100_000, 300_000, 600_000, 1_200_000];
 
+const FALLBACK_PLANS: SubscriptionPlan[] = [
+  {
+    id: 1,
+    code: 'starter',
+    name: 'Starter Cafe',
+    tagline: 'For single-outlet cafes and quick-service kitchens',
+    monthlyPriceInr: 2499,
+    yearlyPriceInr: 23990,
+    maxBranches: 1,
+    maxStaff: 12,
+    maxOrdersPerMonth: 2500,
+    featuresJson: [
+      'POS Billing & GST Invoices',
+      'QR Table Ordering Menu',
+      'Kitchen Display System (KDS)',
+      'Basic Inventory Alerts',
+    ],
+  },
+  {
+    id: 2,
+    code: 'growth',
+    name: 'Growth Dining',
+    tagline: 'For multi-branch restaurants and full-service dining rooms',
+    monthlyPriceInr: 5999,
+    yearlyPriceInr: 57590,
+    maxBranches: 5,
+    maxStaff: 60,
+    maxOrdersPerMonth: 15000,
+    featuresJson: [
+      'Everything in Starter',
+      'Multi-Branch Operations & Analytics',
+      'Recipe-Based Auto Inventory Deduction',
+      'Table Cleaning Automation & Waiter App',
+      'CRM, Loyalty Points & Coupon Engine',
+      'AI Business Intelligence Assistant',
+    ],
+  },
+  {
+    id: 3,
+    code: 'enterprise',
+    name: 'Enterprise Chain',
+    tagline: 'For restaurant groups, cloud kitchens, and hospitality brands',
+    monthlyPriceInr: 14999,
+    yearlyPriceInr: 143990,
+    maxBranches: 50,
+    maxStaff: 500,
+    maxOrdersPerMonth: 100000,
+    featuresJson: [
+      'Everything in Growth',
+      'Custom Subdomain & Storefront Website',
+      'Priority WhatsApp & Dedicated Support',
+      'Consolidated Group P&L Reporting',
+      'Role-Isolated Staff Permissions (RBAC)',
+    ],
+  },
+];
+
 export function FeaturesPageView() {
   return (
     <PublicSiteLayout activePage="features">
@@ -403,6 +460,74 @@ export function FeaturesPageView() {
         </div>
       </section>
 
+      {/* Deep-Dive Capabilities Architecture */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-16 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="max-w-2xl space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              End-to-End Architecture
+            </div>
+            <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              Three operational layers working together automatically.
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[
+              {
+                tag: '01 · Front of House',
+                title: 'Guest Ordering & Fast Billing',
+                points: [
+                  'Mobile-first QR table ordering with modifiers & dietary filters',
+                  'Split-second POS billing with automatic 5% / 12% / 18% GST slabs',
+                  'Dynamic UPI QR generation with UTR tracking on every bill',
+                  '80mm thermal KOT & customer receipt formatting out of the box',
+                ],
+              },
+              {
+                tag: '02 · Kitchen & Floor',
+                title: 'Zero-Chaos Service Execution',
+                points: [
+                  'Color-coded KDS timers highlighting overdue & rush tickets',
+                  'Spoken voice soundbox alerts for new & ready orders',
+                  'Two-step Waiter Service: Pickup at Pass → Mark Delivered',
+                  'Automatic table cleaning queue triggered upon checkout',
+                ],
+              },
+              {
+                tag: '03 · Back Office & Growth',
+                title: 'Control, Security & Retention',
+                points: [
+                  'Customer wallets, loyalty points, coupons & feedback tracking',
+                  'Anti-fraud order risk guard to stop fake QR orders',
+                  '6 isolated RBAC staff roles with timestamped audit logs',
+                  'Multi-branch P&L analytics & branded storefront websites',
+                ],
+              },
+            ].map((pillar) => (
+              <div
+                key={pillar.tag}
+                className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-6 sm:p-7 space-y-4"
+              >
+                <div className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400">
+                  {pillar.tag}
+                </div>
+                <h3 className="font-display text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                  {pillar.title}
+                </h3>
+                <ul className="space-y-2.5 text-xs sm:text-sm text-stone-600 dark:text-stone-300">
+                  {pillar.points.map((pt) => (
+                    <li key={pt} className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <span>{pt}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <PageClosingShowcase
         eyebrow="Platform in Action"
         title="Designed to keep kitchen, counter, and floor in complete sync."
@@ -425,9 +550,10 @@ export function PricingPageView() {
       if (!res.ok) throw new Error('Unable to load plans');
       return res.json();
     },
+    retry: 0,
   });
 
-  const plans = data?.plans || [];
+  const plans = data?.plans?.length ? data.plans : FALLBACK_PLANS;
   const aggregatorFeeEstimate = Math.round(monthlyDirectSales * 0.22);
   const growthMonthlyFee = 5999;
   const netMonthlySavings = Math.max(0, aggregatorFeeEstimate - growthMonthlyFee);
@@ -773,6 +899,60 @@ export function PricingPageView() {
           >
             Contact Sales
           </Link>
+        </div>
+      </section>
+
+      {/* Trust Guarantees & Plan Selection Guide */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { label: 'Setup Fee', value: '₹0', note: 'Self-serve launch included' },
+              { label: 'Order Commission', value: '0%', note: 'Keep 100% of direct sales' },
+              { label: 'Contract Lock-In', value: 'None', note: 'Upgrade or cancel anytime' },
+              { label: 'Live Activation', value: '< 30 min', note: 'Works on existing tablets' },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-5"
+              >
+                <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-stone-500 dark:text-stone-400">
+                  {item.label}
+                </div>
+                <div className="font-mono-num text-2xl font-bold text-[#0D1B2A] dark:text-stone-100 mt-1">
+                  {item.value}
+                </div>
+                <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">{item.note}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {[
+              {
+                plan: 'Choose Starter Cafe if...',
+                desc: 'You run a single cafe, bakery, or quick-service counter and need fast GST billing, QR table ordering, and KDS without extra complexity.',
+              },
+              {
+                plan: 'Choose Growth Dining if...',
+                desc: 'You operate 2–5 busy dining rooms and want recipe inventory deduction, Waiter Service alerts, customer wallets, coupons, and AI insights.',
+              },
+              {
+                plan: 'Choose Enterprise Chain if...',
+                desc: 'You manage 6–50+ cloud kitchens or restaurant brands needing custom subdomains, priority WhatsApp support, and group P&L reporting.',
+              },
+            ].map((guide) => (
+              <div
+                key={guide.plan}
+                className="rounded-xl border border-stone-200 dark:border-stone-800 p-5 space-y-2 bg-white dark:bg-[#181F26]"
+              >
+                <div className="text-sm font-bold text-amber-800 dark:text-amber-400">{guide.plan}</div>
+                <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  {guide.desc}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -1381,6 +1561,30 @@ export function ContactPageView() {
                 <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                   {step.detail}
                 </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Support SLA & Languages Strip */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-12 sm:py-14">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { value: '< 2 hrs', label: 'Average response time' },
+              { value: 'EN / HI / BN', label: 'Multilingual onboarding help' },
+              { value: '7 Days', label: 'Dedicated launch week support' },
+              { value: 'Free', label: 'Live screen-share walkthrough' },
+            ].map((s) => (
+              <div
+                key={s.label}
+                className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-5"
+              >
+                <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                  {s.value}
+                </div>
+                <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">{s.label}</div>
               </div>
             ))}
           </div>

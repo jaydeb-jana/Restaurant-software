@@ -395,7 +395,7 @@ const COMPARISON_ROWS = [
   { feature: 'Customer wallets, coupons & feedback', legacy: 'Not integrated', restocraft: 'Built-in CRM suite' },
 ];
 
-const HOSPITALITY_FORMATS = [
+const FORMAT_STRIP_ITEMS = [
   { label: 'Fine Dining', icon: UtensilsCrossed },
   { label: 'Cafes & Bakeries', icon: Coffee },
   { label: 'QSR Counters', icon: ShoppingBag },
@@ -601,7 +601,7 @@ export function LandingPageView() {
               Engineered for every format
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-center gap-x-7 gap-y-3">
-              {HOSPITALITY_FORMATS.map((f) => {
+              {FORMAT_STRIP_ITEMS.map((f) => {
                 const Icon = f.icon;
                 return (
                   <div

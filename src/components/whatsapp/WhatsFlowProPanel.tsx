@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { useAppStore } from '../../store/useAppStore';
+import { ModalDialog } from '../ui/Primitives';
 
 interface WhatsFlowConfigStatus {
   success: boolean;
@@ -125,6 +126,12 @@ export function WhatsFlowProPanel() {
   const [pairingCodeFormatted, setPairingCodeFormatted] = useState('');
   const [pairingHint, setPairingHint] = useState('');
   const [accountActionBusy, setAccountActionBusy] = useState<string>('');
+  const [confirmAccountAction, setConfirmAccountAction] = useState<{
+    action: 'disconnect' | 'delete';
+    code: string;
+    label: string;
+    phone: string;
+  } | null>(null);
   const pollRef = useRef<number | null>(null);
 
   // Send message state
@@ -408,11 +415,13 @@ export function WhatsFlowProPanel() {
           method: 'POST',
           body: JSON.stringify({ sessionId, logout: true }),
         });
+        setConfirmAccountAction(null);
         addToast({ type: 'info', title: `Disconnected ${sessionId}` });
       } else {
         await apiFetch(`/api/whatsflow/accounts/${encodeURIComponent(sessionId)}`, {
           method: 'DELETE',
         });
+        setConfirmAccountAction(null);
         addToast({ type: 'info', title: `Permanently deleted ${sessionId}` });
       }
       void linkedQuery.refetch();
@@ -1089,7 +1098,14 @@ export function WhatsFlowProPanel() {
                                 <button
                                   type="button"
                                   disabled={accountActionBusy === `disconnect:${code}`}
-                                  onClick={() => void handleAccountAction('disconnect', code)}
+                                  onClick={() =>
+                                    setConfirmAccountAction({
+                                      action: 'disconnect',
+                                      code,
+                                      label: acc.label || code,
+                                      phone: acc.formattedPhone || acc.phoneNumber || '',
+                                    })
+                                  }
                                   className="h-9 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
                                 >
                                   <Unlink className="w-3.5 h-3.5 shrink-0" />
@@ -1099,8 +1115,16 @@ export function WhatsFlowProPanel() {
                               <button
                                 type="button"
                                 disabled={accountActionBusy === `delete:${code}`}
-                                onClick={() => void handleAccountAction('delete', code)}
+                                onClick={() =>
+                                  setConfirmAccountAction({
+                                    action: 'delete',
+                                    code,
+                                    label: acc.label || code,
+                                    phone: acc.formattedPhone || acc.phoneNumber || '',
+                                  })
+                                }
                                 aria-label={`Delete ${code}`}
+                                title="Remove account"
                                 className="h-9 w-9 rounded-xl border border-red-200/80 dark:border-red-900/70 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center shrink-0 transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -1393,6 +1417,84 @@ export function WhatsFlowProPanel() {
           </div>
         </>
       )}
+
+      {/* Confirm Logout / Permanent Delete Account Modal */}
+      <ModalDialog
+        open={Boolean(confirmAccountAction)}
+        onClose={() => {
+          if (!accountActionBusy) setConfirmAccountAction(null);
+        }}
+        title={
+          confirmAccountAction?.action === 'delete'
+            ? 'Remove WhatsApp Account?'
+            : 'Logout WhatsApp Account?'
+        }
+        maxWidth="max-w-sm"
+      >
+        {confirmAccountAction && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-stone-50 dark:bg-stone-900/60 border border-stone-200/80 dark:border-stone-800 px-3.5 py-2.5">
+              <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                {confirmAccountAction.label}
+              </div>
+              {confirmAccountAction.phone && (
+                <div className="text-[11px] font-mono-num text-stone-500 dark:text-stone-400 mt-0.5">
+                  {confirmAccountAction.phone}
+                </div>
+              )}
+            </div>
+
+            <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+              {confirmAccountAction.action === 'delete'
+                ? 'This will permanently remove this WhatsApp account from WhatsFlow Pro and stop sending messages from it. You will need to scan the QR code again to re-add it.'
+                : 'This will log out this WhatsApp session. You can reconnect it later by scanning a fresh QR code.'}
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={Boolean(accountActionBusy)}
+                onClick={() => setConfirmAccountAction(null)}
+                className="h-9 px-3.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 disabled:opacity-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  accountActionBusy ===
+                  `${confirmAccountAction.action}:${confirmAccountAction.code}`
+                }
+                onClick={() =>
+                  void handleAccountAction(
+                    confirmAccountAction.action,
+                    confirmAccountAction.code
+                  )
+                }
+                className={`h-9 px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors ${
+                  confirmAccountAction.action === 'delete'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-stone-900 hover:bg-stone-800 dark:bg-amber-700 dark:hover:bg-amber-800'
+                }`}
+              >
+                {accountActionBusy ===
+                `${confirmAccountAction.action}:${confirmAccountAction.code}` ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : confirmAccountAction.action === 'delete' ? (
+                  <Trash2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Unlink className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {confirmAccountAction.action === 'delete'
+                    ? 'Yes, Remove Account'
+                    : 'Yes, Logout'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </section>
   );
 }

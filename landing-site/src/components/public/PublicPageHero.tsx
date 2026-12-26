@@ -83,16 +83,16 @@ export function PublicPageHero({
         </div>
 
         {metricsStrip && metricsStrip.length > 0 && (
-          <div className="mt-12 lg:mt-14 rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-white/90 dark:bg-[#181F26]/90 backdrop-blur-xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_2px_10px_rgba(28,25,23,0.03)]">
+          <div className="mt-10 lg:mt-14 rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-white/90 dark:bg-[#181F26]/90 backdrop-blur-xs grid grid-cols-2 lg:grid-cols-4 lg:divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_2px_10px_rgba(28,25,23,0.03)]">
             {metricsStrip.map((item, idx) => (
               <div
                 key={item.label}
-                className={`px-6 py-5 ${idx % 2 === 0 ? 'border-r lg:border-r-0 border-stone-100 dark:border-stone-800' : ''}`}
+                className={`px-4 py-4 sm:px-6 sm:py-5 ${idx % 2 === 0 ? 'border-r lg:border-r-0 border-stone-100 dark:border-stone-800' : ''} ${idx < 2 ? 'border-b lg:border-b-0 border-stone-100 dark:border-stone-800' : ''}`}
               >
-                <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+                <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                   {item.value}
                 </div>
-                <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
                   {item.label}
                 </div>
               </div>

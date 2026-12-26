@@ -754,12 +754,12 @@ export function IntegrationsPageView() {
             <Cpu className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 hidden sm:block" />
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <table className="w-full min-w-[560px] text-left text-xs sm:text-sm border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 text-stone-500 dark:text-stone-400">
-                  <th className="py-3 px-6 font-semibold">Hardware Category</th>
+                  <th className="py-3 px-4 sm:px-6 font-semibold">Hardware Category</th>
                   <th className="py-3 px-4 font-semibold">Tested Models &amp; Devices</th>
-                  <th className="py-3 px-6 font-semibold">Connection</th>
+                  <th className="py-3 px-4 sm:px-6 font-semibold">Connection</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -996,12 +996,12 @@ export function SecurityPageView() {
             </p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <table className="w-full min-w-[560px] text-left text-xs sm:text-sm border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 text-stone-500 dark:text-stone-400">
-                  <th className="py-3 px-6 font-semibold">Workspace Role</th>
+                  <th className="py-3 px-4 sm:px-6 font-semibold">Workspace Role</th>
                   <th className="py-3 px-4 font-semibold">Data Scope</th>
-                  <th className="py-3 px-6 font-semibold">Permitted Stations &amp; Controls</th>
+                  <th className="py-3 px-4 sm:px-6 font-semibold">Permitted Stations &amp; Controls</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -1288,12 +1288,12 @@ export function CustomersPageView() {
             </p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <table className="w-full min-w-[560px] text-left text-xs sm:text-sm border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 text-stone-500 dark:text-stone-400">
-                  <th className="py-3 px-6 font-semibold">Operational Area</th>
+                  <th className="py-3 px-4 sm:px-6 font-semibold">Operational Area</th>
                   <th className="py-3 px-4 font-semibold">Fragmented Legacy Setup</th>
-                  <th className="py-3 px-6 font-semibold text-amber-800 dark:text-amber-400">
+                  <th className="py-3 px-4 sm:px-6 font-semibold text-amber-800 dark:text-amber-400">
                     RestoCraft Unified OS
                   </th>
                 </tr>

@@ -496,7 +496,7 @@ export function LandingPageView() {
               </div>
 
               <h1
-                className="font-display text-4xl sm:text-5xl lg:text-[56px] font-extrabold tracking-[-0.03em] leading-[1.06] text-[#0D1B2A] dark:text-stone-50"
+                className="font-display text-[32px] sm:text-5xl lg:text-[56px] font-extrabold tracking-[-0.03em] leading-[1.08] sm:leading-[1.06] text-[#0D1B2A] dark:text-stone-50"
                 style={{ textWrap: 'balance' }}
               >
                 Run every table, kitchen ticket, and branch from{' '}
@@ -525,22 +525,22 @@ export function LandingPageView() {
                 </Link>
               </div>
 
-              <div className="pt-5 border-t border-stone-200/80 dark:border-stone-800 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-stone-500 dark:text-stone-400">
-                <span className="font-medium text-stone-400 dark:text-stone-500">Quick access:</span>
+              <div className="pt-5 border-t border-stone-200/80 dark:border-stone-800 flex flex-wrap items-center gap-x-3.5 gap-y-2 text-xs text-stone-500 dark:text-stone-400">
+                <span className="font-medium text-stone-400 dark:text-stone-500 w-full sm:w-auto">Quick access:</span>
                 <Link
                   to="/customer"
                   className="font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
                 >
                   Customer Portal →
                 </Link>
-                <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">·</span>
+                <span aria-hidden="true" className="hidden sm:inline text-stone-300 dark:text-stone-700">·</span>
                 <Link
                   to={`/qr/${sampleQrToken}`}
                   className="font-medium text-stone-700 dark:text-stone-300 hover:text-amber-800 dark:hover:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
                 >
                   Sample QR Menu
                 </Link>
-                <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">·</span>
+                <span aria-hidden="true" className="hidden sm:inline text-stone-300 dark:text-stone-700">·</span>
                 <Link
                   to="/create-shop"
                   className="font-medium text-stone-700 dark:text-stone-300 hover:text-amber-800 dark:hover:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
@@ -565,37 +565,37 @@ export function LandingPageView() {
             </div>
           </div>
 
-          {/* Unified Hairline 4-Column KPI Bar */}
-          <div className="mt-14 lg:mt-16 rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-white/90 dark:bg-[#181F26]/90 backdrop-blur-xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_2px_10px_rgba(28,25,23,0.03)]">
-            <div className="px-6 py-5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
-              <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+          {/* Unified Hairline 4-Column KPI Bar (Crisp 2x2 crosshair on mobile, 4-col on desktop) */}
+          <div className="mt-12 lg:mt-16 rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-white/90 dark:bg-[#181F26]/90 backdrop-blur-xs grid grid-cols-2 lg:grid-cols-4 lg:divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_2px_10px_rgba(28,25,23,0.03)]">
+            <div className="px-4 py-4 sm:px-6 sm:py-5 border-r border-b lg:border-r-0 lg:border-b-0 border-stone-100 dark:border-stone-800">
+              <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                 0% Fees
               </div>
-              <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+              <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
                 No commission on QR or web orders
               </div>
             </div>
-            <div className="px-6 py-5">
-              <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+            <div className="px-4 py-4 sm:px-6 sm:py-5 border-b lg:border-b-0 border-stone-100 dark:border-stone-800">
+              <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                 &lt; 200ms
               </div>
-              <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+              <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
                 Live sync across POS, KDS &amp; Waiter
               </div>
             </div>
-            <div className="px-6 py-5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
-              <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+            <div className="px-4 py-4 sm:px-6 sm:py-5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
+              <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                 5% GST · UPI
               </div>
-              <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+              <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
                 80mm prints &amp; dynamic QR bills
               </div>
             </div>
-            <div className="px-6 py-5">
-              <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+            <div className="px-4 py-4 sm:px-6 sm:py-5">
+              <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                 6 Roles
               </div>
-              <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+              <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
                 Isolated RBAC from Chef to Owner
               </div>
             </div>
@@ -1097,7 +1097,7 @@ export function LandingPageView() {
                 <strong className="text-stone-900 dark:text-stone-100">Rohan Deshmukh</strong> · General Manager, Saffron &amp; Ember (Bengaluru)
               </div>
 
-              <div className="grid grid-cols-3 gap-3 sm:gap-5 pt-4 border-t border-stone-200/80 dark:border-stone-800">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 pt-4 border-t border-stone-200/80 dark:border-stone-800">
                 <div>
                   <div className="font-mono-num text-base sm:text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
                     -18 min
@@ -1268,7 +1268,35 @@ export function LandingPageView() {
             </h2>
           </div>
 
-          <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-xs">
+          {/* Mobile Stacked Comparison Cards */}
+          <div className="md:hidden space-y-3">
+            {COMPARISON_ROWS.map((row) => (
+              <div
+                key={row.feature}
+                className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-4 space-y-2.5 shadow-2xs"
+              >
+                <div className="text-sm font-semibold text-[#0D1B2A] dark:text-stone-100">
+                  {row.feature}
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 dark:bg-stone-900/60 text-stone-500 dark:text-stone-400">
+                    <span className="font-medium shrink-0">Legacy:</span>
+                    <span className="text-right">{row.legacy}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/60 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-semibold">
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      <Check className="w-3.5 h-3.5" />
+                      RestoCraft:
+                    </span>
+                    <span className="text-right">{row.restocraft}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop 3-Column Comparison Table */}
+          <div className="hidden md:block rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-xs">
             <div className="grid grid-cols-12 border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 text-xs font-semibold uppercase tracking-wider">
               <div className="col-span-5 px-5 py-3.5 text-stone-500 dark:text-stone-400">Capability</div>
               <div className="col-span-3 px-4 py-3.5 text-stone-500 dark:text-stone-400">Legacy / Separate Apps</div>
@@ -1276,7 +1304,7 @@ export function LandingPageView() {
                 RestoCraft
               </div>
             </div>
-            <div className="divide-y divide-stone-100 dark:divide-stone-800/80 text-xs sm:text-sm">
+            <div className="divide-y divide-stone-100 dark:divide-stone-800/80 text-sm">
               {COMPARISON_ROWS.map((row) => (
                 <div key={row.feature} className="grid grid-cols-12 items-center">
                   <div className="col-span-5 px-5 py-4 font-medium text-[#0D1B2A] dark:text-stone-100">

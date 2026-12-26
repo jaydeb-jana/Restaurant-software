@@ -807,21 +807,21 @@ export function PricingPageView() {
             </h2>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <table className="w-full min-w-[540px] text-left text-xs sm:text-sm border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 text-stone-500 dark:text-stone-400 bg-stone-50/70 dark:bg-stone-900/40">
-                  <th className="py-3 px-6 font-semibold">Capability</th>
+                  <th className="py-3 px-4 sm:px-6 font-semibold">Capability</th>
                   <th className="py-3 px-4 font-semibold">Starter Cafe</th>
                   <th className="py-3 px-4 font-semibold text-amber-800 dark:text-amber-400">
                     Growth Dining
                   </th>
-                  <th className="py-3 px-6 font-semibold">Enterprise Chain</th>
+                  <th className="py-3 px-4 sm:px-6 font-semibold">Enterprise Chain</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                 {COMPARISON_ROWS.map((row) => (
                   <tr key={row.feature}>
-                    <td className="py-3.5 px-6 font-medium text-stone-900 dark:text-stone-100">
+                    <td className="py-3.5 px-4 sm:px-6 font-medium text-stone-900 dark:text-stone-100">
                       {row.feature}
                     </td>
                     <td className="py-3.5 px-4 text-stone-600 dark:text-stone-300 font-mono-num">
@@ -830,7 +830,7 @@ export function PricingPageView() {
                     <td className="py-3.5 px-4 text-stone-900 dark:text-stone-100 font-medium font-mono-num">
                       {row.growth}
                     </td>
-                    <td className="py-3.5 px-6 text-stone-600 dark:text-stone-300 font-mono-num">
+                    <td className="py-3.5 px-4 sm:px-6 text-stone-600 dark:text-stone-300 font-mono-num">
                       {row.enterprise}
                     </td>
                   </tr>

@@ -326,7 +326,7 @@ export function PublicSiteLayout({
       )}
       {/* Unified 3-Zone Top Bar */}
       <header className="sticky top-0 z-50 bg-[#F8F7F4]/95 dark:bg-[#0F1419]/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
           {/* Zone 1: Brand Wordmark */}
           <Link
             to="/"
@@ -339,7 +339,7 @@ export function PublicSiteLayout({
           {/* Zone 2: Clean Typography Navigation Links + Desktop More Dropdown */}
           <nav
             aria-label="Primary"
-            className="hidden md:flex items-center gap-6 lg:gap-7 text-sm font-medium text-stone-600 dark:text-stone-300"
+            className="hidden lg:flex items-center gap-5 xl:gap-7 text-sm font-medium text-stone-600 dark:text-stone-300"
           >
             {DESKTOP_PRIMARY_LINKS.map((item) => {
               const isActive = activePage === item.key;
@@ -381,7 +381,7 @@ export function PublicSiteLayout({
               {desktopMoreOpen && (
                 <div
                   data-testid="desktop-more-menu"
-                  className="absolute right-0 mt-3 w-[560px] rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161C23] shadow-xl p-4 space-y-3 z-50"
+                  className="absolute right-0 mt-3 w-[560px] max-w-[calc(100vw-2rem)] rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161C23] shadow-xl p-4 space-y-3 z-50"
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {DESKTOP_MORE_ITEMS.map((item) => {
@@ -451,7 +451,7 @@ export function PublicSiteLayout({
           </nav>
 
           {/* Zone 3: Theme + Auth Actions + Mobile Drawer Button */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
@@ -470,7 +470,7 @@ export function PublicSiteLayout({
 
             <Link
               to="/register"
-              className="px-3.5 sm:px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="px-3 sm:px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               Register
             </Link>
@@ -481,7 +481,7 @@ export function PublicSiteLayout({
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileMenuOpen}
               data-testid="public-mobile-menu-btn"
-              className={`md:hidden w-10 h-10 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+              className={`lg:hidden w-10 h-10 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
                 mobileMenuOpen
                   ? 'border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
                   : 'border-stone-200 dark:border-stone-700 bg-white/80 dark:bg-stone-900/80 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800'
@@ -495,7 +495,7 @@ export function PublicSiteLayout({
 
       {/* Mobile Full-Overlay Navigation Sheet (does NOT push page content down) */}
       {mobileMenuOpen && (
-        <div className="md:hidden fixed inset-x-0 top-16 bottom-0 z-40">
+        <div className="lg:hidden fixed inset-x-0 top-16 bottom-0 z-40">
           <div
             aria-hidden="true"
             onClick={() => setMobileMenuOpen(false)}

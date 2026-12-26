@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
+import { whatsflowRouter } from './whatsflow.ts';
 import { db } from '../../db/index.ts';
 import {
   tenants,
@@ -4200,6 +4201,9 @@ managementRouter.post('/ai/assistant', async (req: AuthedRequest, res) => {
 });
 
 // ---------- WHATSAPP ACCOUNT LINKING & INTEGRATION ----------
+
+// WhatsFlow Pro Headless WhatsApp REST API Proxy (server-side PIN protection)
+managementRouter.use('/whatsflow', requirePermission('whatsapp:manage'), whatsflowRouter);
 
 function getTenantWhatsAppSecrets(socialJson: unknown): {
   officialAccessToken: string;

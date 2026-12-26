@@ -1,0 +1,1128 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Copy,
+  FileText,
+  History,
+  Image as ImageIcon,
+  Loader2,
+  MessageSquare,
+  Mic,
+  Paperclip,
+  Phone,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Send,
+  Shuffle,
+  Trash2,
+  Unlink,
+  Video,
+  X,
+} from 'lucide-react';
+import { apiFetch } from '../../lib/api';
+import { useAppStore } from '../../store/useAppStore';
+
+interface WhatsFlowConfigStatus {
+  success: boolean;
+  configured: boolean;
+  baseUrlConfigured: boolean;
+  pinConfigured: boolean;
+  baseUrl: string;
+}
+
+interface LinkedAccount {
+  code?: string;
+  senderAccount?: string;
+  sessionId?: string;
+  slot?: number;
+  label?: string;
+  phoneNumber?: string;
+  formattedPhone?: string;
+  name?: string;
+  status?: string;
+  connected?: boolean;
+}
+
+interface LinkedResponse {
+  success?: boolean;
+  randomSendEnabled?: boolean;
+  totalLinked?: number;
+  totalConnected?: number;
+  accounts?: LinkedAccount[];
+}
+
+interface LinkQrResponse {
+  success?: boolean;
+  connected?: boolean;
+  qrReady?: boolean;
+  sessionId?: string;
+  slot?: number;
+  label?: string;
+  qrCode?: string;
+  qrDataUrl?: string;
+  qrExpirySeconds?: number;
+  error?: string;
+}
+
+interface LinkPhoneResponse {
+  success?: boolean;
+  sessionId?: string;
+  slot?: number;
+  label?: string;
+  code?: string;
+  formattedCode?: string;
+  expiresInSeconds?: number;
+  error?: string;
+}
+
+type SendMediaType = 'text' | 'image' | 'video' | 'audio' | 'document';
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read selected file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function getAccountCode(acc: LinkedAccount): string {
+  return acc.code || acc.senderAccount || acc.sessionId || (acc.slot ? `account_${acc.slot}` : '');
+}
+
+export function WhatsFlowProPanel() {
+  const qc = useQueryClient();
+  const addToast = useAppStore((s) => s.addToast);
+
+  const [sectionTab, setSectionTab] = useState<'accounts' | 'send' | 'history'>('accounts');
+
+  // Linking state
+  const [linkMode, setLinkMode] = useState<'qr' | 'phone'>('qr');
+  const [linkingBusy, setLinkingBusy] = useState(false);
+  const [activePairingSession, setActivePairingSession] = useState<string>('');
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [countryCode, setCountryCode] = useState('91');
+  const [pairingCodeFormatted, setPairingCodeFormatted] = useState('');
+  const [pairingHint, setPairingHint] = useState('');
+  const [accountActionBusy, setAccountActionBusy] = useState<string>('');
+  const pollRef = useRef<number | null>(null);
+
+  // Send message state
+  const [recipient, setRecipient] = useState('');
+  const [messageType, setMessageType] = useState<SendMediaType>('text');
+  const [content, setContent] = useState('');
+  const [senderAccount, setSenderAccount] = useState(''); // '' = global toggle, 'random' = force random, or account_X
+  const [customFileName, setCustomFileName] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const [lastSendResult, setLastSendResult] = useState<{
+    senderAccount?: string;
+    senderPhone?: string;
+    selectionMode?: string;
+  } | null>(null);
+
+  // History state
+  const [historyMode, setHistoryMode] = useState<'conversations' | 'history'>('conversations');
+  const [historySearch, setHistorySearch] = useState('');
+  const [selectedRecipient, setSelectedRecipient] = useState('');
+
+  // Config check
+  const configQuery = useQuery<WhatsFlowConfigStatus>({
+    queryKey: ['whatsflow-config'],
+    queryFn: () => apiFetch('/api/whatsflow/config'),
+  });
+
+  const isConfigured = Boolean(configQuery.data?.configured);
+
+  const linkedQuery = useQuery<LinkedResponse>({
+    queryKey: ['whatsflow-linked'],
+    queryFn: () => apiFetch('/api/whatsflow/linked'),
+    enabled: isConfigured,
+    retry: 0,
+  });
+
+  const statsQuery = useQuery<Record<string, unknown>>({
+    queryKey: ['whatsflow-stats'],
+    queryFn: () => apiFetch('/api/whatsflow/stats'),
+    enabled: isConfigured,
+    retry: 0,
+  });
+
+  const randomQuery = useQuery<{ success?: boolean; randomSendEnabled?: boolean; enabled?: boolean }>({
+    queryKey: ['whatsflow-random-send'],
+    queryFn: () => apiFetch('/api/whatsflow/random-send'),
+    enabled: isConfigured,
+    retry: 0,
+  });
+
+  const conversationsQuery = useQuery<Record<string, unknown>>({
+    queryKey: ['whatsflow-conversations', historySearch],
+    queryFn: () =>
+      apiFetch(
+        `/api/whatsflow/messages/conversations${
+          historySearch.trim() ? `?search=${encodeURIComponent(historySearch.trim())}` : ''
+        }`
+      ),
+    enabled: isConfigured && sectionTab === 'history' && historyMode === 'conversations',
+    retry: 0,
+  });
+
+  const threadQuery = useQuery<Record<string, unknown>>({
+    queryKey: ['whatsflow-thread', selectedRecipient],
+    queryFn: () =>
+      apiFetch(`/api/whatsflow/messages/conversation/${encodeURIComponent(selectedRecipient)}`),
+    enabled: isConfigured && sectionTab === 'history' && Boolean(selectedRecipient),
+    retry: 0,
+  });
+
+  const historyListQuery = useQuery<Record<string, unknown>>({
+    queryKey: ['whatsflow-history', historySearch],
+    queryFn: () =>
+      apiFetch(
+        `/api/whatsflow/messages/history${
+          historySearch.trim() ? `?search=${encodeURIComponent(historySearch.trim())}` : ''
+        }`
+      ),
+    enabled: isConfigured && sectionTab === 'history' && historyMode === 'history',
+    retry: 0,
+  });
+
+  const clearPairingPoll = () => {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearPairingPoll();
+  }, []);
+
+  const startPairingPoll = (sessionId: string) => {
+    clearPairingPoll();
+    pollRef.current = window.setInterval(async () => {
+      try {
+        const res = await apiFetch<{ connected?: boolean; status?: string; data?: { connected?: boolean } }>(
+          `/api/whatsflow/accounts/${encodeURIComponent(sessionId)}`
+        );
+        const connected = Boolean(res?.connected || res?.data?.connected || res?.status === 'connected');
+        if (connected) {
+          clearPairingPoll();
+          setActivePairingSession('');
+          setQrDataUrl('');
+          setPairingCodeFormatted('');
+          setPairingHint('');
+          addToast({ type: 'success', title: `WhatsApp connected (${sessionId})` });
+          void qc.invalidateQueries({ queryKey: ['whatsflow-linked'] });
+          void qc.invalidateQueries({ queryKey: ['whatsflow-stats'] });
+        }
+      } catch {
+        // keep polling silently until connected or cancelled
+      }
+    }, 2500);
+  };
+
+  const handleRefreshAll = () => {
+    void configQuery.refetch();
+    if (isConfigured) {
+      void linkedQuery.refetch();
+      void statsQuery.refetch();
+      void randomQuery.refetch();
+    }
+  };
+
+  const handleStartQrLink = async (existingSessionId?: string) => {
+    setLinkingBusy(true);
+    setPairingCodeFormatted('');
+    setPairingHint('');
+    try {
+      const res = await apiFetch<LinkQrResponse>('/api/whatsflow/link/qr', {
+        method: 'POST',
+        body: JSON.stringify(
+          existingSessionId ? { sessionId: existingSessionId, forceFresh: true } : {}
+        ),
+      });
+      if (res.connected) {
+        addToast({ type: 'success', title: 'WhatsApp account is already connected.' });
+        void linkedQuery.refetch();
+        return;
+      }
+      const sid = res.sessionId || existingSessionId || '';
+      setActivePairingSession(sid);
+      setQrDataUrl(res.qrDataUrl || (sid ? `/api/whatsflow/qr/${encodeURIComponent(sid)}` : ''));
+      setPairingHint(
+        res.qrExpirySeconds
+          ? `Scan with WhatsApp → Linked Devices (expires in ~${res.qrExpirySeconds}s)`
+          : 'Scan with WhatsApp → Linked Devices → Link a Device'
+      );
+      if (sid) startPairingPoll(sid);
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Failed to generate WhatsFlow QR',
+        description: err instanceof Error ? err.message : 'Check API connection.',
+      });
+    } finally {
+      setLinkingBusy(false);
+    }
+  };
+
+  const handleStartPhoneLink = async () => {
+    if (!phoneInput.trim()) {
+      addToast({ type: 'error', title: 'Enter your WhatsApp phone number first.' });
+      return;
+    }
+    setLinkingBusy(true);
+    setQrDataUrl('');
+    setPairingHint('');
+    try {
+      const res = await apiFetch<LinkPhoneResponse>('/api/whatsflow/link/phone', {
+        method: 'POST',
+        body: JSON.stringify({
+          phoneNumber: phoneInput.trim(),
+          countryCode: countryCode.trim() || '91',
+        }),
+      });
+      const sid = res.sessionId || '';
+      setActivePairingSession(sid);
+      setPairingCodeFormatted(res.formattedCode || res.code || '');
+      setPairingHint('Open WhatsApp → Linked Devices → Link a Device → Link with phone number instead.');
+      if (sid) startPairingPoll(sid);
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Failed to generate pairing code',
+        description: err instanceof Error ? err.message : 'Check API connection.',
+      });
+    } finally {
+      setLinkingBusy(false);
+    }
+  };
+
+  const handleCancelPairing = async () => {
+    if (!activePairingSession) return;
+    const sid = activePairingSession;
+    clearPairingPoll();
+    try {
+      await apiFetch(`/api/whatsflow/pairing/${encodeURIComponent(sid)}`, { method: 'DELETE' });
+    } catch {
+      // ignore cleanup errors
+    }
+    setActivePairingSession('');
+    setQrDataUrl('');
+    setPairingCodeFormatted('');
+    setPairingHint('');
+    addToast({ type: 'info', title: 'Pairing cancelled' });
+  };
+
+  const handleAccountAction = async (
+    action: 'reconnect' | 'disconnect' | 'delete',
+    sessionId: string
+  ) => {
+    setAccountActionBusy(`${action}:${sessionId}`);
+    try {
+      if (action === 'reconnect') {
+        const res = await apiFetch<LinkQrResponse>('/api/whatsflow/reconnect', {
+          method: 'POST',
+          body: JSON.stringify({ sessionId }),
+        });
+        if (res.qrDataUrl || res.qrReady) {
+          setLinkMode('qr');
+          setActivePairingSession(res.sessionId || sessionId);
+          setQrDataUrl(res.qrDataUrl || `/api/whatsflow/qr/${encodeURIComponent(sessionId)}`);
+          setPairingHint('Fresh handshake started — scan the QR code to reconnect.');
+          startPairingPoll(res.sessionId || sessionId);
+        } else {
+          addToast({ type: 'success', title: `Reconnecting ${sessionId}...` });
+        }
+      } else if (action === 'disconnect') {
+        await apiFetch('/api/whatsflow/disconnect', {
+          method: 'POST',
+          body: JSON.stringify({ sessionId, logout: true }),
+        });
+        addToast({ type: 'info', title: `Disconnected ${sessionId}` });
+      } else {
+        await apiFetch(`/api/whatsflow/accounts/${encodeURIComponent(sessionId)}`, {
+          method: 'DELETE',
+        });
+        addToast({ type: 'info', title: `Permanently deleted ${sessionId}` });
+      }
+      void linkedQuery.refetch();
+      void statsQuery.refetch();
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: `Failed to ${action} account`,
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setAccountActionBusy('');
+    }
+  };
+
+  const handleToggleRandomSend = async () => {
+    const current = Boolean(
+      randomQuery.data?.randomSendEnabled ??
+        randomQuery.data?.enabled ??
+        linkedQuery.data?.randomSendEnabled
+    );
+    try {
+      const res = await apiFetch<{ randomSendEnabled?: boolean; enabled?: boolean }>(
+        '/api/whatsflow/random-send',
+        {
+          method: 'POST',
+          body: JSON.stringify({ enabled: !current }),
+        }
+      );
+      const nextState = Boolean(res.randomSendEnabled ?? res.enabled ?? !current);
+      addToast({
+        type: 'success',
+        title: `Global Random Send ${nextState ? 'enabled' : 'disabled'}`,
+      });
+      void randomQuery.refetch();
+      void linkedQuery.refetch();
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Failed to update Random Send toggle',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  };
+
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recipient.trim()) {
+      addToast({ type: 'error', title: 'Enter a recipient phone number (e.g. +919876543210).' });
+      return;
+    }
+    if (messageType === 'text' && !content.trim()) {
+      addToast({ type: 'error', title: 'Enter a message to send.' });
+      return;
+    }
+    if (messageType !== 'text' && !selectedFile) {
+      addToast({ type: 'error', title: `Select a ${messageType} file to send.` });
+      return;
+    }
+
+    setSending(true);
+    setLastSendResult(null);
+    try {
+      let fileBase64: string | undefined;
+      if (messageType !== 'text' && selectedFile) {
+        fileBase64 = await fileToBase64(selectedFile);
+      }
+      const res = await apiFetch<{
+        senderAccount?: string;
+        senderPhone?: string;
+        selectionMode?: string;
+        data?: { senderAccount?: string; senderPhone?: string; selectionMode?: string };
+      }>('/api/whatsflow/messages/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          recipient: recipient.trim(),
+          messageType,
+          content,
+          ...(senderAccount === 'random'
+            ? { randomSender: true }
+            : senderAccount
+            ? { senderAccount }
+            : {}),
+          ...(customFileName.trim() ? { customFileName: customFileName.trim() } : {}),
+          idempotencyKey: `rc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          ...(fileBase64
+            ? {
+                fileBase64,
+                fileName: selectedFile?.name || 'attachment',
+                mimeType: selectedFile?.type || 'application/octet-stream',
+              }
+            : {}),
+        }),
+      });
+      const info = res.data || res;
+      setLastSendResult({
+        senderAccount: info.senderAccount,
+        senderPhone: info.senderPhone,
+        selectionMode: info.selectionMode,
+      });
+      setContent('');
+      setSelectedFile(null);
+      setCustomFileName('');
+      addToast({ type: 'success', title: 'WhatsApp message sent via WhatsFlow Pro' });
+      void statsQuery.refetch();
+      void qc.invalidateQueries({ queryKey: ['whatsflow-conversations'] });
+      void qc.invalidateQueries({ queryKey: ['whatsflow-history'] });
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Failed to send message',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const accounts = linkedQuery.data?.accounts || [];
+  const totalLinked = linkedQuery.data?.totalLinked ?? accounts.length;
+  const totalConnected =
+    linkedQuery.data?.totalConnected ?? accounts.filter((a) => a.connected || a.status === 'connected').length;
+  const randomSendEnabled = Boolean(
+    randomQuery.data?.randomSendEnabled ??
+      randomQuery.data?.enabled ??
+      linkedQuery.data?.randomSendEnabled
+  );
+
+  const conversationsRaw = (conversationsQuery.data?.conversations ||
+    conversationsQuery.data?.data ||
+    []) as Array<Record<string, unknown>>;
+  const historyRaw = (historyListQuery.data?.messages ||
+    historyListQuery.data?.history ||
+    historyListQuery.data?.data ||
+    []) as Array<Record<string, unknown>>;
+  const threadRaw = (threadQuery.data?.messages ||
+    threadQuery.data?.data ||
+    []) as Array<Record<string, unknown>>;
+
+  return (
+    <section className="bg-white dark:bg-[#161C23] border border-stone-200 dark:border-stone-800 rounded-2xl overflow-hidden shadow-xs">
+      {/* Header */}
+      <div className="px-4 sm:px-6 py-4 border-b border-stone-200 dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+              WhatsFlow Pro Headless API
+            </h2>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                isConfigured
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${isConfigured ? 'bg-emerald-500' : 'bg-amber-500'}`}
+              />
+              <span>{isConfigured ? 'API Ready' : 'Needs .env'}</span>
+            </span>
+          </div>
+          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+            Link accounts, toggle random sender, send text/media, and view API chat history 100% from here.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {isConfigured && (
+            <button
+              type="button"
+              onClick={handleToggleRandomSend}
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                randomSendEnabled
+                  ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
+                  : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+              }`}
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              <span>Random Send: {randomSendEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleRefreshAll}
+            aria-label="Refresh WhatsFlow status"
+            className="w-9 h-9 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 flex items-center justify-center"
+          >
+            <RefreshCw className={`w-4 h-4 ${linkedQuery.isFetching ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Config Alert when .env vars missing */}
+      {!configQuery.isLoading && !isConfigured && (
+        <div className="m-4 sm:m-6 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/70 flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="space-y-1.5 text-xs text-amber-950 dark:text-amber-100">
+            <div className="font-bold">Set WhatsFlow Pro credentials in your server `.env`</div>
+            <p className="text-amber-900/90 dark:text-amber-200/90">
+              All API requests are proxied server-side so your PIN is never exposed to browsers. Add these two lines to `.env` and restart the server:
+            </p>
+            <pre className="p-2.5 rounded-lg bg-white/80 dark:bg-stone-950/70 border border-amber-200/70 dark:border-amber-900/60 font-mono text-[11px] overflow-x-auto">
+              WHATSAPP_API_BASE_URL=http://localhost:4000{'\n'}
+              WHATSAPP_API_PIN=123456
+            </pre>
+          </div>
+        </div>
+      )}
+
+      {isConfigured && (
+        <>
+          {/* Compact KPI & Navigation Strip */}
+          <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-stone-50/60 dark:bg-stone-900/30">
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <div>
+                <span className="text-stone-500 dark:text-stone-400">Connected: </span>
+                <strong className="font-mono-num text-emerald-700 dark:text-emerald-400">
+                  {totalConnected}
+                </strong>
+              </div>
+              <div>
+                <span className="text-stone-500 dark:text-stone-400">Total Linked: </span>
+                <strong className="font-mono-num text-stone-900 dark:text-stone-100">
+                  {totalLinked}
+                </strong>
+              </div>
+              {typeof statsQuery.data?.totalSent === 'number' && (
+                <div>
+                  <span className="text-stone-500 dark:text-stone-400">Sent: </span>
+                  <strong className="font-mono-num text-stone-900 dark:text-stone-100">
+                    {statsQuery.data.totalSent as number}
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            <div className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+              {(
+                [
+                  { id: 'accounts', label: 'Accounts', icon: QrCode },
+                  { id: 'send', label: 'Send Message', icon: Send },
+                  { id: 'history', label: 'History', icon: History },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = sectionTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSectionTab(tab.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-stone-900 dark:bg-amber-700 text-white'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-6">
+            {/* TAB 1: ACCOUNTS & PAIRING */}
+            {sectionTab === 'accounts' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Link New Account Card */}
+                <div className="lg:col-span-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#12171D] p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                      Link New WhatsApp
+                    </h3>
+                    <div className="inline-flex rounded-lg bg-stone-200/70 dark:bg-stone-800 p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setLinkMode('qr')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          linkMode === 'qr'
+                            ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
+                            : 'text-stone-600 dark:text-stone-400'
+                        }`}
+                      >
+                        QR Code
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLinkMode('phone')}
+                        className={`px-2.5 py-1 rounded-md transition-colors ${
+                          linkMode === 'phone'
+                            ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
+                            : 'text-stone-600 dark:text-stone-400'
+                        }`}
+                      >
+                        Phone Code
+                      </button>
+                    </div>
+                  </div>
+
+                  {linkMode === 'qr' ? (
+                    <div className="space-y-3">
+                      <button
+                        type="button"
+                        disabled={linkingBusy}
+                        onClick={() => void handleStartQrLink()}
+                        className="w-full h-10 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
+                      >
+                        {linkingBusy ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Plus className="w-4 h-4" />
+                        )}
+                        <span>Generate QR Code</span>
+                      </button>
+
+                      {qrDataUrl && (
+                        <div className="rounded-xl bg-white p-4 border border-stone-200 flex flex-col items-center gap-2.5">
+                          <img
+                            src={qrDataUrl}
+                            alt="WhatsApp pairing QR code"
+                            className="w-48 h-48 object-contain"
+                          />
+                          <p className="text-[11px] text-center text-stone-600">{pairingHint}</p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={countryCode}
+                          onChange={(e) => setCountryCode(e.target.value.replace(/[^\d]/g, '').slice(0, 4))}
+                          placeholder="91"
+                          className="w-16 h-10 px-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-center"
+                        />
+                        <input
+                          type="tel"
+                          value={phoneInput}
+                          onChange={(e) => setPhoneInput(e.target.value)}
+                          placeholder="+919876543210"
+                          className="flex-1 h-10 px-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={linkingBusy}
+                        onClick={() => void handleStartPhoneLink()}
+                        className="w-full h-10 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
+                      >
+                        {linkingBusy ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Phone className="w-4 h-4" />
+                        )}
+                        <span>Get 8-Digit Pairing Code</span>
+                      </button>
+
+                      {pairingCodeFormatted && (
+                        <div className="rounded-xl bg-white dark:bg-stone-900 p-4 border border-amber-300 dark:border-amber-800 text-center space-y-2">
+                          <div className="text-[11px] font-medium text-stone-500">
+                            Enter this code in WhatsApp
+                          </div>
+                          <div className="flex items-center justify-center gap-2">
+                            <span className="font-mono-num text-2xl font-extrabold tracking-[0.18em] text-[#0D1B2A] dark:text-amber-300">
+                              {pairingCodeFormatted}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(pairingCodeFormatted);
+                                addToast({ type: 'info', title: 'Pairing code copied' });
+                              }}
+                              aria-label="Copy pairing code"
+                              className="p-1.5 rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-stone-500">{pairingHint}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {activePairingSession && (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-200 dark:border-stone-800">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-stone-500">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
+                        <span>Waiting for scan ({activePairingSession})...</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCancelPairing()}
+                        className="text-[11px] font-semibold text-red-600 hover:underline inline-flex items-center gap-1"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Linked Accounts List */}
+                <div className="lg:col-span-7 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                      Linked WhatsApp Accounts ({accounts.length})
+                    </h3>
+                    {linkedQuery.isError && (
+                      <span className="text-[11px] text-red-600">
+                        Could not load accounts — check WhatsFlow API server.
+                      </span>
+                    )}
+                  </div>
+
+                  {accounts.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-stone-300 dark:border-stone-700 py-10 px-4 text-center text-xs text-stone-500">
+                      No WhatsApp accounts linked yet. Use QR Code or 8-digit Phone Code to connect one.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {accounts.map((acc) => {
+                        const code = getAccountCode(acc);
+                        const connected = Boolean(acc.connected || acc.status === 'connected');
+                        return (
+                          <div
+                            key={code}
+                            className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#12171D] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  className={`w-2 h-2 rounded-full ${
+                                    connected ? 'bg-emerald-500' : 'bg-stone-300 dark:bg-stone-600'
+                                  }`}
+                                />
+                                <span className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                                  {acc.label || acc.name || code}
+                                </span>
+                                <span className="font-mono-num text-[10px] font-semibold px-2 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
+                                  {code}
+                                </span>
+                                <span
+                                  className={`text-[11px] font-semibold ${
+                                    connected ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500'
+                                  }`}
+                                >
+                                  {connected ? 'Connected' : acc.status || 'Disconnected'}
+                                </span>
+                              </div>
+                              <div className="text-xs font-mono-num text-stone-500 dark:text-stone-400 mt-1">
+                                {acc.formattedPhone || acc.phoneNumber || 'Phone pending'}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={accountActionBusy === `reconnect:${code}`}
+                                onClick={() => void handleAccountAction('reconnect', code)}
+                                className="h-8 px-2.5 rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-[11px] font-semibold inline-flex items-center gap-1"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                <span>Reconnect</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={accountActionBusy === `disconnect:${code}`}
+                                onClick={() => void handleAccountAction('disconnect', code)}
+                                className="h-8 px-2.5 rounded-lg border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-[11px] font-semibold inline-flex items-center gap-1"
+                              >
+                                <Unlink className="w-3 h-3" />
+                                <span>Logout</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={accountActionBusy === `delete:${code}`}
+                                onClick={() => void handleAccountAction('delete', code)}
+                                aria-label={`Delete ${code}`}
+                                className="h-8 w-8 rounded-lg border border-red-200 dark:border-red-900 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: SEND MESSAGE & MEDIA */}
+            {sectionTab === 'send' && (
+              <form onSubmit={handleSendMessage} className="max-w-2xl space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                      Recipient Phone
+                    </label>
+                    <input
+                      type="tel"
+                      value={recipient}
+                      onChange={(e) => setRecipient(e.target.value)}
+                      placeholder="+919876543210"
+                      className="w-full h-10 px-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                      Sender Account
+                    </label>
+                    <select
+                      value={senderAccount}
+                      onChange={(e) => setSenderAccount(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-medium"
+                    >
+                      <option value="">Default (Follow Random Send: {randomSendEnabled ? 'ON' : 'OFF'})</option>
+                      <option value="random">Force Random Connected Sender</option>
+                      {accounts.map((acc) => {
+                        const code = getAccountCode(acc);
+                        return (
+                          <option key={code} value={code}>
+                            {acc.label || code} ({acc.formattedPhone || acc.phoneNumber || code})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Message Type Pills */}
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'text', label: 'Text', icon: MessageSquare },
+                      { id: 'image', label: 'Image', icon: ImageIcon },
+                      { id: 'video', label: 'Video', icon: Video },
+                      { id: 'audio', label: 'Audio', icon: Mic },
+                      { id: 'document', label: 'Document', icon: FileText },
+                    ] as const
+                  ).map((t) => {
+                    const Icon = t.icon;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setMessageType(t.id);
+                          setSelectedFile(null);
+                        }}
+                        className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                          messageType === t.id
+                            ? 'bg-stone-900 dark:bg-amber-700 border-stone-900 dark:border-amber-700 text-white'
+                            : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {messageType !== 'text' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-stone-50 dark:bg-stone-900/50 border border-stone-200 dark:border-stone-800">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">
+                        Attach {messageType} file
+                      </label>
+                      <label className="h-10 px-3 rounded-xl border border-dashed border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900 flex items-center gap-2 text-xs text-stone-600 dark:text-stone-300 cursor-pointer">
+                        <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{selectedFile ? selectedFile.name : `Choose ${messageType}...`}</span>
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept={
+                            messageType === 'image'
+                              ? 'image/*'
+                              : messageType === 'video'
+                              ? 'video/*'
+                              : messageType === 'audio'
+                              ? 'audio/*'
+                              : undefined
+                          }
+                          onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                        />
+                      </label>
+                    </div>
+                    {messageType === 'document' && (
+                      <div>
+                        <label className="block text-xs font-semibold mb-1">
+                          Custom Filename (optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={customFileName}
+                          onChange={(e) => setCustomFileName(e.target.value)}
+                          placeholder="invoice-1024.pdf"
+                          className="w-full h-10 px-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {messageType === 'text' ? 'Message (English, বাংলা, emoji supported)' : 'Caption (optional)'}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    placeholder="Hello! আপনার অর্ডার কনফার্ম হয়েছে 🚀"
+                    className="w-full p-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    className="h-10 px-5 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+                  >
+                    {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    <span>Send via WhatsFlow Pro</span>
+                  </button>
+
+                  {lastSendResult && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>
+                        Sent via {lastSendResult.senderAccount || 'default'}
+                        {lastSendResult.selectionMode ? ` (${lastSendResult.selectionMode})` : ''}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </form>
+            )}
+
+            {/* TAB 3: CONVERSATIONS & API HISTORY */}
+            {sectionTab === 'history' && (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="inline-flex rounded-xl bg-stone-100 dark:bg-stone-900 p-1 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setHistoryMode('conversations')}
+                      className={`px-3 py-1.5 rounded-lg ${
+                        historyMode === 'conversations'
+                          ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
+                          : 'text-stone-500'
+                      }`}
+                    >
+                      Conversations
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryMode('history')}
+                      className={`px-3 py-1.5 rounded-lg ${
+                        historyMode === 'history'
+                          ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
+                          : 'text-stone-500'
+                      }`}
+                    >
+                      All Messages
+                    </button>
+                  </div>
+                  <input
+                    type="search"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Search phone or message..."
+                    className="h-9 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs w-full sm:w-64"
+                  />
+                </div>
+
+                {historyMode === 'conversations' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                    <div className="md:col-span-5 space-y-2 max-h-80 overflow-y-auto no-scrollbar">
+                      {conversationsRaw.length === 0 ? (
+                        <div className="text-xs text-stone-500 py-8 text-center border border-dashed border-stone-200 dark:border-stone-800 rounded-xl">
+                          No API conversations found yet.
+                        </div>
+                      ) : (
+                        conversationsRaw.map((c, idx) => {
+                          const phone = String(c.recipient || c.phone || c._id || '');
+                          const lastMsg = String(c.lastMessage || c.content || '');
+                          return (
+                            <button
+                              key={`${phone}-${idx}`}
+                              type="button"
+                              onClick={() => setSelectedRecipient(phone)}
+                              className={`w-full text-left p-3 rounded-xl border transition-colors ${
+                                selectedRecipient === phone
+                                  ? 'border-amber-700 bg-amber-50/70 dark:bg-amber-950/30'
+                                  : 'border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800/50'
+                              }`}
+                            >
+                              <div className="font-mono-num text-xs font-bold text-stone-900 dark:text-stone-100">
+                                {phone || 'Unknown'}
+                              </div>
+                              <div className="text-[11px] text-stone-500 truncate mt-0.5">{lastMsg}</div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                    <div className="md:col-span-7 rounded-xl border border-stone-200 dark:border-stone-800 p-3.5 min-h-[180px] max-h-80 overflow-y-auto space-y-2">
+                      {!selectedRecipient ? (
+                        <div className="text-xs text-stone-500 py-10 text-center">
+                          Select a conversation to view sent API messages.
+                        </div>
+                      ) : threadRaw.length === 0 ? (
+                        <div className="text-xs text-stone-500 py-10 text-center">
+                          No messages loaded for {selectedRecipient}.
+                        </div>
+                      ) : (
+                        threadRaw.map((m, idx) => (
+                          <div
+                            key={String(m.id || m._id || idx)}
+                            className="p-2.5 rounded-lg bg-stone-50 dark:bg-stone-900 border border-stone-100 dark:border-stone-800 text-xs"
+                          >
+                            <div className="text-stone-800 dark:text-stone-100">
+                              {String(m.content || m.message || `[${String(m.messageType || 'media')}]`)}
+                            </div>
+                            <div className="text-[10px] text-stone-400 mt-1 flex justify-between gap-2">
+                              <span>{String(m.senderAccount || '')}</span>
+                              <span>{String(m.status || 'sent')}</span>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-80 overflow-y-auto no-scrollbar">
+                    {historyRaw.length === 0 ? (
+                      <div className="text-xs text-stone-500 py-8 text-center border border-dashed border-stone-200 dark:border-stone-800 rounded-xl">
+                        No message history found.
+                      </div>
+                    ) : (
+                      historyRaw.map((m, idx) => (
+                        <div
+                          key={String(m.id || m._id || idx)}
+                          className="p-3 rounded-xl border border-stone-200 dark:border-stone-800 flex items-start justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono-num font-bold text-stone-900 dark:text-stone-100">
+                              {String(m.recipient || m.to || '')}
+                            </div>
+                            <div className="text-stone-600 dark:text-stone-300 mt-0.5 break-words">
+                              {String(m.content || m.message || `[${String(m.messageType || 'media')}]`)}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-[10px] font-semibold shrink-0">
+                            {String(m.status || 'sent')}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

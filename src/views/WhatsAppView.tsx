@@ -53,6 +53,7 @@ import {
   type WhatsAppQrSlotNumber,
 } from '../lib/whatsapp-account';
 import { PaymentGatewaysPanel } from '../components/integrations/PaymentGatewaysPanel';
+import { WhatsFlowProPanel } from '../components/whatsapp/WhatsFlowProPanel';
 import { countActivePaymentGateways } from '../lib/payment-gateways';
 import type { Tenant } from '../types/restaurant';
 
@@ -528,6 +529,9 @@ export function WhatsAppView({
         </div>
       ) : (
         <div className="space-y-5">
+          {/* WhatsFlow Pro Headless REST API Console (100% API-driven) */}
+          <WhatsFlowProPanel />
+
           {/* Unified Modern WhatsApp QR Gateway Card (No redundant mode switcher!) */}
           <section className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_3px_rgba(28,25,23,0.05)]">
             <div className="h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600" />

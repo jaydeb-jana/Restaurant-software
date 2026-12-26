@@ -199,18 +199,24 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   }
 
   const saveRazorpayMutation = useMutation({
-    mutationFn: () =>
-      apiFetch<PaymentGatewaysApiPayload>('/api/payment-gateways/razorpay', {
+    mutationFn: () => {
+      const detectedMode: RazorpayMode = rzpKeyId.trim().startsWith('rzp_live_')
+        ? 'live'
+        : rzpKeyId.trim().startsWith('rzp_test_')
+        ? 'test'
+        : rzpMode;
+      return apiFetch<PaymentGatewaysApiPayload>('/api/payment-gateways/razorpay', {
         method: 'PUT',
         body: JSON.stringify({
           enabled: rzpEnabled,
-          mode: rzpMode,
+          mode: detectedMode,
           keyId: rzpKeyId.trim(),
           keySecret: rzpKeySecret.trim(),
           webhookSecret: rzpWebhookSecret.trim(),
           autoCapture: rzpAutoCapture,
         }),
-      }),
+      });
+    },
     onSuccess: (updated) => {
       applyPayload(updated);
       setRzpKeySecret('');
@@ -397,7 +403,12 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
 
   function handleSaveRazorpay(e: React.FormEvent) {
     e.preventDefault();
-    const keyCheck = validateRazorpayKeyId(rzpKeyId, rzpMode);
+    const detectedMode: RazorpayMode = rzpKeyId.trim().startsWith('rzp_live_')
+      ? 'live'
+      : rzpKeyId.trim().startsWith('rzp_test_')
+      ? 'test'
+      : rzpMode;
+    const keyCheck = validateRazorpayKeyId(rzpKeyId, detectedMode);
     if (!keyCheck.ok) {
       setRzpError(keyCheck.error || 'Enter a valid Razorpay Key ID.');
       return;
@@ -818,27 +829,18 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
             )}
 
             <div className="space-y-5">
-            {/* Test ₹1 Payment & Environment */}
+            {/* Test ₹1 Payment */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-4 rounded-xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
-              <div className="flex flex-wrap items-center gap-3 min-w-0">
-                <div className="min-w-0">
-                  <span className="block text-sm font-semibold text-stone-900 dark:text-stone-100">
-                    Test ₹1 Payment
-                  </span>
-                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                    Create a real ₹1 Razorpay checkout link to verify your keys end-to-end.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={!razorpay.configured || rzpCreatingTestPay}
-                  onClick={handleCreateRazorpayTestPayment}
-                  data-testid="razorpay-test-1-payment-btn"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Play className={`w-3 h-3 ${rzpCreatingTestPay ? 'animate-pulse' : 'fill-current'}`} />
-                  <span>{rzpCreatingTestPay ? 'Creating ₹1 Link...' : 'Pay ₹1 Test'}</span>
-                </button>
+              <div className="min-w-0">
+                <span className="block text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  Test ₹1 Payment
+                </span>
+                <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                  Create a real ₹1 Razorpay checkout link to verify your keys end-to-end.
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
                 {rzpTestPayUrl && (
                   <a
                     href={rzpTestPayUrl}
@@ -850,25 +852,16 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
-              </div>
-
-              <div className="inline-flex rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] p-1 self-start sm:self-auto shrink-0">
-                {(['test', 'live'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setRzpMode(m)}
-                    className={`px-3.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      rzpMode === m
-                        ? m === 'live'
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900'
-                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
-                    }`}
-                  >
-                    {m === 'live' ? 'Live' : 'Test'}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  disabled={!razorpay.configured || rzpCreatingTestPay}
+                  onClick={handleCreateRazorpayTestPayment}
+                  data-testid="razorpay-test-1-payment-btn"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Play className={`w-3 h-3 ${rzpCreatingTestPay ? 'animate-pulse' : 'fill-current'}`} />
+                  <span>{rzpCreatingTestPay ? 'Creating ₹1 Link...' : 'Pay ₹1 Test'}</span>
+                </button>
               </div>
             </div>
 

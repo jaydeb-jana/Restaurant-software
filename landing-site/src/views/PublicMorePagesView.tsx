@@ -782,6 +782,39 @@ export function IntegrationsPageView() {
         </div>
       </section>
 
+      {/* Hardware & Integration Setup Checklist */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="max-w-2xl space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              Quick Setup Flow
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              Connect your entire counter hardware in four quick steps.
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {[
+              { step: '01', title: 'Pair 80mm Printer', detail: 'Use Chrome/Edge print directly with USB, LAN, or Bluetooth thermal printers — no paid drivers.' },
+              { step: '02', title: 'Add Restaurant UPI ID', detail: 'Enter your merchant VPA once to generate dynamic, exact-amount QR codes on every bill.' },
+              { step: '03', title: 'Enable Soundbox Voice', detail: 'Turn on live spoken alerts for incoming Live Orders, KDS tickets, and Waiter pickups.' },
+              { step: '04', title: 'Link WhatsApp Alerts', detail: 'Connect your self-hosted WhatsApp gateway to send instant OTPs and digital receipts.' },
+            ].map((item) => (
+              <div
+                key={item.step}
+                className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-5 space-y-2.5"
+              >
+                <span className="font-mono-num text-xs font-bold text-amber-800 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-950/60 px-2 py-0.5 rounded-md">
+                  Step {item.step}
+                </span>
+                <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">{item.title}</h3>
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <PageClosingShowcase
         eyebrow="Plug-and-Play Hardware & Channels"
         title="Connect printers, soundbox alerts, UPI payments, and storefronts in minutes."
@@ -1019,6 +1052,39 @@ export function SecurityPageView() {
               Essential HttpOnly auth cookies and zero behavioral ad trackers.
             </p>
           </Link>
+        </div>
+      </section>
+
+      {/* Security Architecture & Standards */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="max-w-2xl space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              Defense in Depth
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              Engineered from day one for strict multi-tenant protection.
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            {[
+              { code: 'DB-ISOLATION', title: 'Scoped Tenant Queries', detail: 'Every SQL query is strictly bound to the verified tenant ID resolved from server-side sessions.' },
+              { code: 'HMAC-SHA256', title: 'HttpOnly Session Cookies', detail: 'Signed, tamper-proof session tokens stored safely in HttpOnly cookies — never exposed to localStorage.' },
+              { code: 'RISK-GUARD', title: 'Anti-Fraud Order Filter', detail: 'Automated device, IP, and repeat-pattern screening holds suspicious QR orders before reaching KDS.' },
+              { code: 'ZERO-TRACK', title: 'No Behavioral Ad Trackers', detail: 'Clean privacy posture with essential auth cookies only and zero third-party ad network scripts.' },
+            ].map((item) => (
+              <div
+                key={item.code}
+                className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-5 space-y-2.5"
+              >
+                <span className="font-mono-num text-[10.5px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800/60 px-2 py-0.5 rounded-md">
+                  {item.code}
+                </span>
+                <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">{item.title}</h3>
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">{item.detail}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 

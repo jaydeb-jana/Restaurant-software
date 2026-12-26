@@ -1126,6 +1126,39 @@ export function AboutPageView() {
         </div>
       </section>
 
+      {/* Engineering Principles Strip */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="max-w-2xl space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              Our Engineering Standards
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              Principles that guide every screen we ship.
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {[
+              { metric: '< 200ms', title: 'Speed During Rush', detail: 'Every tap on POS, KDS, and Waiter screens responds immediately without page reloads.' },
+              { metric: 'Zero Clutter', title: 'Calm Visual Hierarchy', detail: 'Designed with generous spacing and crisp typography so staff read tickets at a glance.' },
+              { metric: 'India-First', title: 'GST & UPI Native', detail: 'Built around Indian tax slabs, INR pricing, 80mm thermal receipts, and UPI QR billing.' },
+              { metric: 'Always Safe', title: 'Audit Everything', detail: 'Role-isolated access and complete timestamps protect owners against billing mistakes.' },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-5 space-y-2"
+              >
+                <div className="font-mono-num text-lg font-bold text-amber-800 dark:text-amber-400">
+                  {item.metric}
+                </div>
+                <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">{item.title}</h3>
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <PageClosingShowcase
         eyebrow="Built for Real Hospitality"
         title="Software shaped by busy kitchens, floor captains, and multi-outlet founders."
@@ -2152,6 +2185,38 @@ export function FaqPageView() {
           >
             Contact Support
           </Link>
+        </div>
+      </section>
+
+      {/* Opening Night Launch Checklist */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="max-w-2xl space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              Launch Readiness
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              Quick pre-service checklist before opening your doors.
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {[
+              { title: 'Menu & Taxes Verified', detail: 'Confirm dish prices, veg/non-veg marks, variants, add-ons, and GST slab (5% / 12% / 18%).' },
+              { title: 'Table QR Standees Printed', detail: 'Test scanning one QR code from an Android phone and verify the ticket lands on Live Orders.' },
+              { title: 'Staff Roles & Audio Tested', detail: 'Verify Chef, Waiter, and Cashier logins plus press Test Voice on KDS and Waiter screens.' },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-5 flex items-start gap-3"
+              >
+                <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">{item.title}</h3>
+                  <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">{item.detail}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 

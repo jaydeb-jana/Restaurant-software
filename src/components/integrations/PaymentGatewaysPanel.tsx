@@ -113,6 +113,8 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   const [showPay0Token, setShowPay0Token] = useState(false);
   const [pay0Error, setPay0Error] = useState('');
   const [pay0Testing, setPay0Testing] = useState(false);
+  const [pay0CreatingTestPay, setPay0CreatingTestPay] = useState(false);
+  const [pay0TestPayUrl, setPay0TestPayUrl] = useState('');
 
   useEffect(() => {
     if (!data?.config) return;
@@ -398,6 +400,34 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
       addToast({ type: 'error', title: 'Test payment failed', description: msg });
     } finally {
       setRzpCreatingTestPay(false);
+    }
+  }
+
+  async function handleCreatePay0TestPayment() {
+    setPay0CreatingTestPay(true);
+    setPay0Error('');
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        amountInr: number;
+        paymentUrl: string;
+        orderId: string;
+      }>('/api/payment-gateways/pay0/test-payment', {
+        method: 'POST',
+      });
+      setPay0TestPayUrl(res.paymentUrl);
+      window.open(res.paymentUrl, '_blank', 'noopener,noreferrer');
+      addToast({
+        type: 'success',
+        title: '₹1 Pay0 Test Payment ready',
+        description: 'Pay0 UPI checkout opened in a new tab.',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not create ₹1 Pay0 test payment.';
+      setPay0Error(msg);
+      addToast({ type: 'error', title: 'Test payment failed', description: msg });
+    } finally {
+      setPay0CreatingTestPay(false);
     }
   }
 
@@ -1172,34 +1202,39 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
 
             <div className="space-y-5">
 
-            {/* Enable Toggle */}
-            <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
-              <div>
+            {/* Test ₹1 Payment */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-4 rounded-xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
+              <div className="min-w-0">
                 <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                  Use Pay0 UPI Gateway
+                  Test ₹1 Payment
                 </p>
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-                  PhonePe, Google Pay, Paytm &amp; UPI QR checkout links.
+                  Create a real ₹1 Pay0 UPI checkout link (PhonePe, GPay, Paytm) to verify end-to-end.
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={pay0Enabled}
-                aria-label="Use Pay0 UPI Gateway"
-                onClick={handleTogglePay0}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-                  pay0Enabled
-                    ? 'border-emerald-600 bg-emerald-600'
-                    : 'border-stone-300 dark:border-stone-600 bg-stone-200 dark:bg-stone-700'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
-                    pay0Enabled ? 'translate-x-5' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
+                {pay0TestPayUrl && (
+                  <a
+                    href={pay0TestPayUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                  >
+                    <span>Open Link</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  disabled={!pay0.configured || pay0CreatingTestPay}
+                  onClick={handleCreatePay0TestPayment}
+                  data-testid="pay0-test-1-payment-btn"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Play className={`w-3 h-3 ${pay0CreatingTestPay ? 'animate-pulse' : 'fill-current'}`} />
+                  <span>{pay0CreatingTestPay ? 'Creating ₹1 Link...' : 'Pay ₹1 Test'}</span>
+                </button>
+              </div>
             </div>
 
             {/* Credentials Grid */}

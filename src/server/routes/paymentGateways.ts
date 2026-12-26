@@ -839,6 +839,122 @@ paymentGatewaysRouter.post(
   }
 );
 
+// POST /api/payment-gateways/pay0/test-payment — creates a real ₹1 Pay0 UPI checkout order
+paymentGatewaysRouter.post(
+  '/payment-gateways/pay0/test-payment',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select({
+          id: tenants.id,
+          name: tenants.name,
+          slug: tenants.slug,
+          phone: tenants.phone,
+          socialLinksJson: tenants.socialLinksJson,
+        })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const config = extractPaymentGatewaysFromSocialJson(existingTenant.socialLinksJson);
+      const secrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const userToken = secrets.pay0UserToken || '';
+
+      if (!userToken) {
+        return res.status(400).json({
+          error: 'Save your Pay0 merchant user_token first before running a ₹1 test payment.',
+        });
+      }
+
+      const hostCheck = await assertPublicGatewayHost(config.pay0.baseUrl);
+      if (!hostCheck.ok) {
+        return res.status(400).json({ error: hostCheck.error || 'Blocked gateway host.' });
+      }
+
+      const origin = getPublicRequestOrigin(req);
+      const slugPart = encodeURIComponent(existingTenant.slug);
+      const redirectUrl =
+        config.pay0.redirectUrl || `${origin}/shop/${slugPart}?payment=complete`;
+      const orderId = `RCTEST_${tenantId}_${Date.now()}`;
+      const customerMobile =
+        String(existingTenant.phone || '').replace(/\D/g, '').slice(-10) || '9876543210';
+
+      const form = new URLSearchParams({
+        customer_mobile: customerMobile,
+        user_token: userToken,
+        amount: '1',
+        order_id: orderId,
+        redirect_url: redirectUrl,
+        remark1: `${existingTenant.name} ₹1 Test`.slice(0, 80),
+        remark2: 'restocraft_test',
+      });
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const upstream = await fetch(`${hostCheck.url}/api/create-order`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+        },
+        body: form.toString(),
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      const rawText = await upstream.text().catch(() => '');
+      let json: Record<string, unknown> = {};
+      try {
+        json = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        json = {};
+      }
+
+      const resultObj =
+        json.result && typeof json.result === 'object'
+          ? (json.result as Record<string, unknown>)
+          : {};
+      const paymentUrl = String(
+        resultObj.payment_url ||
+          resultObj.paymentUrl ||
+          json.payment_url ||
+          json.paymentUrl ||
+          ''
+      ).trim();
+
+      if (!upstream.ok || !paymentUrl || !/^https?:\/\//i.test(paymentUrl)) {
+        const msg =
+          (typeof json.message === 'string' && json.message) ||
+          (typeof json.msg === 'string' && json.msg) ||
+          `Pay0 gateway did not return a payment link (HTTP ${upstream.status}).`;
+        return res.status(400).json({ error: msg });
+      }
+
+      return res.json({
+        ok: true,
+        amountInr: 1,
+        paymentUrl,
+        orderId,
+      });
+    } catch (error) {
+      console.error('Pay0 ₹1 test payment failed:', error);
+      return res.status(500).json({
+        error:
+          error instanceof Error && error.name === 'AbortError'
+            ? 'Pay0 gateway timed out. Please try again.'
+            : 'Unable to create ₹1 test payment link on Pay0.',
+      });
+    }
+  }
+);
+
 // DELETE /api/payment-gateways/pay0
 paymentGatewaysRouter.delete(
   '/payment-gateways/pay0',

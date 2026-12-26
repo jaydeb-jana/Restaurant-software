@@ -508,7 +508,43 @@ export function WhatsAppView({
       {activeTab === 'payments' ? (
         <PaymentGatewaysPanel tenant={tenant} />
       ) : (
-        <WhatsFlowProPanel />
+        <div className="space-y-4">
+          <WhatsFlowProPanel />
+
+          {/* Official WhatsApp Business API (Coming Soon — Non-interactive) */}
+          <section
+            aria-disabled="true"
+            className="rounded-2xl border border-dashed border-stone-300/90 dark:border-stone-700/80 bg-white/60 dark:bg-[#161C23]/60 px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 opacity-85"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200/80 dark:border-stone-700 text-stone-500 dark:text-stone-400 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-display text-sm sm:text-[15px] font-bold text-[#0D1B2A] dark:text-stone-100">
+                    Official WhatsApp Business API
+                  </h3>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-[0.08em] bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/70 text-amber-800 dark:text-amber-300">
+                    Coming Soon
+                  </span>
+                </div>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  Meta Cloud API integration with verified business templates, green-tick support, and official webhooks.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="w-full sm:w-auto h-9 px-4 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800/80 text-stone-500 dark:text-stone-400 text-xs font-semibold whitespace-nowrap shrink-0 cursor-not-allowed"
+            >
+              Coming Soon
+            </button>
+          </section>
+        </div>
       )}
     </div>
   );

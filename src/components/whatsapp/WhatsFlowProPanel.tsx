@@ -489,30 +489,38 @@ export function WhatsFlowProPanel() {
     []) as Array<Record<string, unknown>>;
 
   return (
-    <section className="bg-white dark:bg-[#161C23] border border-stone-200 dark:border-stone-800 rounded-2xl overflow-hidden shadow-xs">
+    <section className="bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 rounded-2xl overflow-hidden shadow-[0_1px_4px_rgba(13,27,42,0.04)]">
+      {/* Crisp Emerald Accent Bar */}
+      <div className="h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600" />
+
       {/* Header */}
-      <div className="px-4 sm:px-6 py-4 border-b border-stone-200 dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="font-display text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
-              WhatsFlow Pro Headless API
-            </h2>
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                isConfigured
-                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${isConfigured ? 'bg-emerald-500' : 'bg-amber-500'}`}
-              />
-              <span>{isConfigured ? 'API Ready' : 'Needs .env'}</span>
-            </span>
+      <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-stone-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <MessageSquare className="w-5 h-5" />
           </div>
-          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-            Link accounts, toggle random sender, send text/media, and view API chat history 100% from here.
-          </p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#0D1B2A] dark:text-stone-100 leading-tight">
+                WhatsApp Connect
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border whitespace-nowrap ${
+                  isConfigured
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${isConfigured ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                />
+                <span>{isConfigured ? 'API Connected' : 'Setup Needed'}</span>
+              </span>
+            </div>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              Link numbers, manage senders, send messages &amp; view API history.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -520,21 +528,21 @@ export function WhatsFlowProPanel() {
             <button
               type="button"
               onClick={handleToggleRandomSend}
-              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap ${
                 randomSendEnabled
-                  ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
+                  ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
                   : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
               }`}
             >
-              <Shuffle className="w-3.5 h-3.5" />
+              <Shuffle className="w-3.5 h-3.5 shrink-0" />
               <span>Random Send: {randomSendEnabled ? 'ON' : 'OFF'}</span>
             </button>
           )}
           <button
             type="button"
             onClick={handleRefreshAll}
-            aria-label="Refresh WhatsFlow status"
-            className="w-9 h-9 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 flex items-center justify-center"
+            aria-label="Refresh WhatsApp status"
+            className="w-9 h-9 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 flex items-center justify-center shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${linkedQuery.isFetching ? 'animate-spin' : ''}`} />
           </button>
@@ -561,35 +569,32 @@ export function WhatsFlowProPanel() {
       {isConfigured && (
         <>
           {/* Compact KPI & Navigation Strip */}
-          <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-stone-50/60 dark:bg-stone-900/30">
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-              <div>
-                <span className="text-stone-500 dark:text-stone-400">Connected: </span>
-                <strong className="font-mono-num text-emerald-700 dark:text-emerald-400">
-                  {totalConnected}
-                </strong>
-              </div>
-              <div>
-                <span className="text-stone-500 dark:text-stone-400">Total Linked: </span>
-                <strong className="font-mono-num text-stone-900 dark:text-stone-100">
-                  {totalLinked}
-                </strong>
-              </div>
+          <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-stone-50/70 dark:bg-stone-900/35">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800">
+                <span className={`w-1.5 h-1.5 rounded-full ${totalConnected > 0 ? 'bg-emerald-500' : 'bg-stone-300 dark:bg-stone-600'}`} />
+                <strong className="font-mono-num text-[#0D1B2A] dark:text-stone-100">{totalConnected}</strong>
+                <span className="text-stone-500 dark:text-stone-400">Connected</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800">
+                <strong className="font-mono-num text-[#0D1B2A] dark:text-stone-100">{totalLinked}</strong>
+                <span className="text-stone-500 dark:text-stone-400">Linked</span>
+              </span>
               {typeof statsQuery.data?.totalSent === 'number' && (
-                <div>
-                  <span className="text-stone-500 dark:text-stone-400">Sent: </span>
-                  <strong className="font-mono-num text-stone-900 dark:text-stone-100">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800">
+                  <strong className="font-mono-num text-[#0D1B2A] dark:text-stone-100">
                     {statsQuery.data.totalSent as number}
                   </strong>
-                </div>
+                  <span className="text-stone-500 dark:text-stone-400">Sent</span>
+                </span>
               )}
             </div>
 
-            <div className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+            <div className="grid grid-cols-3 sm:inline-flex items-center p-1 rounded-xl bg-stone-200/60 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800 w-full sm:w-auto">
               {(
                 [
                   { id: 'accounts', label: 'Accounts', icon: QrCode },
-                  { id: 'send', label: 'Send Message', icon: Send },
+                  { id: 'send', label: 'Send', icon: Send },
                   { id: 'history', label: 'History', icon: History },
                 ] as const
               ).map((tab) => {
@@ -600,13 +605,13 @@ export function WhatsFlowProPanel() {
                     key={tab.id}
                     type="button"
                     onClick={() => setSectionTab(tab.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
                       active
-                        ? 'bg-stone-900 dark:bg-amber-700 text-white'
-                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                        ? 'bg-white dark:bg-amber-700 text-[#0D1B2A] dark:text-white shadow-xs'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-[#0D1B2A] dark:hover:text-stone-200'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span>{tab.label}</span>
                   </button>
                 );
@@ -779,59 +784,67 @@ export function WhatsFlowProPanel() {
                         return (
                           <div
                             key={code}
-                            className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#12171D] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#12171D] p-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-4"
                           >
-                            <div className="min-w-0">
+                            <div className="min-w-0 space-y-1">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span
-                                  className={`w-2 h-2 rounded-full ${
+                                  className={`w-2 h-2 rounded-full shrink-0 ${
                                     connected ? 'bg-emerald-500' : 'bg-stone-300 dark:bg-stone-600'
                                   }`}
                                 />
-                                <span className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                                <span className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">
                                   {acc.label || acc.name || code}
                                 </span>
                                 <span className="font-mono-num text-[10px] font-semibold px-2 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
                                   {code}
                                 </span>
                                 <span
-                                  className={`text-[11px] font-semibold ${
-                                    connected ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500'
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                    connected
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-400'
+                                      : 'bg-stone-50 dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-500 dark:text-stone-400'
                                   }`}
                                 >
-                                  {connected ? 'Connected' : acc.status || 'Disconnected'}
+                                  {connected ? 'Connected' : 'Offline'}
                                 </span>
                               </div>
-                              <div className="text-xs font-mono-num text-stone-500 dark:text-stone-400 mt-1">
-                                {acc.formattedPhone || acc.phoneNumber || 'Phone pending'}
+                              <div className="text-xs font-mono-num text-stone-500 dark:text-stone-400 pl-4">
+                                {acc.formattedPhone || acc.phoneNumber || 'Not paired yet — tap Reconnect'}
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-2 shrink-0 pt-2.5 sm:pt-0 border-t border-stone-100 dark:border-stone-800/80 sm:border-t-0">
                               <button
                                 type="button"
                                 disabled={accountActionBusy === `reconnect:${code}`}
                                 onClick={() => void handleAccountAction('reconnect', code)}
-                                className="h-8 px-2.5 rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-[11px] font-semibold inline-flex items-center gap-1"
+                                className={`flex-1 sm:flex-none h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                                  connected
+                                    ? 'border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
+                                    : 'bg-[#0D1B2A] dark:bg-amber-700 hover:bg-[#1a2c42] dark:hover:bg-amber-800 text-white'
+                                }`}
                               >
-                                <RefreshCw className="w-3 h-3" />
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                                 <span>Reconnect</span>
                               </button>
-                              <button
-                                type="button"
-                                disabled={accountActionBusy === `disconnect:${code}`}
-                                onClick={() => void handleAccountAction('disconnect', code)}
-                                className="h-8 px-2.5 rounded-lg border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-[11px] font-semibold inline-flex items-center gap-1"
-                              >
-                                <Unlink className="w-3 h-3" />
-                                <span>Logout</span>
-                              </button>
+                              {connected && (
+                                <button
+                                  type="button"
+                                  disabled={accountActionBusy === `disconnect:${code}`}
+                                  onClick={() => void handleAccountAction('disconnect', code)}
+                                  className="h-9 px-3 rounded-xl border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                                >
+                                  <Unlink className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Logout</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={accountActionBusy === `delete:${code}`}
                                 onClick={() => void handleAccountAction('delete', code)}
                                 aria-label={`Delete ${code}`}
-                                className="h-8 w-8 rounded-lg border border-red-200 dark:border-red-900 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center"
+                                className="h-9 w-9 rounded-xl border border-red-200 dark:border-red-900/70 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center shrink-0"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>

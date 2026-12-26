@@ -560,6 +560,7 @@ export function LandingPageView() {
                 alt="RestoCraft POS tablet floor plan and live order console in an evening hospitality hall"
                 caption="RestoCraft Live Floor Plan & Order Console"
                 aspectClassName="aspect-[16/10]"
+                priority
                 className="relative shadow-[0_24px_60px_-20px_rgba(28,25,23,0.18)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]"
               />
             </div>

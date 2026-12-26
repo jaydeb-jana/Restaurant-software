@@ -2,23 +2,29 @@ import { useState } from 'react';
 import { RESTOCRAFT_ICON_MARK } from '../brand/RestoCraftBrand';
 
 export const RESTOCRAFT_IMAGES = {
-  heroPos: '/src/assets/images/restocraft_hero_pos_1797521904253.jpg',
-  qrStandee: '/src/assets/images/restocraft_qr_standee_1797521906282.jpg',
-  kdsKitchen: '/src/assets/images/restocraft_kds_kitchen_1797521909187.jpg',
-  billingTerminal: '/src/assets/images/restocraft_billing_terminal_1797521908146.jpg',
-  diningLounge: '/src/assets/images/restocraft_dining_lounge_1797521907804.jpg',
-  waiterService: '/src/assets/images/restocraft_waiter_service_1797521907987.jpg',
-  analyticsLaptop: '/src/assets/images/restocraft_analytics_laptop_1797523365357.jpg',
-  inventoryBom: '/src/assets/images/restocraft_inventory_bom_1797523364964.jpg',
-  websiteSubdomain: '/src/assets/images/restocraft_website_subdomain_1797523365142.jpg',
-  cleaningFloor: '/src/assets/images/restocraft_cleaning_floor_1797523366464.jpg',
-  cafeBar: '/src/assets/images/restocraft_cafe_bar_1797524603837.jpg',
-  cloudKitchen: '/src/assets/images/restocraft_cloud_kitchen_1797524602110.jpg',
-  printerSoundbox: '/src/assets/images/restocraft_printer_soundbox_1797524603789.jpg',
-  securityDesk: '/src/assets/images/restocraft_security_desk_1797524604808.jpg',
-  onboardingDesk: '/src/assets/images/restocraft_onboarding_desk_1797524604459.jpg',
-  customersDining: '/src/assets/images/restocraft_customers_dining_1797524607996.jpg',
+  heroPos: '/src/assets/images/restocraft-hero-pos.webp',
+  qrStandee: '/src/assets/images/restocraft-qr-standee.webp',
+  kdsKitchen: '/src/assets/images/restocraft-kds-kitchen.webp',
+  billingTerminal: '/src/assets/images/restocraft-billing-terminal.webp',
+  diningLounge: '/src/assets/images/restocraft-dining-lounge.webp',
+  waiterService: '/src/assets/images/restocraft-waiter-service.webp',
+  analyticsLaptop: '/src/assets/images/restocraft-analytics-laptop.webp',
+  inventoryBom: '/src/assets/images/restocraft-inventory-bom.webp',
+  websiteSubdomain: '/src/assets/images/restocraft-website-subdomain.webp',
+  cleaningFloor: '/src/assets/images/restocraft-cleaning-floor.webp',
+  cafeBar: '/src/assets/images/restocraft-cafe-bar.webp',
+  cloudKitchen: '/src/assets/images/restocraft-cloud-kitchen.webp',
+  printerSoundbox: '/src/assets/images/restocraft-printer-soundbox.webp',
+  securityDesk: '/src/assets/images/restocraft-security-desk.webp',
+  onboardingDesk: '/src/assets/images/restocraft-onboarding-desk.webp',
+  customersDining: '/src/assets/images/restocraft-customers-dining.webp',
 } as const;
+
+function buildResponsiveSrcSet(src: string): string | undefined {
+  if (!src.endsWith('.webp')) return undefined;
+  const mobileSrc = src.replace(/\.webp$/, '-640.webp');
+  return `${mobileSrc} 640w, ${src} 1200w`;
+}
 
 export function BrandedImage({
   src,
@@ -26,12 +32,14 @@ export function BrandedImage({
   caption,
   aspectClassName = 'aspect-[4/3]',
   className = '',
+  priority = false,
 }: {
   src: string;
   alt: string;
   caption?: string;
   aspectClassName?: string;
   className?: string;
+  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -45,6 +53,8 @@ export function BrandedImage({
             <img
               src={RESTOCRAFT_ICON_MARK}
               alt="RestoCraft"
+              loading="lazy"
+              decoding="async"
               className="w-12 h-12 object-contain opacity-90"
             />
             <span className="text-xs font-medium text-stone-300 max-w-xs">{alt}</span>
@@ -52,7 +62,14 @@ export function BrandedImage({
         ) : (
           <img
             src={src}
+            srcSet={buildResponsiveSrcSet(src)}
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 600px"
+            width={1200}
+            height={750}
             alt={alt}
+            loading={priority ? 'eager' : 'lazy'}
+            decoding={priority ? 'sync' : 'async'}
+            fetchPriority={priority ? 'high' : 'auto'}
             referrerPolicy="no-referrer"
             onError={() => setFailed(true)}
             className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.02]"

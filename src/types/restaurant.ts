@@ -13,6 +13,14 @@ export interface SubscriptionPlan {
   maxStaff: number;
   maxOrdersPerMonth: number;
   featuresJson: string[];
+  featureKeysJson?: string[];
+  limitsJson?: {
+    maxTables?: number;
+    maxMenuItems?: number;
+    maxCustomers?: number;
+    maxWhatsAppAccounts?: number;
+    maxGalleryPhotos?: number;
+  };
   isActive: boolean;
 }
 

@@ -1180,6 +1180,16 @@ superAdminRouter.patch('/super-admin/users/:id', async (req: AuthedRequest, res)
 
 // ---------- SUBSCRIPTION PLANS ----------
 
+const planLimitsSchema = z
+  .object({
+    maxTables: z.coerce.number().int().min(-1).max(100000).optional(),
+    maxMenuItems: z.coerce.number().int().min(-1).max(100000).optional(),
+    maxCustomers: z.coerce.number().int().min(-1).max(10000000).optional(),
+    maxWhatsAppAccounts: z.coerce.number().int().min(-1).max(1000).optional(),
+    maxGalleryPhotos: z.coerce.number().int().min(-1).max(10000).optional(),
+  })
+  .default({});
+
 const planSchema = z.object({
   code: z
     .string()
@@ -1194,7 +1204,9 @@ const planSchema = z.object({
   maxBranches: z.coerce.number().int().min(1).max(10000),
   maxStaff: z.coerce.number().int().min(1).max(100000),
   maxOrdersPerMonth: z.coerce.number().int().min(1).max(100000000),
-  featuresJson: z.array(z.string().trim().min(1).max(120)).max(25).default([]),
+  featuresJson: z.array(z.string().trim().min(1).max(140)).max(60).default([]),
+  featureKeysJson: z.array(z.string().trim().min(1).max(80)).max(60).default([]),
+  limitsJson: planLimitsSchema,
   isActive: z.boolean().default(true),
 });
 
@@ -1226,6 +1238,8 @@ superAdminRouter.post('/super-admin/plans', async (req: AuthedRequest, res) => {
         maxStaff: parsed.data.maxStaff,
         maxOrdersPerMonth: parsed.data.maxOrdersPerMonth,
         featuresJson: parsed.data.featuresJson,
+        featureKeysJson: parsed.data.featureKeysJson,
+        limitsJson: parsed.data.limitsJson,
         isActive: parsed.data.isActive,
       })
       .returning();
@@ -1274,6 +1288,8 @@ superAdminRouter.patch('/super-admin/plans/:id', async (req: AuthedRequest, res)
       updateSet.maxOrdersPerMonth = parsed.data.maxOrdersPerMonth;
     }
     if (parsed.data.featuresJson !== undefined) updateSet.featuresJson = parsed.data.featuresJson;
+    if (parsed.data.featureKeysJson !== undefined) updateSet.featureKeysJson = parsed.data.featureKeysJson;
+    if (parsed.data.limitsJson !== undefined) updateSet.limitsJson = parsed.data.limitsJson;
     if (parsed.data.isActive !== undefined) updateSet.isActive = parsed.data.isActive;
 
     const [updated] = await db

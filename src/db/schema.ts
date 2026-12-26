@@ -22,6 +22,8 @@ export const subscriptionPlans = pgTable('subscription_plans', {
   maxStaff: integer('max_staff').notNull(),
   maxOrdersPerMonth: integer('max_orders_per_month').notNull(),
   featuresJson: jsonb('features_json').$type<string[]>().notNull().default([]),
+  featureKeysJson: jsonb('feature_keys_json').$type<string[]>().notNull().default([]),
+  limitsJson: jsonb('limits_json').$type<Record<string, number>>().notNull().default({}),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });

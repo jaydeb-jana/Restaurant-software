@@ -87,7 +87,7 @@ export function SuperAdminView({
     website: '',
     inbox: `${summary.openSupportTickets} open ticket${summary.openSupportTickets === 1 ? '' : 's'} · ${tickets.length} total`,
     broadcasts: 'Templates, multi-channel sending, and step-by-step tracking',
-    connect: 'Connect Resend email and third-party WhatsApp QR login API',
+    connect: 'Connect WhatsApp (WhatsFlow Pro) and Resend email',
     logs: 'Day-by-day & hourly activity history',
   };
 

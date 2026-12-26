@@ -149,21 +149,31 @@ export async function sendViaResend(params: {
   to: string;
   subject: string;
   text: string;
+  override?: {
+    apiKey?: string;
+    fromEmail?: string;
+    fromName?: string;
+    replyTo?: string;
+  };
 }): Promise<{ ok: true; id?: string } | { ok: false; error: string }> {
   const cfg = await getPlatformMessagingSettingsRaw();
-  if (!cfg.resendApiKey) {
+  const apiKey = (params.override?.apiKey?.trim() || cfg.resendApiKey || '').trim();
+  const fromEmail = (params.override?.fromEmail?.trim() || cfg.resendFromEmail || '').trim();
+  const fromName = (params.override?.fromName?.trim() ?? cfg.resendFromName ?? '').trim();
+  const replyTo = (params.override?.replyTo?.trim() ?? cfg.resendReplyTo ?? '').trim();
+
+  if (!apiKey) {
     return { ok: false, error: 'Resend API key is not configured in Connect.' };
   }
-  if (!cfg.resendFromEmail) {
-    return { ok: false, error: 'Resend From Email is not configured in Connect.' };
+  if (!fromEmail || !fromEmail.includes('@')) {
+    return { ok: false, error: 'Enter a valid Resend From Email in Connect (e.g. noreply@yourdomain.com).' };
   }
   if (!params.to || !params.to.includes('@')) {
     return { ok: false, error: 'Recipient has no valid email address.' };
   }
 
-  const fromHeader = cfg.resendFromName
-    ? `${cfg.resendFromName.replace(/[<>]/g, '').trim()} <${cfg.resendFromEmail.trim()}>`
-    : cfg.resendFromEmail.trim();
+  const safeFromName = fromName.replace(/[<>"\r\n]/g, '').trim();
+  const fromHeader = safeFromName ? `${safeFromName} <${fromEmail}>` : fromEmail;
 
   const body: Record<string, unknown> = {
     from: fromHeader,
@@ -171,15 +181,15 @@ export async function sendViaResend(params: {
     subject: params.subject,
     text: params.text,
   };
-  if (cfg.resendReplyTo && cfg.resendReplyTo.includes('@')) {
-    body.reply_to = cfg.resendReplyTo.trim();
+  if (replyTo && replyTo.includes('@')) {
+    body.reply_to = replyTo;
   }
 
   try {
     const resp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${cfg.resendApiKey.trim()}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
@@ -188,10 +198,15 @@ export async function sendViaResend(params: {
 
     const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
     if (!resp.ok) {
-      const msg =
+      let msg =
         (typeof data.message === 'string' && data.message) ||
         (typeof data.error === 'string' && data.error) ||
         `Resend API error (${resp.status})`;
+      if (resp.status === 401 && !/invalid/i.test(msg)) {
+        msg = 'Invalid Resend API key. Please check the key from resend.com/api-keys.';
+      } else if (/not verified|verify a domain/i.test(msg)) {
+        msg = `${msg} (Tip: verify your domain in Resend, or use onboarding@resend.dev to test to your own Resend email.)`;
+      }
       return { ok: false, error: msg };
     }
     return { ok: true, id: typeof data.id === 'string' ? data.id : undefined };

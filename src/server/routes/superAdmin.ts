@@ -62,6 +62,7 @@ import {
   updateAutoBroadcastRule,
 } from '../autoBroadcastService.ts';
 import {
+  armEmailDeliveryWorker,
   armNextScheduledBroadcastWakeup,
   dispatchBroadcastDeliveries,
   publishScheduledOrDraftCampaign,
@@ -3540,6 +3541,9 @@ superAdminRouter.patch('/super-admin/messaging-settings', async (req: AuthedRequ
     });
 
     const settings = await getPlatformMessagingSettingsPublic();
+    if (settings.resendEnabled && settings.resendHasApiKey && settings.resendFromEmail) {
+      armEmailDeliveryWorker(500);
+    }
     res.json({ settings });
   } catch (error) {
     console.error('Update messaging settings failed:', error);
@@ -3549,16 +3553,38 @@ superAdminRouter.patch('/super-admin/messaging-settings', async (req: AuthedRequ
 
 superAdminRouter.post('/super-admin/messaging-settings/resend/test', async (req: AuthedRequest, res) => {
   try {
-    const schema = z.object({ toEmail: z.string().trim().email() });
+    const schema = z.object({
+      toEmail: z.string().trim().email(),
+      resendApiKey: z.string().trim().max(240).optional(),
+      resendFromEmail: z.string().trim().max(180).optional(),
+      resendFromName: z.string().trim().max(100).optional(),
+      resendReplyTo: z.string().trim().max(180).optional(),
+    });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'Enter a valid destination email address.' });
     }
 
+    const d = parsed.data;
+    const hasOverride = Boolean(
+      (d.resendApiKey && d.resendApiKey.length > 0) ||
+        (d.resendFromEmail && d.resendFromEmail.length > 0) ||
+        d.resendFromName !== undefined ||
+        d.resendReplyTo !== undefined
+    );
+
     const result = await sendViaResend({
-      to: parsed.data.toEmail,
+      to: d.toEmail,
       subject: 'RestoCraft — Resend Email Connection Verified',
       text: `Your Resend email integration is connected and working properly.\n\nSent at: ${new Date().toISOString()}`,
+      override: hasOverride
+        ? {
+            apiKey: d.resendApiKey || undefined,
+            fromEmail: d.resendFromEmail || undefined,
+            fromName: d.resendFromName,
+            replyTo: d.resendReplyTo,
+          }
+        : undefined,
     });
 
     await db
@@ -3571,10 +3597,11 @@ superAdminRouter.post('/super-admin/messaging-settings/resend/test', async (req:
       })
       .where(eq(platformMessagingSettings.id, 1));
 
-    if (!result.ok) {
-      return res.status(400).json({ error: result.error });
-    }
     const settings = await getPlatformMessagingSettingsPublic();
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error, settings });
+    }
+    armEmailDeliveryWorker(500);
     res.json({ ok: true, id: result.id, settings });
   } catch (error) {
     console.error('Resend test email failed:', error);

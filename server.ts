@@ -50,6 +50,7 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   // Trust reverse proxy headers (X-Forwarded-Host, X-Forwarded-Proto) for wildcard *.arventaventures.online routing
   app.set('trust proxy', true);
 
@@ -79,6 +80,10 @@ async function startServer() {
 
   app.use(express.json({ limit: '12mb' }));
   app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
     res.setHeader(
       'Accept-CH',
       'Sec-CH-UA-Model, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Mobile, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch'

@@ -483,7 +483,7 @@ export function QrCheckoutModal({
           )}
 
           {/* Itemized Cart */}
-          <div className="divide-y divide-stone-100 dark:divide-stone-800 max-h-56 overflow-y-auto pr-1">
+          <div className="divide-y divide-stone-100 dark:divide-stone-800 max-h-56 overflow-y-auto no-scrollbar">
             {cart.map((line) => {
               const matchedVariant = line.variantName
                 ? (line.item.variantsJson || []).find((v) => v.name === line.variantName)

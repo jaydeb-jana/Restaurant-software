@@ -169,7 +169,7 @@ export function ModalDialog({
   if (!open) return null;
   const dialogNode = (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-[2px] no-print"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#0D1B2A]/60 backdrop-blur-[3px] no-print"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -178,27 +178,35 @@ export function ModalDialog({
       }}
     >
       <div
-        className={`w-full ${maxWidth} bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl shadow-xl max-h-[90vh] flex flex-col overflow-hidden`}
+        className={`w-full ${maxWidth} bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 rounded-t-3xl sm:rounded-2xl shadow-[0_-12px_40px_-10px_rgba(13,27,42,0.28)] sm:shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden`}
       >
-        <div className="px-6 py-4 border-b border-stone-200 dark:border-stone-800 flex items-start justify-between gap-4">
+        {/* Subtle mobile bottom-sheet drag indicator */}
+        <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0" aria-hidden="true">
+          <span className="w-10 h-1 rounded-full bg-stone-300/90 dark:bg-stone-700" />
+        </div>
+        <div className="px-5 sm:px-6 pt-3 sm:pt-4 pb-3.5 sm:pb-4 border-b border-stone-100 dark:border-stone-800 flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
-            <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100 break-words">
+            <h3 className="font-display text-base sm:text-lg font-bold text-[#0D1B2A] dark:text-stone-100 break-words leading-snug">
               {title}
             </h3>
             {subtitle && (
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">{subtitle}</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 line-clamp-2 leading-relaxed">
+                {subtitle}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={`Close ${title}`}
-            className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 dark:hover:text-stone-100 dark:hover:bg-stone-800 transition-colors shrink-0"
+            className="w-8 h-8 rounded-full bg-stone-100 dark:bg-stone-800/80 text-stone-500 hover:text-stone-900 hover:bg-stone-200/80 dark:hover:text-stone-100 dark:hover:bg-stone-700 flex items-center justify-center transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-6 overflow-y-auto">{children}</div>
+        <div className="px-5 sm:px-6 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:py-5 overflow-y-auto no-scrollbar">
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -283,28 +291,28 @@ export function ToastStack() {
 
   return (
     <div
-      className="fixed top-4 lg:top-auto lg:bottom-5 right-4 z-[90] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
+      className="fixed top-[72px] lg:top-auto lg:bottom-5 left-1/2 -translate-x-1/2 lg:left-auto lg:right-5 lg:translate-x-0 z-[90] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
       aria-live="polite"
     >
       {toasts.map((t) => (
         <div
           key={t.id}
-          className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-700 rounded-xl shadow-lg p-3.5 flex items-start gap-3"
+          className="bg-[#0D1B2A]/95 dark:bg-[#1E2630]/95 backdrop-blur-md text-white border border-white/10 rounded-2xl shadow-[0_14px_34px_-10px_rgba(13,27,42,0.45)] px-3.5 py-2.5 flex items-start gap-2.5"
         >
-          {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />}
-          {t.type === 'error' && <AlertCircle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />}
-          {t.type === 'info' && <Info className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />}
+          {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />}
+          {t.type === 'error' && <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />}
+          {t.type === 'info' && <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />}
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-stone-900 dark:text-stone-100">{t.title}</p>
+            <p className="text-xs sm:text-sm font-semibold text-white leading-snug">{t.title}</p>
             {t.description && (
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">{t.description}</p>
+              <p className="text-[11px] sm:text-xs text-stone-300 mt-0.5 leading-snug">{t.description}</p>
             )}
           </div>
           <button
             type="button"
             onClick={() => dismiss(t.id)}
             aria-label="Dismiss notification"
-            className="text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 p-0.5"
+            className="text-stone-400 hover:text-white p-0.5 shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>

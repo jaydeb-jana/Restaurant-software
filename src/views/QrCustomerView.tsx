@@ -1187,8 +1187,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         </div>
       </header>
 
-      {/* Editorial Restaurant Cover Banner Hero */}
-      <section className="relative h-56 sm:h-72 lg:h-80 w-full overflow-hidden bg-stone-900">
+      {/* Editorial Restaurant Cover Banner Hero (Tighter for mobile first-fold menu visibility) */}
+      <section className="relative h-44 sm:h-64 lg:h-72 w-full overflow-hidden bg-stone-900">
         {data.tenant.coverImageUrl ? (
           <img
             src={data.tenant.coverImageUrl}
@@ -1200,36 +1200,37 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         ) : (
           <div
             data-testid="qr-hero-cover-fallback"
-            className="w-full h-full bg-gradient-to-br from-stone-900 via-stone-800 to-amber-950"
+            className="w-full h-full bg-gradient-to-br from-[#0D1B2A] via-stone-800 to-amber-950"
           />
         )}
 
         {/* Measured Editorial Gradient Scrim */}
-        <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/45 to-stone-950/15" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0D1B2A]/95 via-[#0D1B2A]/50 to-[#0D1B2A]/15" />
 
-        <div className="absolute inset-x-0 bottom-0 max-w-6xl mx-auto px-4 sm:px-6 pb-5 sm:pb-8 text-white">
+        <div className="absolute inset-x-0 bottom-0 max-w-6xl mx-auto px-4 sm:px-6 pb-4 sm:pb-7 text-white">
           {heroMeta.eyebrow && (
-            <div className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.14em] text-amber-300">
-              {heroMeta.eyebrow}
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-300/30 backdrop-blur-xs text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+              <span>{heroMeta.eyebrow}</span>
             </div>
           )}
 
-          <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white mt-1.5 leading-[1.12]">
+          <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white mt-2 leading-[1.08]">
             {data.tenant.name}
           </h1>
 
           {guestSubtitle && (
-            <p className="text-xs sm:text-sm text-stone-200/95 mt-2 max-w-2xl line-clamp-2 leading-relaxed">
+            <p className="text-xs sm:text-sm text-stone-200/90 mt-1 max-w-2xl line-clamp-1 sm:line-clamp-2 leading-relaxed">
               {guestSubtitle}
             </p>
           )}
 
           {(heroMeta.location || heroMeta.hours) && (
-            <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-stone-200/90">
+            <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] sm:text-xs text-stone-200/85">
               {heroMeta.location && (
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span className="truncate max-w-[260px] sm:max-w-md">{heroMeta.location}</span>
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate max-w-[190px] sm:max-w-md">{heroMeta.location}</span>
                 </span>
               )}
               {heroMeta.location && heroMeta.hours && (
@@ -1238,8 +1239,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 </span>
               )}
               {heroMeta.hours && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300 shrink-0" />
                   <span>{heroMeta.hours}</span>
                 </span>
               )}
@@ -1248,7 +1249,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         </div>
       </section>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5 sm:space-y-6">
+      <main className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-3.5 sm:pt-6 pb-24 space-y-4 sm:space-y-5">
         {data.onlineOrderingEnabled === false && (
           <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
             <strong className="font-semibold">Online Ordering Temporarily Disabled:</strong>{' '}
@@ -1275,19 +1276,19 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
           return (
             <section
               data-testid="qr-table-service-bar"
-              className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl px-4 py-3 space-y-2.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)]"
+              className="bg-white dark:bg-[#161C23] border border-stone-200/80 dark:border-stone-800 rounded-2xl px-3.5 py-2.5 space-y-2 shadow-[0_1px_4px_rgba(13,27,42,0.03)]"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
                     <Sparkles className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                    <div className="text-xs font-bold text-[#0D1B2A] dark:text-stone-100 truncate">
                       {locationText}
                     </div>
-                    <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-                      Tap Clean Table to alert your waiter directly
+                    <div className="text-[10.5px] text-stone-500 dark:text-stone-400 truncate">
+                      Need table wiped or reset?
                     </div>
                   </div>
                 </div>
@@ -1295,10 +1296,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 {alreadyCleaned ? (
                   <div
                     data-testid="qr-clean-requested-badge"
-                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Waiter Notified</span>
+                    <span>Notified</span>
                   </div>
                 ) : (
                   <button
@@ -1306,9 +1307,9 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                     disabled={cleaningSubmitting}
                     onClick={() => void handleRequestCleanTable()}
                     data-testid="qr-clean-table-btn"
-                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/35 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 text-xs font-semibold text-amber-900 dark:text-amber-200 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl border border-amber-300/90 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/35 hover:bg-amber-100 dark:hover:bg-amber-900/50 active:scale-[0.97] text-[11.5px] font-semibold text-amber-900 dark:text-amber-200 disabled:opacity-60 transition-all whitespace-nowrap shrink-0"
                   >
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <Sparkles className="w-3 h-3 shrink-0" />
                     <span>{cleaningSubmitting ? 'Sending...' : 'Clean Table'}</span>
                   </button>
                 )}
@@ -1561,13 +1562,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
           </section>
         )}
 
-        {/* Refined Search, Dietary & Category Toolbar */}
+        {/* Sleek Frameless Search, Dietary & Category Toolbar */}
         <section
           ref={menuSectionRef}
           aria-label="Menu search and filters"
-          className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl p-3.5 sm:p-4 space-y-3.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)]"
+          className="space-y-3"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
             {/* Dish Search */}
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1577,14 +1578,14 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 aria-label="Search menu dishes"
                 placeholder="Search dishes, ingredients..."
-                className="w-full h-10 pl-10 pr-9 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-stone-900/80 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-700/20 focus:border-amber-700 transition-colors"
+                className="w-full h-11 pl-10 pr-9 rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#161C23] text-sm text-[#0D1B2A] dark:text-stone-100 placeholder:text-stone-400 shadow-[0_1px_4px_rgba(13,27,42,0.03)] focus:outline-none focus:ring-2 focus:ring-amber-700/20 focus:border-amber-700 transition-all"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear dish search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1595,7 +1596,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             <div
               role="group"
               aria-label="Dietary preference"
-              className="grid grid-cols-4 sm:inline-flex items-center p-1 bg-stone-100 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800 rounded-xl shrink-0"
+              className="grid grid-cols-4 sm:inline-flex items-center p-1 bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 rounded-2xl shrink-0 shadow-[0_1px_4px_rgba(13,27,42,0.03)]"
             >
               {(
                 [
@@ -1612,13 +1613,18 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setDietFilter(d.id)}
-                    className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-all ${
+                    className={`inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-1.5 text-[11.5px] sm:text-xs font-semibold rounded-xl whitespace-nowrap transition-all ${
                       active
-                        ? 'bg-white dark:bg-[#1F2730] text-stone-900 dark:text-stone-100 shadow-xs'
-                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                        ? 'bg-[#0D1B2A] dark:bg-amber-700 text-white shadow-xs'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-[#0D1B2A] dark:hover:text-stone-200'
                     }`}
                   >
-                    {d.dot && <span className={`w-1.5 h-1.5 rounded-full ${d.dot}`} aria-hidden="true" />}
+                    {d.dot && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-white' : d.dot}`}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span>{d.label}</span>
                   </button>
                 );
@@ -1626,22 +1632,22 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             </div>
           </div>
 
-          {/* Horizontal Category Tabs (wrap cleanly on tablet/desktop) */}
+          {/* Smooth Horizontal Category Pills (No ugly scrollbar!) */}
           {data.categories.length > 0 && (
             <div
               role="tablist"
               aria-label="Menu categories"
-              className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap pb-0.5 -mx-0.5 px-0.5"
+              className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={catFilter === 'all'}
                 onClick={() => setCatFilter('all')}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all active:scale-[0.97] border ${
                   catFilter === 'all'
-                    ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900'
-                    : 'bg-stone-100/80 dark:bg-stone-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-stone-800'
+                    ? 'bg-amber-700 border-amber-700 text-white shadow-xs'
+                    : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:border-amber-700/40'
                 }`}
               >
                 All Dishes ({data.menuItems.length})
@@ -1656,10 +1662,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setCatFilter(cat.id)}
-                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                    className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all active:scale-[0.97] border ${
                       active
-                        ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900'
-                        : 'bg-stone-100/80 dark:bg-stone-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-stone-800'
+                        ? 'bg-amber-700 border-amber-700 text-white shadow-xs'
+                        : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:border-amber-700/40'
                     }`}
                   >
                     {cat.name}
@@ -1708,7 +1714,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
             {filteredItems.map((item) => {
               const available = item.availabilityStatus === 'available';
               const price = item.effectivePriceInr ?? item.priceInr;
@@ -1721,55 +1727,102 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 <article
                   key={item.id}
                   data-testid={`qr-dish-card-${item.id}`}
-                  className={`group bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl overflow-hidden flex flex-row-reverse sm:flex-col p-3.5 sm:p-0 gap-3.5 sm:gap-0 transition-all duration-200 ${
+                  className={`group bg-white dark:bg-[#161C23] border border-stone-200/80 dark:border-stone-800 rounded-2xl overflow-hidden flex flex-row-reverse sm:flex-col p-3.5 sm:p-0 gap-3.5 sm:gap-0 shadow-[0_1px_4px_rgba(13,27,42,0.03)] transition-all duration-200 ${
                     available
                       ? 'hover:border-stone-300 dark:hover:border-stone-700 sm:hover:-translate-y-0.5 sm:hover:shadow-md'
                       : 'opacity-65'
                   }`}
                 >
-                  {/* Dish Photography */}
-                  <button
-                    type="button"
-                    disabled={!available}
-                    onClick={() => handleOpenItem(item)}
-                    aria-label={`View details for ${item.name}`}
-                    className="w-28 h-28 sm:w-full sm:h-auto sm:aspect-[4/3] rounded-xl sm:rounded-none overflow-hidden shrink-0 bg-stone-100 dark:bg-stone-800 relative text-left focus:outline-none"
-                  >
-                    <DishImage
-                      src={item.imageUrl}
-                      alt={item.name}
-                      className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                    {!available && (
-                      <div className="absolute inset-0 bg-stone-950/55 flex items-center justify-center p-2">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-white">
-                          {item.availabilityStatus.replace(/_/g, ' ')}
+                  {/* Dish Photography + Mobile-friendly anchored Add button */}
+                  <div className="relative shrink-0 w-[112px] sm:w-full flex flex-col items-center">
+                    <button
+                      type="button"
+                      disabled={!available}
+                      onClick={() => handleOpenItem(item)}
+                      aria-label={`View details for ${item.name}`}
+                      className="w-[112px] h-[108px] sm:w-full sm:h-auto sm:aspect-[4/3] rounded-2xl sm:rounded-none overflow-hidden shrink-0 bg-stone-100 dark:bg-stone-800 relative text-left focus:outline-none ring-1 ring-black/5 sm:ring-0"
+                    >
+                      <DishImage
+                        src={item.imageUrl}
+                        alt={item.name}
+                        className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                      {!available && (
+                        <div className="absolute inset-0 bg-stone-950/55 flex items-center justify-center p-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-white text-center">
+                            {item.availabilityStatus.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                      )}
+                    </button>
+
+                    {/* Mobile Floating + Add / Stepper Pill anchored cleanly beneath photo */}
+                    <div className="sm:hidden -mt-4 relative z-10 flex flex-col items-center">
+                      {!available ? (
+                        <span className="px-2.5 py-1 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-500 text-[10px] font-semibold capitalize shadow-xs">
+                          Unavailable
                         </span>
-                      </div>
-                    )}
-                  </button>
+                      ) : qtyInCart > 0 && !hasCustomOptions ? (
+                        <div className="inline-flex items-center rounded-xl border border-amber-700/40 bg-white dark:bg-[#1E2630] shadow-[0_4px_12px_-2px_rgba(13,27,42,0.18)] overflow-hidden">
+                          <button
+                            type="button"
+                            aria-label={`Decrease ${item.name} quantity`}
+                            onClick={() => decrementItemFromCard(item.id)}
+                            className="w-8 h-8 flex items-center justify-center text-amber-800 dark:text-amber-300 active:bg-amber-50 dark:active:bg-amber-900/40 transition-colors"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="font-mono-num text-xs font-extrabold text-amber-800 dark:text-amber-300 min-w-[20px] text-center">
+                            {qtyInCart}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Increase ${item.name} quantity`}
+                            onClick={() => addItemDirect(item)}
+                            className="w-8 h-8 flex items-center justify-center text-amber-800 dark:text-amber-300 active:bg-amber-50 dark:active:bg-amber-900/40 transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Add ${item.name} to order`}
+                          onClick={() => addItemDirect(item)}
+                          className="inline-flex items-center justify-center gap-1 min-w-[82px] h-8 px-3 rounded-xl bg-white dark:bg-[#1E2630] border border-amber-700/45 dark:border-amber-600/60 hover:bg-amber-50 dark:hover:bg-amber-950/40 active:scale-[0.96] text-amber-800 dark:text-amber-300 text-xs font-extrabold shadow-[0_4px_12px_-2px_rgba(13,27,42,0.18)] transition-all whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                          <span>{qtyInCart > 0 ? `ADD (${qtyInCart})` : 'ADD'}</span>
+                        </button>
+                      )}
+                      {hasCustomOptions && available && (
+                        <span className="text-[9.5px] font-medium text-stone-400 dark:text-stone-500 mt-1 leading-none">
+                          {(item.variantsJson || []).length > 0
+                            ? `${item.variantsJson.length} options`
+                            : 'Customizable'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
                   {/* Dish Content & Action Bar */}
-                  <div className="flex-1 min-w-0 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5">
+                  <div className="flex-1 min-w-0 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3.5">
                     <div className="min-w-0">
-                      <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                      <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] font-medium text-stone-500 dark:text-stone-400">
                         <DietaryMark type={item.dietaryType} />
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1">
+                        <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">·</span>
+                        <span className="inline-flex items-center gap-0.5">
                           <Clock className="w-3 h-3" />
                           {item.prepTimeMins}m
                         </span>
                         {item.isBestseller && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-semibold text-amber-700 dark:text-amber-400">
-                              Bestseller
-                            </span>
-                          </>
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-900/60 text-[9.5px] font-bold text-amber-800 dark:text-amber-400 leading-none">
+                            Bestseller
+                          </span>
                         )}
                       </div>
 
-                      <h3 className="font-display text-[15px] sm:text-base font-bold text-stone-900 dark:text-stone-100 leading-snug mt-1.5">
+                      <h3 className="font-display text-[15px] sm:text-base font-bold text-[#0D1B2A] dark:text-stone-100 leading-snug mt-1.5">
                         <button
                           type="button"
                           disabled={!available}
@@ -1787,13 +1840,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                       )}
 
                       {item.allergensJson.length > 0 && (
-                        <div className="text-[11px] text-stone-400 dark:text-stone-500 mt-1.5 truncate">
+                        <div className="text-[10.5px] text-stone-400 dark:text-stone-500 mt-1.5 truncate">
                           Contains: {item.allergensJson.join(', ')}
                         </div>
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-2 sm:pt-3 sm:border-t sm:border-stone-100 dark:sm:border-stone-800/80">
+                    <div className="flex items-center justify-between gap-2 pt-1.5 sm:pt-3 sm:border-t sm:border-stone-100 dark:sm:border-stone-800/80">
                       <div className="min-w-0">
                         {(() => {
                           const cardPricing = resolveDishCardPricing(
@@ -1809,10 +1862,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                                 </span>
                               )}
                               <span
-                                className={`font-mono-num text-[15px] sm:text-base font-bold ${
+                                className={`font-mono-num text-[15px] sm:text-base font-extrabold ${
                                   cardPricing.hasOffer
                                     ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-stone-900 dark:text-stone-100'
+                                    : 'text-[#0D1B2A] dark:text-stone-100'
                                 }`}
                               >
                                 {cardPricing.sellingDisplay}
@@ -1826,7 +1879,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                           );
                         })()}
                         {hasCustomOptions && available && (
-                          <div className="text-[10px] font-medium text-stone-400 leading-tight">
+                          <div className="hidden sm:block text-[10px] font-medium text-stone-400 leading-tight">
                             {(item.variantsJson || []).length > 0
                               ? `${item.variantsJson.length} ${
                                   item.variantsJson.length === 1 ? 'option' : 'options'
@@ -1836,43 +1889,46 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                         )}
                       </div>
 
-                      {!available ? (
-                        <span className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-500 text-xs font-semibold capitalize">
-                          {item.availabilityStatus.replace(/_/g, ' ')}
-                        </span>
-                      ) : qtyInCart > 0 && !hasCustomOptions ? (
-                        <div className="inline-flex items-center rounded-xl border border-amber-700/30 bg-amber-50/70 dark:bg-amber-950/30 overflow-hidden">
-                          <button
-                            type="button"
-                            aria-label={`Decrease ${item.name} quantity`}
-                            onClick={() => decrementItemFromCard(item.id)}
-                            className="w-9 h-9 flex items-center justify-center text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="font-mono-num text-xs font-bold text-amber-900 dark:text-amber-200 min-w-[22px] text-center">
-                            {qtyInCart}
+                      {/* Desktop Add / Stepper Button */}
+                      <div className="hidden sm:block">
+                        {!available ? (
+                          <span className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-500 text-xs font-semibold capitalize">
+                            {item.availabilityStatus.replace(/_/g, ' ')}
                           </span>
+                        ) : qtyInCart > 0 && !hasCustomOptions ? (
+                          <div className="inline-flex items-center rounded-xl border border-amber-700/30 bg-amber-50/70 dark:bg-amber-950/30 overflow-hidden">
+                            <button
+                              type="button"
+                              aria-label={`Decrease ${item.name} quantity`}
+                              onClick={() => decrementItemFromCard(item.id)}
+                              className="w-9 h-9 flex items-center justify-center text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="font-mono-num text-xs font-bold text-amber-900 dark:text-amber-200 min-w-[22px] text-center">
+                              {qtyInCart}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Increase ${item.name} quantity`}
+                              onClick={() => addItemDirect(item)}
+                              className="w-9 h-9 flex items-center justify-center text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            aria-label={`Increase ${item.name} quantity`}
+                            aria-label={`Add ${item.name} to order`}
                             onClick={() => addItemDirect(item)}
-                            className="w-9 h-9 flex items-center justify-center text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                            className="inline-flex items-center justify-center gap-1 min-h-[38px] px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
                           >
                             <Plus className="w-3.5 h-3.5" />
+                            <span>{qtyInCart > 0 ? `Add (${qtyInCart})` : 'Add'}</span>
                           </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-label={`Add ${item.name} to order`}
-                          onClick={() => addItemDirect(item)}
-                          className="inline-flex items-center justify-center gap-1 min-h-[38px] px-3.5 sm:px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>{qtyInCart > 0 ? `Add (${qtyInCart})` : 'Add'}</span>
-                        </button>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -1882,29 +1938,34 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         )}
       </main>
 
-      {/* Floating Bottom Order Bar */}
+      {/* Floating Bottom Order Bar (Safe-area padded for Android/iOS nav bars) */}
       {cartCount > 0 && !cartOpen && !accountModalOpen && (
-        <div className="fixed bottom-4 inset-x-4 max-w-xl mx-auto z-40">
+        <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3.5 max-w-xl mx-auto z-40">
           <button
             type="button"
             onClick={() => {
               setGoogleAuthError('');
               setCartOpen(true);
             }}
-            className="w-full h-[54px] px-4 sm:px-5 rounded-2xl bg-stone-900 dark:bg-amber-700 hover:bg-stone-800 dark:hover:bg-amber-600 text-white shadow-xl flex items-center justify-between gap-3 text-sm font-semibold active:scale-[0.99] transition-all"
+            className="w-full h-[56px] px-4 sm:px-5 rounded-2xl bg-[#0D1B2A] dark:bg-amber-700 hover:bg-[#15283d] dark:hover:bg-amber-600 text-white shadow-[0_16px_38px_-10px_rgba(13,27,42,0.55)] border border-white/10 flex items-center justify-between gap-3 text-sm font-semibold active:scale-[0.985] transition-all"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="font-mono-num px-2 py-0.5 rounded-lg bg-white/15 text-xs font-bold shrink-0">
+              <span className="font-mono-num px-2 py-0.5 rounded-lg bg-amber-600 dark:bg-white/20 text-white text-xs font-bold shrink-0">
                 {cartCount}
               </span>
-              <span className="truncate text-xs sm:text-sm">
-                {cartCount === 1 ? '1 item' : `${cartCount} items`} ·{' '}
-                {effectiveTableNumber
-                  ? `Table ${effectiveTableNumber}`
-                  : effectiveZoneName || 'Enter Table No.'}
-              </span>
+              <div className="min-w-0 text-left leading-tight">
+                <div className="text-xs sm:text-sm font-bold truncate">
+                  {cartCount === 1 ? '1 item' : `${cartCount} items`} ·{' '}
+                  {effectiveTableNumber
+                    ? `Table ${effectiveTableNumber}`
+                    : effectiveZoneName || 'Enter Table No.'}
+                </div>
+                <div className="text-[10.5px] text-stone-300 dark:text-amber-100 font-normal">
+                  Tap to review &amp; confirm
+                </div>
+              </div>
             </div>
-            <span className="inline-flex items-center gap-1 font-mono-num text-sm font-bold shrink-0">
+            <span className="inline-flex items-center gap-1 font-mono-num text-sm font-bold shrink-0 bg-white/10 px-2.5 py-1 rounded-xl">
               <span>{formatInr(pricing.totalInr)}</span>
               <ChevronRight className="w-4 h-4" />
             </span>

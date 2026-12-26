@@ -8,18 +8,26 @@ import {
   ChefHat,
   ChevronDown,
   ClipboardCheck,
+  Coffee,
+  FileCheck2,
+  Flame,
   Globe,
   Grid2x2,
   IndianRupee,
+  Lock,
   Package,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   Store,
+  UtensilsCrossed,
+  WifiOff,
 } from 'lucide-react';
 import { PublicSiteLayout } from '../components/public/PublicSiteLayout';
 import { BrandedImage, RESTOCRAFT_IMAGES } from '../components/public/BrandedImage';
+import { RevealOnScroll } from '../components/public/RevealOnScroll';
 import { PLATFORM_FAQ_ITEMS } from '../lib/platform-seo';
 import type { SubscriptionPlan } from '../types/restaurant';
 
@@ -387,6 +395,61 @@ const COMPARISON_ROWS = [
   { feature: 'Customer wallets, coupons & feedback', legacy: 'Not integrated', restocraft: 'Built-in CRM suite' },
 ];
 
+const HOSPITALITY_FORMATS = [
+  { label: 'Fine Dining', icon: UtensilsCrossed },
+  { label: 'Cafes & Bakeries', icon: Coffee },
+  { label: 'QSR Counters', icon: ShoppingBag },
+  { label: 'Cloud Kitchens', icon: Flame },
+  { label: 'Multi-City Chains', icon: Store },
+  { label: 'QR & Web Orders', icon: Globe },
+];
+
+const RELIABILITY_PILLARS = [
+  {
+    icon: Lock,
+    title: 'Server-Verified RBAC',
+    description:
+      'Every role — Owner, Manager, Chef, Waiter, Cashier, Delivery — sees only the screens and actions they are authorized to use.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Order Risk & Anti-Fraud Guard',
+    description:
+      'Automatic device, IP, and repeat-pattern screening holds suspicious QR orders in a verification queue before they ever hit your kitchen.',
+  },
+  {
+    icon: RefreshCw,
+    title: 'Real-Time Socket.IO Sync',
+    description:
+      'POS bills, kitchen tickets, waiter pickups, and table cleaning states stay synchronized across every screen in under 200ms.',
+  },
+  {
+    icon: WifiOff,
+    title: 'Graceful Offline Fallback',
+    description:
+      'If floor Wi-Fi flickers, silent background polling resumes automatically the instant connectivity returns — zero lost orders.',
+  },
+  {
+    icon: FileCheck2,
+    title: 'Full Platform Audit Trail',
+    description:
+      'Every refund, void, permission change, and wallet adjustment is timestamped and linked to the exact staff member who performed it.',
+  },
+  {
+    icon: IndianRupee,
+    title: 'India-First GST & UPI',
+    description:
+      'Built for 5% / 12% / 18% GST slabs, dynamic UPI payment QR codes, 80mm thermal KOT/receipt printing, and INR SaaS billing.',
+  },
+];
+
+const PLATFORM_IMPACT_METRICS = [
+  { value: '0%', label: 'Order commission fees on QR & storefront orders' },
+  { value: '< 200ms', label: 'Average Socket.IO sync speed across stations' },
+  { value: '30 min', label: 'Typical setup time from signup to dinner rush' },
+  { value: '6 Roles', label: 'Isolated staff logins from Kitchen to Owner' },
+];
+
 export function LandingPageView() {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [activeStationId, setActiveStationId] = useState<string>(STATION_SHOWCASE[0].id);
@@ -423,7 +486,7 @@ export function LandingPageView() {
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 sm:pt-12 sm:pb-16 lg:pt-16 lg:pb-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-center">
-            <div className="lg:col-span-6 space-y-5">
+            <div className="lg:col-span-6 space-y-5 animate-hero-fade-up">
               <div className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400 leading-relaxed">
                 Multi-Branch Restaurant Operating System · Built for India &amp; Global Hospitality
               </div>
@@ -482,7 +545,7 @@ export function LandingPageView() {
               </div>
             </div>
 
-            <div className="lg:col-span-6">
+            <div className="lg:col-span-6 animate-hero-fade-up-delay">
               <BrandedImage
                 src={RESTOCRAFT_IMAGES.heroPos}
                 alt="RestoCraft POS tablet floor plan and live order console in an evening hospitality hall"
@@ -525,6 +588,31 @@ export function LandingPageView() {
               <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
                 Server-isolated RBAC from Chef to Owner
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Trusted Hospitality Formats Bar */}
+      <section className="bg-white/80 dark:bg-[#11161C] border-b border-stone-200/80 dark:border-stone-800/80 py-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-stone-400 dark:text-stone-500 shrink-0">
+              Engineered for every format
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-center gap-x-7 gap-y-3">
+              {HOSPITALITY_FORMATS.map((f) => {
+                const Icon = f.icon;
+                return (
+                  <div
+                    key={f.label}
+                    className="inline-flex items-center gap-2 text-xs sm:text-[13px] font-medium text-stone-600 dark:text-stone-300"
+                  >
+                    <Icon className="w-3.5 h-3.5 text-amber-700/80 dark:text-amber-400/80 shrink-0" />
+                    <span className="whitespace-nowrap">{f.label}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1047,45 +1135,113 @@ export function LandingPageView() {
       </section>
 
       {/* 8. Launch in 3 Simple Steps */}
-      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-16 sm:py-20 lg:py-24">
+      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-20 sm:py-24 lg:py-28">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          <div className="max-w-2xl space-y-3">
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
-              Effortless Onboarding
+          <RevealOnScroll>
+            <div className="max-w-2xl space-y-3.5">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                Effortless Onboarding
+              </div>
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight leading-[1.12] text-[#0D1B2A] dark:text-stone-100">
+                From signup to dinner service in under 30 minutes.
+              </h2>
+              <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-[1.7] max-w-xl">
+                No expensive hardware lock-in or week-long setup consultants. Open RestoCraft in any tablet, laptop, or Android phone and run service the same evening.
+              </p>
             </div>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
-              From signup to dinner service in under 30 minutes.
-            </h2>
-            <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed">
-              No expensive hardware lock-in or week-long setup consultants. Open RestoCraft in any tablet, laptop, or Android phone and run service the same evening.
-            </p>
-          </div>
+          </RevealOnScroll>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {LAUNCH_STEPS.map((item) => (
-              <div
-                key={item.step}
-                className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-7 flex flex-col justify-between gap-6 hover:border-amber-300/90 dark:hover:border-amber-700/60 transition-colors"
-              >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono-num text-sm font-bold text-amber-800 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-950/60 px-2.5 py-1 rounded-lg">
-                      {item.step}
-                    </span>
-                    <span className="font-mono-num text-[11px] font-medium text-stone-500 dark:text-stone-400">
-                      ~{item.duration}
-                    </span>
+            {LAUNCH_STEPS.map((item, idx) => (
+              <RevealOnScroll key={item.step} delay={idx * 90}>
+                <div className="h-full rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-7 sm:p-8 flex flex-col justify-between gap-6 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(28,25,23,0.06)] hover:border-amber-300/90 dark:hover:border-amber-700/60 transition-all duration-300">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono-num text-sm font-bold text-amber-800 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-950/60 px-2.5 py-1 rounded-lg">
+                        {item.step}
+                      </span>
+                      <span className="font-mono-num text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                        ~{item.duration}
+                      </span>
+                    </div>
+                    <h3 className="font-display text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                      {item.title}
+                    </h3>
+                    <p className="text-sm text-stone-600 dark:text-stone-400 leading-[1.7]">
+                      {item.description}
+                    </p>
                   </div>
-                  <h3 className="font-display text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
-                    {item.title}
-                  </h3>
-                  <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                    {item.description}
-                  </p>
+                  <div className="h-1 w-12 rounded-full bg-amber-700/30 dark:bg-amber-500/30" />
                 </div>
-                <div className="h-1 w-12 rounded-full bg-amber-700/30 dark:bg-amber-500/30" />
-              </div>
+              </RevealOnScroll>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Dark Editorial Impact Band */}
+      <section className="relative overflow-hidden bg-[#0D1B2A] text-white py-16 sm:py-20 border-b border-stone-800">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[720px] h-[300px] rounded-full opacity-25 blur-3xl"
+          style={{
+            background: 'radial-gradient(circle, rgba(245,158,11,0.35) 0%, transparent 70%)',
+          }}
+        />
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <RevealOnScroll>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
+              {PLATFORM_IMPACT_METRICS.map((m) => (
+                <div key={m.value} className="space-y-2 border-l border-white/10 pl-5">
+                  <div className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-white">
+                    {m.value}
+                  </div>
+                  <div className="text-xs sm:text-sm text-stone-300/90 leading-relaxed max-w-[220px]">
+                    {m.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </RevealOnScroll>
+        </div>
+      </section>
+
+      {/* Enterprise Reliability & Security Grid */}
+      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-20 sm:py-24 lg:py-28">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <RevealOnScroll>
+            <div className="max-w-2xl space-y-3.5">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                Reliability &amp; Security
+              </div>
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight leading-[1.12] text-[#0D1B2A] dark:text-stone-100">
+                Built to stay calm during peak Friday night rush.
+              </h2>
+              <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-[1.7] max-w-xl">
+                Behind the minimal interface sits serious operational engineering — from role-locked permissions to automatic fake-order screening.
+              </p>
+            </div>
+          </RevealOnScroll>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {RELIABILITY_PILLARS.map((pillar, idx) => {
+              const Icon = pillar.icon;
+              return (
+                <RevealOnScroll key={pillar.title} delay={idx * 60}>
+                  <div className="h-full rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-[#FBF9F5]/70 dark:bg-[#181F26] p-6 sm:p-7 space-y-3.5 hover:bg-white dark:hover:bg-[#1C242C] hover:shadow-[0_8px_24px_rgba(28,25,23,0.05)] transition-all duration-300">
+                    <span className="inline-flex w-10 h-10 rounded-xl bg-amber-100/80 dark:bg-amber-950/60 border border-amber-200/60 dark:border-amber-800/60 text-amber-800 dark:text-amber-400 items-center justify-center">
+                      <Icon className="w-4.5 h-4.5" />
+                    </span>
+                    <h3 className="font-display text-lg font-bold text-[#0D1B2A] dark:text-stone-100">
+                      {pillar.title}
+                    </h3>
+                    <p className="text-sm text-stone-600 dark:text-stone-400 leading-[1.65]">
+                      {pillar.description}
+                    </p>
+                  </div>
+                </RevealOnScroll>
+              );
+            })}
           </div>
         </div>
       </section>

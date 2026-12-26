@@ -293,6 +293,35 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
     },
   });
 
+  const setPrimaryMutation = useMutation({
+    mutationFn: (defaultProvider: DefaultPaymentGateway) =>
+      apiFetch<PaymentGatewaysApiPayload>('/api/payment-gateways/default', {
+        method: 'PATCH',
+        body: JSON.stringify({ defaultProvider }),
+      }),
+    onSuccess: (updated, defaultProvider) => {
+      applyPayload(updated);
+      if (defaultProvider === 'razorpay' || defaultProvider === 'pay0') {
+        setSelectedProvider(defaultProvider);
+      }
+      addToast({
+        type: 'success',
+        title:
+          defaultProvider === 'none'
+            ? 'Online payment gateway paused'
+            : `${defaultProvider === 'razorpay' ? 'Razorpay' : 'Pay0 UPI'} set as Primary`,
+        description:
+          defaultProvider === 'none'
+            ? 'Both gateways are saved and currently inactive.'
+            : 'All live checkout payments will now use this gateway only.',
+      });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : 'Could not switch primary gateway.';
+      addToast({ type: 'error', title: 'Switch failed', description: msg });
+    },
+  });
+
   async function handleTestRazorpay() {
     setRzpTesting(true);
     try {
@@ -450,7 +479,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
             Payment Gateways
           </h3>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Add &amp; save credentials for both gateways anytime — only one gateway can be active at a time.
+            Add &amp; save credentials for both gateways anytime — only the Primary gateway is used.
           </p>
         </div>
 
@@ -463,6 +492,103 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           <Play className="w-3 h-3 fill-current text-amber-700 dark:text-amber-400" />
           <span>Preview Payment Popup</span>
         </button>
+      </div>
+
+      {/* Prominent Primary Payment Gateway Switcher */}
+      <div
+        data-testid="primary-gateway-selector"
+        className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)]"
+      >
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+              Primary Payment Gateway
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
+                data.config.defaultProvider === 'razorpay'
+                  ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200/80 dark:border-blue-800/70'
+                  : data.config.defaultProvider === 'pay0'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/70'
+                  : 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 border-stone-200 dark:border-stone-700'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  data.config.defaultProvider === 'razorpay'
+                    ? 'bg-blue-500'
+                    : data.config.defaultProvider === 'pay0'
+                    ? 'bg-emerald-500'
+                    : 'bg-stone-400'
+                }`}
+              />
+              {data.config.defaultProvider === 'razorpay'
+                ? 'Razorpay Active'
+                : data.config.defaultProvider === 'pay0'
+                ? 'Pay0 UPI Active'
+                : 'None Active'}
+            </span>
+          </div>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            Only the selected gateway handles checkout payments. The unselected one is never used until selected again.
+          </p>
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="Primary payment gateway"
+          className="inline-flex items-center p-1 rounded-xl bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shrink-0 self-start lg:self-auto"
+        >
+          {(
+            [
+              { id: 'none', label: 'None', ready: true },
+              { id: 'razorpay', label: 'Razorpay', ready: razorpay.configured },
+              { id: 'pay0', label: 'Pay0 UPI', ready: pay0.configured },
+            ] as const
+          ).map((opt) => {
+            const active = data.config.defaultProvider === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={setPrimaryMutation.isPending}
+                data-testid={`primary-gw-${opt.id}`}
+                onClick={() => {
+                  if (!opt.ready && (opt.id === 'razorpay' || opt.id === 'pay0')) {
+                    handleSelectProvider(opt.id);
+                    addToast({
+                      type: 'info',
+                      title: `Add ${opt.label} details first`,
+                      description: `Save your ${opt.label} credentials below, then select it as Primary.`,
+                    });
+                    return;
+                  }
+                  if (!active) {
+                    setPrimaryMutation.mutate(opt.id);
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer disabled:opacity-60 ${
+                  active
+                    ? opt.id === 'pay0'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : opt.id === 'razorpay'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 shadow-xs'
+                    : opt.ready
+                    ? 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                    : 'text-stone-400 dark:text-stone-500 hover:text-stone-600 dark:hover:text-stone-300'
+                }`}
+              >
+                {active && opt.id !== 'none' && (
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 2-Card Gateway Selector (Both Configurable, Strictly One Active) */}

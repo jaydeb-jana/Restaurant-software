@@ -843,14 +843,14 @@ paymentGatewaysRouter.patch(
       }
 
       const config = extractPaymentGatewaysFromSocialJson(existingTenant.socialLinksJson);
-      if (parsed.data.defaultProvider === 'razorpay' && !config.razorpay.enabled) {
+      if (parsed.data.defaultProvider === 'razorpay' && !config.razorpay.configured) {
         return res.status(400).json({
-          error: 'Enable and configure Razorpay before setting it as default.',
+          error: 'Add and save your Razorpay credentials before setting it as Primary.',
         });
       }
-      if (parsed.data.defaultProvider === 'pay0' && !config.pay0.enabled) {
+      if (parsed.data.defaultProvider === 'pay0' && !config.pay0.configured) {
         return res.status(400).json({
-          error: 'Enable and configure Pay0 UPI Gateway before setting it as default.',
+          error: 'Add and save your Pay0 UPI credentials before setting it as Primary.',
         });
       }
 

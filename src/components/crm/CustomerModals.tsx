@@ -701,10 +701,10 @@ export function CustomerAccessControlModal({
         <form
           onSubmit={handleSubmit}
           data-testid="customer-access-control-modal"
-          className="space-y-4"
+          className="space-y-5"
         >
           {/* Mode Switcher: Block vs Temporary Suspend */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-900">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800">
             <button
               type="button"
               data-testid="access-mode-block"
@@ -712,7 +712,7 @@ export function CustomerAccessControlModal({
                 setMode('block');
                 setError('');
               }}
-              className={`h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`h-9.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'block'
                   ? 'bg-red-600 text-white shadow-xs'
                   : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
@@ -728,7 +728,7 @@ export function CustomerAccessControlModal({
                 setMode('suspend');
                 setError('');
               }}
-              className={`h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`h-9.5 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'suspend'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
@@ -742,14 +742,14 @@ export function CustomerAccessControlModal({
           {error && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs font-medium text-red-700 dark:text-red-300"
+              className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:text-red-300"
             >
               {error}
             </div>
           )}
 
           {/* Scope Checkboxes: This Account / This Device */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
               Apply restriction to
             </span>
@@ -763,16 +763,16 @@ export function CustomerAccessControlModal({
                 setTargetAccount((v) => !v);
                 setError('');
               }}
-              className={`w-full flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+              className={`w-full flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                 targetAccount
                   ? mode === 'block'
-                    ? 'border-red-300 dark:border-red-800 bg-red-50/60 dark:bg-red-950/25'
-                    : 'border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25'
+                    ? 'border-red-400/80 dark:border-red-700 bg-red-50/60 dark:bg-red-950/25 ring-2 ring-red-500/10'
+                    : 'border-amber-400/80 dark:border-amber-700 bg-amber-50/55 dark:bg-amber-950/25 ring-2 ring-amber-500/10'
                   : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700'
               }`}
             >
               <span
-                className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 ${
+                className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                   targetAccount
                     ? mode === 'block'
                       ? 'bg-red-600 border-red-600 text-white'
@@ -783,10 +783,10 @@ export function CustomerAccessControlModal({
                 {targetAccount && <Check className="w-3 h-3 stroke-[3]" />}
               </span>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 leading-tight">
                   This Account
                 </div>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">
+                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed mt-1">
                   Stops login and ordering from this customer account.
                 </p>
               </div>
@@ -801,16 +801,16 @@ export function CustomerAccessControlModal({
                 setTargetDevice((v) => !v);
                 setError('');
               }}
-              className={`w-full flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+              className={`w-full flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                 targetDevice
                   ? mode === 'block'
-                    ? 'border-red-300 dark:border-red-800 bg-red-50/60 dark:bg-red-950/25'
-                    : 'border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25'
+                    ? 'border-red-400/80 dark:border-red-700 bg-red-50/60 dark:bg-red-950/25 ring-2 ring-red-500/10'
+                    : 'border-amber-400/80 dark:border-amber-700 bg-amber-50/55 dark:bg-amber-950/25 ring-2 ring-amber-500/10'
                   : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-stone-300 dark:hover:border-stone-700'
               }`}
             >
               <span
-                className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 ${
+                className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                   targetDevice
                     ? mode === 'block'
                       ? 'bg-red-600 border-red-600 text-white'
@@ -820,21 +820,21 @@ export function CustomerAccessControlModal({
               >
                 {targetDevice && <Check className="w-3 h-3 stroke-[3]" />}
               </span>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 leading-tight flex items-center gap-1.5">
                   <span>This Device</span>
                   <Smartphone className="w-3.5 h-3.5 text-stone-400 shrink-0" />
                 </div>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">
+                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed mt-1">
                   Restricts orders and access from this specific customer device only.
                 </p>
-                <p className="text-[11px] font-medium text-stone-600 dark:text-stone-300 mt-1">
+                <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-stone-50 dark:bg-stone-900/60 border border-stone-200/70 dark:border-stone-800 text-[11px] font-medium text-stone-600 dark:text-stone-300 leading-snug">
                   {customer.lastDeviceName
                     ? `Recorded device: ${customer.lastDeviceName}`
                     : customer.lastDeviceId
                     ? 'Device ID recorded for this customer.'
                     : 'No device ID recorded yet — it will lock automatically on their next visit or order.'}
-                </p>
+                </div>
               </div>
             </button>
           </div>
@@ -845,7 +845,7 @@ export function CustomerAccessControlModal({
               <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
                 Suspend duration
               </span>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {SUSPEND_DURATION_PRESETS.map((preset) => {
                   const selected = durationPreset === preset.id;
                   return (
@@ -857,10 +857,10 @@ export function CustomerAccessControlModal({
                         setDurationPreset(preset.id);
                         setError('');
                       }}
-                      className={`h-8 px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`h-9 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                         selected
-                          ? 'bg-amber-600 text-white border-amber-600'
-                          : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:border-amber-400'
+                          ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:border-amber-400 hover:bg-amber-50/40 dark:hover:bg-amber-950/20'
                       }`}
                     >
                       {preset.label}
@@ -874,13 +874,13 @@ export function CustomerAccessControlModal({
                     setDurationPreset('custom');
                     setError('');
                   }}
-                  className={`h-8 px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`col-span-2 h-9 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     durationPreset === 'custom'
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:border-amber-400'
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                      : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:border-amber-400 hover:bg-amber-50/40 dark:hover:bg-amber-950/20'
                   }`}
                 >
-                  Custom
+                  Custom date &amp; time
                 </button>
               </div>
               {durationPreset === 'custom' && (
@@ -890,7 +890,7 @@ export function CustomerAccessControlModal({
                   value={customUntil}
                   min={toLocalDateTimeInputValue(new Date(Date.now() + 5 * 60_000))}
                   onChange={(e) => setCustomUntil(e.target.value)}
-                  className="w-full h-10 px-3 text-xs font-mono-num rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+                  className="w-full h-10 px-3 text-xs font-mono-num rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
                 />
               )}
             </div>
@@ -912,15 +912,15 @@ export function CustomerAccessControlModal({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="e.g. Repeated fake orders or policy violation"
-              className="w-full p-2.5 text-xs rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+              className="w-full p-3 text-xs rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/50 dark:bg-stone-900/70 text-stone-900 dark:text-stone-100 placeholder:text-stone-400 resize-none focus:bg-white dark:focus:bg-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600/15 focus:border-amber-600 transition-colors"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-stone-100 dark:border-stone-800">
             <button
               type="button"
               onClick={onClose}
-              className="h-10 px-4 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+              className="h-10 px-4 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -928,7 +928,7 @@ export function CustomerAccessControlModal({
               type="submit"
               disabled={saving || !resolvedScope}
               data-testid="submit-access-control-btn"
-              className={`h-10 px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer ${
+              className={`h-10 px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors disabled:opacity-50 cursor-pointer ${
                 mode === 'block'
                   ? 'bg-red-600 hover:bg-red-700'
                   : 'bg-amber-600 hover:bg-amber-700'

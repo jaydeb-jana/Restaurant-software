@@ -508,23 +508,7 @@ export function PublicSiteLayout({
             data-testid="public-mobile-drawer"
             className="relative z-10 flex flex-col max-h-full bg-[#F7F5F0] dark:bg-[#0E1319] border-b border-stone-200/80 dark:border-stone-800 shadow-[0_24px_60px_-12px_rgba(13,27,42,0.28)]"
           >
-            <div className="flex-1 overflow-y-auto no-scrollbar px-4 pt-3.5 pb-5 space-y-5">
-              {/* Compact Welcome & Live Status Card */}
-              <div className="rounded-2xl bg-gradient-to-r from-[#0D1B2A] via-[#152436] to-[#261B12] px-4 py-3 flex items-center justify-between gap-3 text-white shadow-sm">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-amber-300/95">
-                    RestoCraft Hospitality OS
-                  </div>
-                  <div className="text-xs text-stone-300 truncate mt-0.5">
-                    POS · KDS · QR Ordering · 0% Commission
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-semibold text-emerald-300 shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
-                  <span>Live</span>
-                </span>
-              </div>
-
+            <div className="flex-1 overflow-y-auto no-scrollbar px-4 pt-4 pb-5 space-y-5">
               {/* Group 1: Platform & Product */}
               <div className="space-y-2">
                 <div className="px-1 flex items-center justify-between">

@@ -622,129 +622,136 @@ export function WhatsFlowProPanel() {
           <div className="p-4 sm:p-6">
             {/* TAB 1: ACCOUNTS & PAIRING */}
             {sectionTab === 'accounts' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                 {/* Link New Account Card */}
-                <div className="lg:col-span-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#12171D] p-4 sm:p-5 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                      Link New WhatsApp
-                    </h3>
-                    <div className="inline-flex rounded-lg bg-stone-200/70 dark:bg-stone-800 p-0.5 text-[11px] font-semibold">
-                      <button
-                        type="button"
-                        onClick={() => setLinkMode('qr')}
-                        className={`px-2.5 py-1 rounded-md transition-colors ${
-                          linkMode === 'qr'
-                            ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
-                            : 'text-stone-600 dark:text-stone-400'
-                        }`}
-                      >
-                        QR Code
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLinkMode('phone')}
-                        className={`px-2.5 py-1 rounded-md transition-colors ${
-                          linkMode === 'phone'
-                            ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
-                            : 'text-stone-600 dark:text-stone-400'
-                        }`}
-                      >
-                        Phone Code
-                      </button>
+                <div className="lg:col-span-5 rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FAF9F7] dark:bg-[#12171D] p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">
+                          Link New WhatsApp
+                        </h3>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                          Pair a number directly from your phone
+                        </p>
+                      </div>
+                      <div className="inline-flex rounded-lg bg-stone-200/75 dark:bg-stone-800 p-0.5 text-[11px] font-semibold shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setLinkMode('qr')}
+                          className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
+                            linkMode === 'qr'
+                              ? 'bg-white dark:bg-stone-900 text-[#0D1B2A] dark:text-stone-100 shadow-xs'
+                              : 'text-stone-600 dark:text-stone-400'
+                          }`}
+                        >
+                          QR Code
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLinkMode('phone')}
+                          className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
+                            linkMode === 'phone'
+                              ? 'bg-white dark:bg-stone-900 text-[#0D1B2A] dark:text-stone-100 shadow-xs'
+                              : 'text-stone-600 dark:text-stone-400'
+                          }`}
+                        >
+                          Phone Code
+                        </button>
+                      </div>
                     </div>
+
+                    {linkMode === 'qr' ? (
+                      <div className="space-y-3">
+                        <button
+                          type="button"
+                          disabled={linkingBusy}
+                          onClick={() => void handleStartQrLink()}
+                          className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+                        >
+                          {linkingBusy ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Plus className="w-4 h-4" />
+                          )}
+                          <span>Generate QR Code</span>
+                        </button>
+
+                        {qrDataUrl && (
+                          <div className="rounded-xl bg-white p-4 border border-stone-200 flex flex-col items-center gap-2.5">
+                            <img
+                              src={qrDataUrl}
+                              alt="WhatsApp pairing QR code"
+                              className="w-48 h-48 object-contain"
+                            />
+                            <p className="text-[11px] text-center text-stone-600">{pairingHint}</p>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={countryCode}
+                            onChange={(e) => setCountryCode(e.target.value.replace(/[^\d]/g, '').slice(0, 4))}
+                            placeholder="91"
+                            className="w-16 h-10 px-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-center"
+                          />
+                          <input
+                            type="tel"
+                            value={phoneInput}
+                            onChange={(e) => setPhoneInput(e.target.value)}
+                            placeholder="+919876543210"
+                            className="flex-1 h-10 px-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={linkingBusy}
+                          onClick={() => void handleStartPhoneLink()}
+                          className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+                        >
+                          {linkingBusy ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Phone className="w-4 h-4" />
+                          )}
+                          <span>Get 8-Digit Pairing Code</span>
+                        </button>
+
+                        {pairingCodeFormatted && (
+                          <div className="rounded-xl bg-white dark:bg-stone-900 p-4 border border-emerald-300 dark:border-emerald-800 text-center space-y-2">
+                            <div className="text-[11px] font-medium text-stone-500">
+                              Enter this code in WhatsApp
+                            </div>
+                            <div className="flex items-center justify-center gap-2">
+                              <span className="font-mono-num text-2xl font-extrabold tracking-[0.18em] text-[#0D1B2A] dark:text-emerald-300">
+                                {pairingCodeFormatted}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(pairingCodeFormatted);
+                                  addToast({ type: 'info', title: 'Pairing code copied' });
+                                }}
+                                aria-label="Copy pairing code"
+                                className="p-1.5 rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-stone-500">{pairingHint}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  {linkMode === 'qr' ? (
-                    <div className="space-y-3">
-                      <button
-                        type="button"
-                        disabled={linkingBusy}
-                        onClick={() => void handleStartQrLink()}
-                        className="w-full h-10 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
-                      >
-                        {linkingBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Plus className="w-4 h-4" />
-                        )}
-                        <span>Generate QR Code</span>
-                      </button>
-
-                      {qrDataUrl && (
-                        <div className="rounded-xl bg-white p-4 border border-stone-200 flex flex-col items-center gap-2.5">
-                          <img
-                            src={qrDataUrl}
-                            alt="WhatsApp pairing QR code"
-                            className="w-48 h-48 object-contain"
-                          />
-                          <p className="text-[11px] text-center text-stone-600">{pairingHint}</p>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={countryCode}
-                          onChange={(e) => setCountryCode(e.target.value.replace(/[^\d]/g, '').slice(0, 4))}
-                          placeholder="91"
-                          className="w-16 h-10 px-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-center"
-                        />
-                        <input
-                          type="tel"
-                          value={phoneInput}
-                          onChange={(e) => setPhoneInput(e.target.value)}
-                          placeholder="+919876543210"
-                          className="flex-1 h-10 px-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        disabled={linkingBusy}
-                        onClick={() => void handleStartPhoneLink()}
-                        className="w-full h-10 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
-                      >
-                        {linkingBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Phone className="w-4 h-4" />
-                        )}
-                        <span>Get 8-Digit Pairing Code</span>
-                      </button>
-
-                      {pairingCodeFormatted && (
-                        <div className="rounded-xl bg-white dark:bg-stone-900 p-4 border border-amber-300 dark:border-amber-800 text-center space-y-2">
-                          <div className="text-[11px] font-medium text-stone-500">
-                            Enter this code in WhatsApp
-                          </div>
-                          <div className="flex items-center justify-center gap-2">
-                            <span className="font-mono-num text-2xl font-extrabold tracking-[0.18em] text-[#0D1B2A] dark:text-amber-300">
-                              {pairingCodeFormatted}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(pairingCodeFormatted);
-                                addToast({ type: 'info', title: 'Pairing code copied' });
-                              }}
-                              aria-label="Copy pairing code"
-                              className="p-1.5 rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <p className="text-[11px] text-stone-500">{pairingHint}</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {activePairingSession && (
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-200 dark:border-stone-800">
+                  {activePairingSession ? (
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
                       <span className="inline-flex items-center gap-1.5 text-[11px] text-stone-500">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
                         <span>Waiting for scan ({activePairingSession})...</span>
                       </span>
                       <button
@@ -756,24 +763,33 @@ export function WhatsFlowProPanel() {
                         <span>Cancel</span>
                       </button>
                     </div>
+                  ) : (
+                    <div className="text-[11px] text-stone-500 dark:text-stone-400 pt-2.5 border-t border-stone-200/70 dark:border-stone-800/80">
+                      WhatsApp → Linked Devices → Link a Device
+                    </div>
                   )}
                 </div>
 
                 {/* Linked Accounts List */}
-                <div className="lg:col-span-7 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                      Linked WhatsApp Accounts ({accounts.length})
-                    </h3>
+                <div className="lg:col-span-7 rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FAF9F7]/60 dark:bg-[#12171D]/60 p-5 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">
+                        Linked WhatsApp Accounts ({accounts.length})
+                      </h3>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                        Manage active sessions or remove unused senders
+                      </p>
+                    </div>
                     {linkedQuery.isError && (
                       <span className="text-[11px] text-red-600">
-                        Could not load accounts — check WhatsFlow API server.
+                        Could not load accounts — check API server.
                       </span>
                     )}
                   </div>
 
                   {accounts.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-stone-300 dark:border-stone-700 py-10 px-4 text-center text-xs text-stone-500">
+                    <div className="rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-white dark:bg-[#161C23] py-10 px-4 text-center text-xs text-stone-500">
                       No WhatsApp accounts linked yet. Use QR Code or 8-digit Phone Code to connect one.
                     </div>
                   ) : (
@@ -784,7 +800,7 @@ export function WhatsFlowProPanel() {
                         return (
                           <div
                             key={code}
-                            className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#12171D] p-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-4"
+                            className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#161C23] p-3.5 sm:p-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-4 shadow-[0_1px_2px_rgba(13,27,42,0.03)]"
                           >
                             <div className="min-w-0 space-y-1">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -822,7 +838,7 @@ export function WhatsFlowProPanel() {
                                 className={`flex-1 sm:flex-none h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                                   connected
                                     ? 'border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
-                                    : 'bg-[#0D1B2A] dark:bg-amber-700 hover:bg-[#1a2c42] dark:hover:bg-amber-800 text-white'
+                                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                 }`}
                               >
                                 <RefreshCw className="w-3.5 h-3.5 shrink-0" />
@@ -833,7 +849,7 @@ export function WhatsFlowProPanel() {
                                   type="button"
                                   disabled={accountActionBusy === `disconnect:${code}`}
                                   onClick={() => void handleAccountAction('disconnect', code)}
-                                  className="h-9 px-3 rounded-xl border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                                  className="h-9 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
                                 >
                                   <Unlink className="w-3.5 h-3.5 shrink-0" />
                                   <span>Logout</span>
@@ -844,7 +860,7 @@ export function WhatsFlowProPanel() {
                                 disabled={accountActionBusy === `delete:${code}`}
                                 onClick={() => void handleAccountAction('delete', code)}
                                 aria-label={`Delete ${code}`}
-                                className="h-9 w-9 rounded-xl border border-red-200 dark:border-red-900/70 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center shrink-0"
+                                className="h-9 w-9 rounded-xl border border-red-200/80 dark:border-red-900/70 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center shrink-0 transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>

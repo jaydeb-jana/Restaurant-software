@@ -151,7 +151,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => navigate('/pos')}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 New POS Order
@@ -165,7 +165,7 @@ export function DashboardView({
       {quickActions.length > 0 && (
         <div
           data-testid="dashboard-role-quick-actions"
-          className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] px-4 py-3 flex flex-col lg:flex-row lg:items-center gap-3"
+          className="rounded-2xl border border-stone-200/80 dark:border-stone-800/90 bg-white dark:bg-[#181F26] px-4 py-3 flex flex-col lg:flex-row lg:items-center gap-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)]"
         >
           <div className="flex items-center gap-2 shrink-0">
             <span
@@ -186,7 +186,7 @@ export function DashboardView({
                   key={item.to}
                   type="button"
                   onClick={() => navigate(item.to)}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-stone-200/90 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900/60 hover:border-amber-600/60 hover:text-amber-800 dark:hover:text-amber-400 text-xs font-medium text-stone-700 dark:text-stone-200 whitespace-nowrap shrink-0 transition-colors"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-stone-200/80 dark:border-stone-700/80 bg-stone-50/70 dark:bg-stone-900/50 hover:border-amber-600/50 hover:bg-amber-50/60 dark:hover:bg-amber-950/30 hover:text-amber-800 dark:hover:text-amber-300 text-xs font-medium text-stone-700 dark:text-stone-200 whitespace-nowrap shrink-0 transition-all"
                 >
                   <Icon className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 shrink-0" />
                   <span>{item.label}</span>
@@ -242,7 +242,7 @@ export function DashboardView({
           </div>
 
           {/* Registered Users & Customer Wallets Quick Summary Strip */}
-          <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800/90 bg-white dark:bg-[#181F26] px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)]">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-amber-700/10 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <Users className="w-5 h-5" />

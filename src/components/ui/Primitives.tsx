@@ -13,19 +13,19 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between pb-6 border-b border-stone-200 dark:border-stone-800">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between pb-5 border-b border-stone-200/80 dark:border-stone-800/80">
       <div className="min-w-0">
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
           {title}
         </h1>
         {description && (
-          <p className="mt-1 text-sm text-stone-500 dark:text-stone-400 max-w-2xl">
+          <p className="mt-1 text-sm text-stone-500 dark:text-stone-400 max-w-2xl leading-relaxed">
             {description}
           </p>
         )}
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
       )}
     </div>
   );
@@ -52,9 +52,11 @@ export function StatMetric({
       : 'text-stone-900 dark:text-stone-100';
 
   return (
-    <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between min-w-0">
-      <span className="text-xs font-medium text-stone-500 dark:text-stone-400 truncate">{label}</span>
-      <div className={`mt-2 text-lg sm:text-2xl font-bold font-mono-num tracking-tight truncate ${valueTone}`}>
+    <div className="bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-w-0 shadow-[0_1px_2px_rgba(28,25,23,0.03)] hover:border-stone-300/80 dark:hover:border-stone-700 transition-colors">
+      <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-stone-500 dark:text-stone-400 truncate">
+        {label}
+      </span>
+      <div className={`mt-2 font-display text-lg sm:text-2xl font-bold font-mono-num tracking-tight truncate ${valueTone}`}>
         {value}
       </div>
       {meta && (
@@ -83,13 +85,13 @@ export function DataPanel({
 }) {
   return (
     <section
-      className={`bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden ${className}`}
+      className={`bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(28,25,23,0.03)] ${className}`}
     >
       {(title || action) && (
-        <div className="px-5 py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-4">
+        <div className="px-5 py-4 border-b border-stone-100 dark:border-stone-800/90 flex items-center justify-between gap-4">
           <div className="min-w-0">
             {title && (
-              <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100 truncate">
+              <h2 className="font-display text-base font-semibold tracking-tight text-stone-900 dark:text-stone-100 truncate">
                 {title}
               </h2>
             )}
@@ -169,7 +171,7 @@ export function ModalDialog({
   if (!open) return null;
   const dialogNode = (
     <div
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#0D1B2A]/60 backdrop-blur-[3px] no-print"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/60 backdrop-blur-[3px] no-print"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -178,7 +180,7 @@ export function ModalDialog({
       }}
     >
       <div
-        className={`w-full ${maxWidth} bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 rounded-t-3xl sm:rounded-2xl shadow-[0_-12px_40px_-10px_rgba(13,27,42,0.28)] sm:shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden`}
+        className={`w-full ${maxWidth} bg-white dark:bg-[#181F26] border border-stone-200/90 dark:border-stone-800 rounded-t-3xl sm:rounded-2xl shadow-[0_-12px_40px_-10px_rgba(28,25,23,0.28)] sm:shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden`}
       >
         {/* Subtle mobile bottom-sheet drag indicator */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0" aria-hidden="true">
@@ -186,7 +188,7 @@ export function ModalDialog({
         </div>
         <div className="px-5 sm:px-6 pt-3 sm:pt-4 pb-3.5 sm:pb-4 border-b border-stone-100 dark:border-stone-800 flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
-            <h3 className="font-display text-base sm:text-lg font-bold text-[#0D1B2A] dark:text-stone-100 break-words leading-snug">
+            <h3 className="font-display text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 break-words leading-snug">
               {title}
             </h3>
             {subtitle && (
@@ -297,7 +299,7 @@ export function ToastStack() {
       {toasts.map((t) => (
         <div
           key={t.id}
-          className="bg-[#0D1B2A]/95 dark:bg-[#1E2630]/95 backdrop-blur-md text-white border border-white/10 rounded-2xl shadow-[0_14px_34px_-10px_rgba(13,27,42,0.45)] px-3.5 py-2.5 flex items-start gap-2.5"
+          className="bg-stone-900/95 dark:bg-[#1E2630]/95 backdrop-blur-md text-white border border-white/10 rounded-2xl shadow-[0_14px_34px_-10px_rgba(28,25,23,0.45)] px-3.5 py-2.5 flex items-start gap-2.5"
         >
           {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />}
           {t.type === 'error' && <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />}

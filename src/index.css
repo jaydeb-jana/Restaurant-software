@@ -7,12 +7,40 @@
     --font-editorial: 'Playfair Display', Georgia, 'Times New Roman', serif;
     --font-sans: 'DM Sans', 'Noto Sans Bengali', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* RestoCraft unified surface & brand tokens */
+    --rc-canvas: #F8F7F4;
+    --rc-surface: #FFFFFF;
+    --rc-surface-muted: #F3F1EC;
+    --rc-border: rgba(214, 211, 209, 0.72);
+    --rc-accent: #B45309;
+    --rc-accent-hover: #92400E;
+  }
+
+  .dark {
+    --rc-canvas: #0F1419;
+    --rc-surface: #181F26;
+    --rc-surface-muted: #1E2630;
+    --rc-border: rgba(41, 37, 36, 0.85);
+    --rc-accent: #D97706;
+    --rc-accent-hover: #F59E0B;
   }
 
   html {
     font-family: var(--font-sans);
+    background-color: var(--rc-canvas);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: rgba(180, 83, 9, 0.16);
+    color: #451a03;
+  }
+
+  .dark ::selection {
+    background-color: rgba(217, 119, 6, 0.28);
+    color: #fef3c7;
   }
 
   h1, h2, h3, h4, .font-display {

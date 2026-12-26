@@ -240,10 +240,10 @@ export function AppShell({
                     to={item.to}
                     end={item.to === '/'}
                     className={({ isActive }) =>
-                      `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                      `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
                         isActive
-                          ? 'bg-amber-700 text-white'
-                          : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800/70 hover:text-stone-900 dark:hover:text-stone-100'
+                          ? 'bg-amber-700 text-white shadow-[0_1px_2px_rgba(120,53,15,0.28)]'
+                          : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100/80 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-100'
                       }`
                     }
                     title={sidebarCollapsed && !isMobile ? item.label : undefined}
@@ -279,15 +279,15 @@ export function AppShell({
     <div className="min-h-screen flex bg-[#F8F7F4] dark:bg-[#0F1419] text-stone-900 dark:text-stone-100">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-[#181F26] border-r border-stone-200 dark:border-stone-800 sticky top-0 h-screen transition-all duration-200 no-print ${
+        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-[#181F26] border-r border-stone-200/80 dark:border-stone-800/80 sticky top-0 h-screen transition-all duration-200 no-print ${
           sidebarCollapsed ? 'w-[72px]' : 'w-[252px]'
         }`}
       >
-        <div className="h-16 px-3.5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-2">
+        <div className="h-16 px-3.5 border-b border-stone-200/80 dark:border-stone-800/80 flex items-center justify-between gap-2">
           <NavLink
             to="/"
             aria-label="RestoCraft Dashboard"
-            className="inline-flex items-center min-w-0 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
+            className="inline-flex items-center min-w-0 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/50 rounded-lg"
           >
             {sidebarCollapsed ? (
               <RestoCraftLogo variant="icon" size="sm" />
@@ -428,7 +428,7 @@ export function AppShell({
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Clean Contextual Top Header */}
-        <header className="h-14 lg:h-16 sticky top-0 z-30 bg-white/95 dark:bg-[#181F26]/95 backdrop-blur-sm border-b border-stone-200 dark:border-stone-800 px-4 lg:px-6 flex items-center justify-between gap-4 no-print">
+        <header className="h-14 lg:h-16 sticky top-0 z-30 bg-white/90 dark:bg-[#181F26]/90 backdrop-blur-md border-b border-stone-200/80 dark:border-stone-800/80 px-4 lg:px-6 flex items-center justify-between gap-4 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -662,7 +662,7 @@ export function AppShell({
 
       {/* Mobile Compact Bottom Bar (height 56px = ~6.6% of 844px mobile viewport) */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 h-14 bg-white dark:bg-[#181F26] border-t border-stone-200 dark:border-stone-800 flex items-stretch justify-around z-30 no-print"
+        className="lg:hidden fixed bottom-0 inset-x-0 h-14 bg-white/95 dark:bg-[#181F26]/95 backdrop-blur-md border-t border-stone-200/80 dark:border-stone-800/80 flex items-stretch justify-around z-30 no-print"
         aria-label="Mobile quick navigation"
       >
         {visibleMobileQuickNav.map((item) => {

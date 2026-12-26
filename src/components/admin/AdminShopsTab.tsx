@@ -314,144 +314,258 @@ export function AdminShopsTab({
     })),
   ];
 
+  const summaryStats = useMemo(() => {
+    const total = tenants.length;
+    const activeCount = tenants.filter((t) => t.status === 'active').length;
+    const withPlanCount = tenants.filter((t) => hasPurchasedPlan(t)).length;
+    const totalMrr = tenants.reduce((sum, t) => sum + (t.mrrInr || 0), 0);
+    const totalGmv = tenants.reduce((sum, t) => sum + (t.gmvInr || 0), 0);
+    const totalOrders = tenants.reduce((sum, t) => sum + (t.orderCount || 0), 0);
+    return { total, activeCount, withPlanCount, totalMrr, totalGmv, totalOrders };
+  }, [tenants]);
+
+  const countForFilter = (value: string) => {
+    if (value === 'all') return tenants.length;
+    if (value === 'with_plan') return tenants.filter((t) => hasPurchasedPlan(t)).length;
+    if (value === 'no_plan') return tenants.filter((t) => !hasPurchasedPlan(t)).length;
+    return tenants.filter((t) => t.status === value).length;
+  };
+
+  function getStatusPillClass(status: string): string {
+    if (status === 'active') {
+      return 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-900/70 text-emerald-700 dark:text-emerald-300';
+    }
+    if (status === 'suspended') {
+      return 'bg-red-50 dark:bg-red-950/50 border-red-200/80 dark:border-red-900/70 text-red-700 dark:text-red-300';
+    }
+    return 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900/70 text-amber-800 dark:text-amber-300';
+  }
+
+  function getStatusDotClass(status: string): string {
+    if (status === 'active') return 'bg-emerald-500';
+    if (status === 'suspended') return 'bg-red-500';
+    return 'bg-amber-500';
+  }
+
   const inputClass =
     'w-full h-9 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-500/20 focus:border-slate-500';
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search shops or owners..."
-              className="w-full h-9 pl-8 pr-3 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] focus:outline-none focus:ring-2 focus:ring-slate-500/20 focus:border-slate-400"
-            />
+    <div className="space-y-5">
+      {/* Executive KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">
+            Total Shops
           </div>
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 overflow-x-auto no-scrollbar max-w-full">
-            {STATUS_FILTERS.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                onClick={() => setStatusFilter(f.value)}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  statusFilter === f.value
-                    ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="mt-2 font-mono-num text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
+            {summaryStats.total}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {summaryStats.withPlanCount} paid subscription{summaryStats.withPlanCount === 1 ? '' : 's'}
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Shop</span>
-        </button>
+        <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">
+            Active Workspaces
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400">
+            {summaryStats.activeCount}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Live &amp; accepting orders
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">
+            Monthly MRR
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
+            {formatInr(summaryStats.totalMrr)}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono-num">
+            {formatInr(summaryStats.totalMrr * 12)} / yr run rate
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">
+            Platform GMV
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
+            {formatInr(summaryStats.totalGmv)}
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono-num">
+            {summaryStats.totalOrders.toLocaleString('en-IN')} total orders
+          </div>
+        </div>
       </div>
 
-      {/* Mobile Cards */}
-      <div className="md:hidden bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
-        {filtered.length === 0 ? (
-          <div className="py-10 text-center text-xs text-slate-500">No shops match your filter.</div>
-        ) : (
-          filtered.map((t) => {
-            const isDeactivated = t.status === 'suspended' || t.status === 'expired';
-            const isToggling = Boolean(pendingStatusIds[t.id]);
-            const isHome = t.id === homeTenantId;
-            return (
-              <div key={t.id} className="p-4 space-y-3">
-                <div className="flex items-start gap-3">
-                  {t.logoUrl ? (
-                    <img
-                      src={t.logoUrl}
-                      alt={t.name}
-                      className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center text-xs font-bold shrink-0">
-                      {t.name.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {t.name}
+      {/* Unified Toolbar & Directory Card */}
+      <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)]">
+        {/* Toolbar Header */}
+        <div className="p-4 sm:px-5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
+            <div className="relative flex-1 sm:max-w-xs">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search shops, emails or phone..."
+                className="w-full h-9 pl-9 pr-3 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-colors"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 overflow-x-auto no-scrollbar max-w-full">
+              {STATUS_FILTERS.map((f) => {
+                const active = statusFilter === f.value;
+                const count = countForFilter(f.value);
+                return (
+                  <button
+                    key={f.value}
+                    type="button"
+                    onClick={() => setStatusFilter(f.value)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+                      active
+                        ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    <span
+                      className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full leading-none ${
+                        active
+                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          : 'text-slate-400 dark:text-slate-500'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Shop</span>
+          </button>
+        </div>
+
+        {/* Mobile Cards */}
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+          {filtered.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-500">No shops match your filter.</div>
+          ) : (
+            filtered.map((t) => {
+              const isDeactivated = t.status === 'suspended' || t.status === 'expired';
+              const isToggling = Boolean(pendingStatusIds[t.id]);
+              const isHome = t.id === homeTenantId;
+              return (
+                <div key={t.id} className="p-4 space-y-3.5">
+                  <div className="flex items-start gap-3">
+                    {t.logoUrl ? (
+                      <img
+                        src={t.logoUrl}
+                        alt={t.name}
+                        className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-800 to-slate-950 dark:from-slate-100 dark:to-slate-300 text-white dark:text-slate-900 flex items-center justify-center text-xs font-bold shrink-0">
+                        {t.name.slice(0, 2).toUpperCase()}
                       </div>
-                      <span className={`text-xs font-semibold shrink-0 ${statusTextClass(t.status)}`}>
-                        {formatShopStatusLabel(t.status)}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {t.ownerEmail || t.email || '—'}
-                    </div>
-                    <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {t.ownerPhone || t.phone || '—'}
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {t.name}
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold shrink-0 ${getStatusPillClass(t.status)}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotClass(t.status)}`} />
+                          {formatShopStatusLabel(t.status)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {t.ownerEmail || t.email || '—'}
+                      </div>
+                      <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {t.ownerPhone || t.phone || '—'}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
-                  <span>
-                    {hasPurchasedPlan(t)
-                      ? `${t.planName} · ${formatInr(t.mrrInr)}/mo`
-                      : `No Plan · ${formatInr(0)}/mo`}
-                  </span>
-                  <span>{t.orderCount} ord · {formatInr(t.gmvInr)}</span>
-                </div>
-                <div className="space-y-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setViewTarget(t)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold transition-colors"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>View Details</span>
-                  </button>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50/90 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 px-3 py-2 text-[11px]">
+                    <div className="min-w-0">
+                      <div className="text-slate-400 text-[10px]">MRR</div>
+                      <div className="font-mono-num font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {formatInr(t.mrrInr)}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-slate-400 text-[10px]">Orders</div>
+                      <div className="font-mono-num font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {t.orderCount}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-slate-400 text-[10px]">GMV</div>
+                      <div className="font-mono-num font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {formatInr(t.gmvInr)}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => setViewTarget(t)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold transition-colors"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Details</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openPlanModal(t)}
+                      title="Manage Plan"
+                      className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       disabled={isToggling || (!isDeactivated && isHome)}
-                      title={!isDeactivated && isHome ? 'Home workspace cannot be deactivated' : undefined}
+                      title={!isDeactivated && isHome ? 'Home workspace cannot be deactivated' : isDeactivated ? 'Activate' : 'Deactivate'}
                       onClick={() =>
                         statusMutation.mutate({
                           id: t.id,
                           status: isDeactivated ? 'active' : 'suspended',
                         })
                       }
-                      className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-45 ${
+                      className={`w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-xl border transition-colors disabled:opacity-40 ${
                         isDeactivated
                           ? 'border-emerald-200 dark:border-emerald-900/70 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
                           : 'border-amber-200 dark:border-amber-900/70 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
                       }`}
                     >
-                      <Power className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        {isDeactivated ? 'Activate' : 'Deactivate'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openPlanModal(t)}
-                      className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
-                    >
-                      <CreditCard className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      <span>Plan</span>
+                      <Power className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       aria-label={`Edit ${t.name}`}
                       title="Edit Shop"
                       onClick={() => openManage(t)}
-                      className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                      className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -465,38 +579,36 @@ export function AdminShopsTab({
                           setConfirmSlug('');
                           setDeleteError('');
                         }}
-                        className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg border border-red-200 dark:border-red-900/70 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                        className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-xl border border-red-200 dark:border-red-900/70 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
                 </div>
-              </div>
-            );
-          })
-        )}
-      </div>
+              );
+            })
+          )}
+        </div>
 
-      {/* Desktop Table */}
-      <div className="hidden md:block bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <th className="py-2.5 px-4">Shop</th>
-                <th className="py-2.5 px-3">Plan</th>
-                <th className="py-2.5 px-3 text-right">MRR</th>
-                <th className="py-2.5 px-3 text-right">Orders</th>
-                <th className="py-2.5 px-3 text-right">GMV</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
+              <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">
+                <th className="py-3 px-5">Shop</th>
+                <th className="py-3 px-3">Plan</th>
+                <th className="py-3 px-3 text-right">MRR</th>
+                <th className="py-3 px-3 text-right">Orders</th>
+                <th className="py-3 px-3 text-right">GMV</th>
+                <th className="py-3 px-3">Status</th>
+                <th className="py-3 px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                  <td colSpan={7} className="py-12 text-center text-slate-500">
                     No shops match your filter.
                   </td>
                 </tr>
@@ -505,75 +617,103 @@ export function AdminShopsTab({
                   const isDeactivated = t.status === 'suspended' || t.status === 'expired';
                   const isToggling = Boolean(pendingStatusIds[t.id]);
                   const isHome = t.id === homeTenantId;
+                  const paid = hasPurchasedPlan(t);
                   return (
                     <tr
                       key={t.id}
-                      className="h-12 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                      className="group hover:bg-slate-50/90 dark:hover:bg-slate-800/35 transition-colors"
                     >
-                      <td className="py-2 px-4 min-w-[230px]">
-                        <div className="flex items-center gap-2.5">
+                      <td className="py-3.5 px-5 min-w-[240px]">
+                        <div className="flex items-center gap-3">
                           {t.logoUrl ? (
                             <img
                               src={t.logoUrl}
                               alt={t.name}
-                              className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                              className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0 shadow-xs"
                             />
                           ) : (
-                            <div className="w-9 h-9 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center text-[11px] font-bold shrink-0">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-800 to-slate-950 dark:from-slate-100 dark:to-slate-300 text-white dark:text-slate-900 flex items-center justify-center text-xs font-bold shrink-0 shadow-xs">
                               {t.name.slice(0, 2).toUpperCase()}
                             </div>
                           )}
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[220px]">
+                            <div className="text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate max-w-[220px] leading-snug">
                               {t.name}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[220px]">
                               {t.ownerEmail || t.email || '—'}
                             </div>
-                            <div className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 truncate max-w-[220px]">
+                            <div className="text-[11px] font-mono-num text-slate-400 dark:text-slate-500 truncate max-w-[220px]">
                               {t.ownerPhone || t.phone || '—'}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="py-2 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
-                        {hasPurchasedPlan(t)
-                          ? `${t.planName} · ${capitalize(t.billingCycle)}`
-                          : 'No Plan'}
+
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        {paid ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                            {t.planName} · {capitalize(t.billingCycle)}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                            No Plan
+                          </span>
+                        )}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono-num whitespace-nowrap text-slate-900 dark:text-slate-100">
+
+                      <td className="py-3.5 px-3 text-right font-mono-num font-semibold whitespace-nowrap text-slate-900 dark:text-slate-100">
                         {formatInr(t.mrrInr)}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono-num whitespace-nowrap text-slate-600 dark:text-slate-400">
+                      <td className="py-3.5 px-3 text-right font-mono-num whitespace-nowrap text-slate-600 dark:text-slate-400">
                         {t.orderCount.toLocaleString('en-IN')}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono-num whitespace-nowrap text-slate-600 dark:text-slate-400">
+                      <td className="py-3.5 px-3 text-right font-mono-num font-medium whitespace-nowrap text-slate-700 dark:text-slate-300">
                         {formatInr(t.gmvInr)}
                       </td>
-                      <td className="py-2 px-3 whitespace-nowrap">
-                        <span className={`font-semibold ${statusTextClass(t.status)}`}>
+
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${getStatusPillClass(t.status)}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotClass(t.status)}`} />
                           {formatShopStatusLabel(t.status)}
                         </span>
                       </td>
-                      <td className="py-2 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             aria-label={`View details for ${t.name}`}
                             title="View Details"
                             onClick={() => setViewTarget(t)}
-                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 font-semibold transition-colors"
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-[11.5px] font-semibold transition-colors shadow-xs"
                           >
-                            <Eye className="w-3 h-3" />
-                            <span>View Details</span>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
                           </button>
+
+                          <button
+                            type="button"
+                            title="Manage Plan"
+                            aria-label={`Manage plan for ${t.name}`}
+                            onClick={() => openPlanModal(t)}
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                          </button>
+
                           <button
                             type="button"
                             disabled={isToggling || (!isDeactivated && isHome)}
+                            aria-label={isDeactivated ? `Activate ${t.name}` : `Deactivate ${t.name}`}
                             title={
                               !isDeactivated && isHome
                                 ? 'Home workspace cannot be deactivated'
-                                : undefined
+                                : isDeactivated
+                                ? 'Activate Shop'
+                                : 'Deactivate Shop'
                             }
                             onClick={() =>
                               statusMutation.mutate({
@@ -581,33 +721,26 @@ export function AdminShopsTab({
                                 status: isDeactivated ? 'active' : 'suspended',
                               })
                             }
-                            className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border font-medium transition-colors disabled:opacity-40 ${
+                            className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors disabled:opacity-35 ${
                               isDeactivated
                                 ? 'border-emerald-200 dark:border-emerald-900/70 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
                                 : 'border-amber-200 dark:border-amber-900/70 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
                             }`}
                           >
-                            <Power className="w-3 h-3" />
-                            <span>{isDeactivated ? 'Activate' : 'Deactivate'}</span>
+                            <Power className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => openPlanModal(t)}
-                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium text-slate-700 dark:text-slate-200 transition-colors"
-                          >
-                            <CreditCard className="w-3 h-3" />
-                            <span>Plan</span>
-                          </button>
+
                           <button
                             type="button"
                             aria-label={`Edit ${t.name}`}
                             title="Edit Shop"
                             onClick={() => openManage(t)}
-                            className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
                           >
-                            <Pencil className="w-3 h-3" />
+                            <Pencil className="w-3.5 h-3.5" />
                           </button>
-                          {t.id !== homeTenantId && (
+
+                          {t.id !== homeTenantId ? (
                             <button
                               type="button"
                               aria-label={`Delete ${t.name}`}
@@ -617,10 +750,12 @@ export function AdminShopsTab({
                                 setConfirmSlug('');
                                 setDeleteError('');
                               }}
-                              className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-red-200 dark:border-red-900/70 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-200/80 dark:border-red-900/70 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
+                          ) : (
+                            <span className="inline-block w-8 h-8 shrink-0" aria-hidden="true" />
                           )}
                         </div>
                       </td>

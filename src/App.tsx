@@ -11,7 +11,6 @@ import { AppShell } from './components/layout/AppShell';
 import { ToastStack } from './components/ui/Primitives';
 import { SkeletonWebsite } from './components/ui/Skeletons';
 import { RestoCraftLoadingScreen } from './components/brand/RestoCraftBrand';
-import { LandingPageView } from './views/LandingPageView';
 import { AuthView } from './views/AuthView';
 import { CustomerPortalView } from './views/CustomerPortalView';
 import { DashboardView } from './views/DashboardView';
@@ -34,23 +33,6 @@ import { InviteAcceptView } from './views/InviteAcceptView';
 import { ShopSubdomainCreatorView } from './views/ShopSubdomainCreatorView';
 import { SubdomainStorefrontView } from './views/SubdomainStorefrontView';
 import { RestaurantWebsiteView } from './views/RestaurantWebsiteView';
-import {
-  AboutPageView,
-  ContactPageView,
-  FaqPageView,
-  FeaturesPageView,
-  PricingPageView,
-  PrivacyPolicyView,
-  RefundPolicyView,
-  TermsPageView,
-} from './views/PublicPagesView';
-import {
-  CookiePolicyView,
-  CustomersPageView,
-  IntegrationsPageView,
-  SecurityPageView,
-  SolutionsPageView,
-} from './views/PublicMorePagesView';
 import {
   canAccessRoute,
   getDefaultRouteForRole,
@@ -1037,25 +1019,7 @@ function WorkspaceRouter() {
         <Route path="/invite/:token" element={<InviteAcceptView />} />
         <Route path="/create-shop" element={<ShopSubdomainCreatorView />} />
 
-        {/* Public SEO Pages (accessible to all visitors & logged-in users) */}
-        <Route path="/features" element={<FeaturesPageView />} />
-        <Route path="/solutions" element={<SolutionsPageView />} />
-        <Route path="/security" element={<SecurityPageView />} />
-        <Route path="/customers" element={<CustomersPageView />} />
-        <Route path="/case-studies" element={<CustomersPageView />} />
-        <Route path="/pricing" element={<PricingPageView />} />
-        <Route path="/about" element={<AboutPageView />} />
-        <Route path="/contact" element={<ContactPageView />} />
-        <Route path="/privacy" element={<PrivacyPolicyView />} />
-        <Route path="/privacy-policy" element={<PrivacyPolicyView />} />
-        <Route path="/terms" element={<TermsPageView />} />
-        <Route path="/terms-of-service" element={<TermsPageView />} />
-        <Route path="/refund-policy" element={<RefundPolicyView />} />
-        <Route path="/cookie-policy" element={<CookiePolicyView />} />
-        <Route path="/faq" element={<FaqPageView />} />
-
-        {/* Public Landing & Restaurant Owner/Staff Auth routes */}
-        <Route path="/landing" element={<LandingPageView />} />
+        {/* Restaurant Owner/Staff Auth routes (public landing site extracted to ./landing-site) */}
         <Route
           path="/login"
           element={
@@ -1093,16 +1057,12 @@ function WorkspaceRouter() {
         <Route path="/super-admin" element={<AdminRouteHost />} />
         <Route path="/super-admin/:tab" element={<AdminRouteHost />} />
 
-        {/* Root & Business Workspace: strictly logged-out Landing Page unless signed in as Owner/Staff */}
+        {/* Root & Business Workspace: redirect unauthenticated visitors to /login (or /customer) */}
         {!isBusinessAuthenticated ? (
-          <>
-            <Route path="/" element={<LandingPageView />} />
-            <Route path="/integrations" element={<IntegrationsPageView />} />
-            <Route
-              path="*"
-              element={<Navigate to={isCustomerAuthenticated ? '/customer' : '/login'} replace />}
-            />
-          </>
+          <Route
+            path="*"
+            element={<Navigate to={isCustomerAuthenticated ? '/customer' : '/login'} replace />}
+          />
         ) : (
           <Route path="/*" element={<AuthenticatedWorkspace />} />
         )}

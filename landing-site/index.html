@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RestoCraft — Restaurant Automation &amp; Management</title>
+    <link
+      rel="icon"
+      type="image/png"
+      href="/assets/aistudio/file_000000001ae48208871448b294b2d1f3_e81cf945.png"
+    />
+    <link
+      rel="apple-touch-icon"
+      href="/assets/aistudio/file_000000001ae48208871448b294b2d1f3_e81cf945.png"
+    />
+    <meta
+      name="description"
+      content="RestoCraft is an all-in-one multi-tenant restaurant automation and management platform with POS, QR table ordering, Kitchen Display System, floor plan &amp; cleaning automation, recipe inventory, financials, CRM loyalty, and AI business insights."
+    />
+    <meta property="og:title" content="RestoCraft — Restaurant Automation &amp; Management" />
+    <meta
+      property="og:description"
+      content="RestoCraft connects guest QR table ordering, GST POS billing, Kitchen Display queues, recipe inventory, CRM loyalty, and live restaurant websites."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      @keyframes rcBootRing {
+        0% { transform: scale(0.96); opacity: 0.55; }
+        70% { transform: scale(1.26); opacity: 0; }
+        100% { transform: scale(1.26); opacity: 0; }
+      }
+      @keyframes rcBootSlide {
+        0% { transform: translateX(-115%); }
+        100% { transform: translateX(225%); }
+      }
+      @keyframes rcBootReveal {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+      }
+      html:has(.rc-boot),
+      body:has(.rc-boot) {
+        overflow: hidden;
+        overscroll-behavior: none;
+        height: 100%;
+      }
+      .rc-boot {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 32px 24px max(72px, calc(56px + env(safe-area-inset-bottom)));
+        box-sizing: border-box;
+        text-align: center;
+        background-color: #faf8f4;
+        background-image:
+          radial-gradient(640px circle at 50% 42%, rgba(249, 115, 22, 0.085), transparent 68%),
+          radial-gradient(rgba(28, 25, 23, 0.045) 1px, transparent 1px);
+        background-size: 100% 100%, 22px 22px;
+        font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+      .dark .rc-boot {
+        background-color: #0d1117;
+        background-image:
+          radial-gradient(640px circle at 50% 42%, rgba(249, 115, 22, 0.12), transparent 68%),
+          radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      }
+      .rc-boot-inner {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        max-width: 320px;
+        width: 100%;
+        animation: rcBootReveal 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .rc-boot-mark-wrap {
+        position: relative;
+        width: 84px;
+        height: 84px;
+        margin-bottom: 26px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .rc-boot-ring {
+        position: absolute;
+        inset: -2px;
+        border-radius: 24px;
+        border: 1px solid rgba(234, 88, 12, 0.34);
+        animation: rcBootRing 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+      }
+      .rc-boot-ring-static {
+        position: absolute;
+        inset: -8px;
+        border-radius: 28px;
+        border: 1px solid rgba(28, 25, 23, 0.055);
+      }
+      .dark .rc-boot-ring-static {
+        border-color: rgba(255, 255, 255, 0.07);
+      }
+      .rc-boot-tile {
+        position: relative;
+        width: 84px;
+        height: 84px;
+        border-radius: 22px;
+        background: #ffffff;
+        border: 1px solid rgba(231, 229, 228, 0.95);
+        box-shadow:
+          0 1px 2px rgba(15, 23, 42, 0.05),
+          0 12px 28px -10px rgba(15, 23, 42, 0.12),
+          0 22px 48px -16px rgba(234, 88, 12, 0.18);
+        padding: 11px;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .dark .rc-boot-tile {
+        border-color: rgba(255, 255, 255, 0.14);
+        box-shadow:
+          0 1px 2px rgba(0, 0, 0, 0.35),
+          0 18px 44px -12px rgba(249, 115, 22, 0.28);
+      }
+      .rc-boot-tile img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .rc-boot-word {
+        font-size: 32px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1;
+        color: #0d1b2a;
+      }
+      .dark .rc-boot-word {
+        color: #ffffff;
+      }
+      .rc-boot-craft {
+        background: linear-gradient(90deg, #ff8a00 0%, #f95300 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .rc-boot-tag {
+        margin-top: 10px;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: #78716c;
+      }
+      .dark .rc-boot-tag {
+        color: #9ca3af;
+      }
+      .rc-boot-rail {
+        margin-top: 30px;
+        width: 168px;
+        height: 2.5px;
+        border-radius: 9999px;
+        background: rgba(28, 25, 23, 0.08);
+        overflow: hidden;
+        position: relative;
+      }
+      .dark .rc-boot-rail {
+        background: rgba(255, 255, 255, 0.1);
+      }
+      .rc-boot-bar {
+        position: absolute;
+        inset-block: 0;
+        left: 0;
+        width: 48%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, rgba(249, 115, 22, 0.2) 0%, #ea580c 50%, rgba(251, 146, 60, 0.35) 100%);
+        animation: rcBootSlide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      .rc-boot-msg {
+        margin-top: 14px;
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        color: #57534e;
+      }
+      .dark .rc-boot-msg {
+        color: #d1d5db;
+      }
+      .rc-boot-foot {
+        position: absolute;
+        bottom: max(24px, env(safe-area-inset-bottom));
+        left: 0;
+        right: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        font-size: 10.5px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        color: #a8a29e;
+      }
+      .dark .rc-boot-foot {
+        color: #6b7280;
+      }
+      .rc-boot-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 9999px;
+        background: #10b981;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .rc-boot-ring, .rc-boot-bar, .rc-boot-inner { animation: none; }
+        .rc-boot-ring { display: none; }
+        .rc-boot-bar { width: 100%; transform: none; }
+      }
+    </style>
+  </head>
+  <body class="bg-[#FAF8F4] text-[#1C1917] dark:bg-[#0D1117] dark:text-[#F5F5F4] antialiased selection:bg-amber-600/20 selection:text-amber-900 dark:selection:text-amber-200">
+    <div id="root">
+      <div class="rc-boot" role="status" aria-live="polite" aria-label="Loading RestoCraft">
+        <div class="rc-boot-inner">
+          <div class="rc-boot-mark-wrap">
+            <span class="rc-boot-ring-static" aria-hidden="true"></span>
+            <span class="rc-boot-ring" aria-hidden="true"></span>
+            <div class="rc-boot-tile">
+              <img src="/assets/aistudio/file_000000001ae48208871448b294b2d1f3_e81cf945.png" alt="RestoCraft" />
+            </div>
+          </div>
+          <div class="rc-boot-word">
+            Resto<span class="rc-boot-craft">Craft</span>
+          </div>
+          <div class="rc-boot-tag">Restaurant Automation &amp; Management</div>
+          <div class="rc-boot-rail" aria-hidden="true">
+            <div class="rc-boot-bar"></div>
+          </div>
+          <div class="rc-boot-msg">Loading...</div>
+        </div>
+        <div class="rc-boot-foot" aria-hidden="true">
+          <span class="rc-boot-dot"></span>
+          <span>Secure Cloud Workspace</span>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

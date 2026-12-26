@@ -521,6 +521,7 @@ const INTEGRATIONS: Array<{
   name: string;
   category: Exclude<IntegrationCategory, 'All'>;
   status: string;
+  spec: string;
   icon: LucideIcon;
   description: string;
 }> = [
@@ -528,6 +529,7 @@ const INTEGRATIONS: Array<{
     name: 'Dynamic UPI QR Settlement',
     category: 'Payments',
     status: 'Built-in',
+    spec: '0% Fee · Instant Ref',
     icon: QrCode,
     description:
       'Generate scannable UPI QR payment codes directly inside POS settlement and split-bill screens with instant UPI reference logging.',
@@ -536,6 +538,7 @@ const INTEGRATIONS: Array<{
     name: 'Guest Wallets, Cash & Card Splits',
     category: 'Payments',
     status: 'Built-in',
+    spec: 'Multi-Tender Split',
     icon: CreditCard,
     description:
       'Split any check across guest store-credit wallets, cash register drawers, card terminals, and UPI with zero per-order fees.',
@@ -543,23 +546,26 @@ const INTEGRATIONS: Array<{
   {
     name: '80mm Thermal Receipt & KOT Printers',
     category: 'Printers & Audio',
-    status: 'USB / LAN / Bluetooth',
+    status: 'Plug & Play',
+    spec: 'USB / LAN / Bluetooth',
     icon: Printer,
     description:
       'Formatted 80mm thermal print layouts for GST customer invoices and kitchen pass tickets straight from desktop browsers or tablets.',
   },
   {
-    name: 'Soundbox & Voice Order Announcements',
+    name: 'Soundbox & Voice Announcements',
     category: 'Printers & Audio',
     status: 'Built-in Audio',
+    spec: 'TTS Spoken Alerts',
     icon: Volume2,
     description:
       'Automatic spoken order & waiter pickup alerts on Kitchen Display and Waiter Service devices so busy stations never miss a rush order.',
   },
   {
-    name: 'WhatsApp Guest Order & Support Desk',
+    name: 'WhatsApp Order & Support Desk',
     category: 'Guest Channels',
     status: 'Workspace Module',
+    spec: 'OTPs & Digital Bills',
     icon: MessageSquare,
     description:
       'Manage WhatsApp order inquiries, table confirmations, and automated broadcast templates inside your RestoCraft workspace.',
@@ -568,22 +574,25 @@ const INTEGRATIONS: Array<{
     name: 'Printable Table & Area QR Standees',
     category: 'Guest Channels',
     status: 'Built-in Studio',
+    spec: 'Print-Ready SVG/PNG',
     icon: QrCode,
     description:
       'Download high-resolution branded QR standees with table or dining-zone tokens and instant 1-tap Clean Table waiter alerts.',
   },
   {
-    name: 'Google Sign-In (Staff & Dining Guests)',
+    name: 'Google Sign-In (Staff & Guests)',
     category: 'Web & Identity',
     status: 'Firebase Auth',
+    spec: '1-Tap Verified Login',
     icon: KeyRound,
     description:
       'One-tap Google authentication for workspace owners and repeat dining guests tracking order history and wallets.',
   },
   {
-    name: 'Custom Subdomain & SEO Website Engine',
+    name: 'Custom Subdomain & SEO Website',
     category: 'Web & Identity',
-    status: 'SSR + Sitemap',
+    status: 'Live Storefront',
+    spec: 'SSR + XML Sitemap',
     icon: Globe,
     description:
       'Launch a hosted 5-page restaurant site with your own subdomain, dynamic OpenGraph tags, Schema.org metadata, and XML sitemap.',
@@ -607,6 +616,11 @@ export function IntegrationsPageView() {
     'Web & Identity',
   ];
 
+  const countForCategory = (cat: IntegrationCategory) =>
+    cat === 'All'
+      ? INTEGRATIONS.length
+      : INTEGRATIONS.filter((item) => item.category === cat).length;
+
   const visible =
     activeCat === 'All'
       ? INTEGRATIONS
@@ -624,23 +638,23 @@ export function IntegrationsPageView() {
             src={RESTOCRAFT_IMAGES.printerSoundbox}
             alt="RestoCraft Soundbox speaker, 80mm Epson thermal receipt printer, POS tablet, and RestoCraft Pay UPI QR plaque"
             caption="80mm Printer · Soundbox · RestoCraft Pay"
-            aspectClassName="aspect-[4/3]"
+            aspectClassName="aspect-[16/10]"
           />
         }
         actions={
           <>
             <Link
               to="/contact"
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-3 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-sm font-semibold shadow-[0_6px_18px_-4px_rgba(180,83,9,0.45)] transition-all whitespace-nowrap"
             >
               <span>Verify Your Hardware Setup</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
-              to="/create-shop"
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] text-sm font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+              to="/pricing"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-3 rounded-xl border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-[#0D1B2A] dark:text-stone-100 text-sm font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
             >
-              <span>Open Subdomain Studio</span>
+              <span>Compare Plans (INR)</span>
             </Link>
           </>
         }
@@ -652,48 +666,94 @@ export function IntegrationsPageView() {
         ]}
       />
 
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-12">
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-2">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setActiveCat(cat)}
-                className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                  activeCat === cat
-                    ? 'bg-[#0D1B2A] dark:bg-stone-100 text-white dark:text-stone-900'
-                    : 'bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+      {/* Filterable Ecosystem Integrations Grid (Balanced 4x2 on desktop, 2x4 tablet, stacked mobile) */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20 space-y-12 sm:space-y-16">
+        <div className="space-y-7 sm:space-y-8">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                Built-In Ecosystem
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100 leading-[1.12]">
+                Everything connects out of the box — no paid add-on plugins.
+              </h2>
+            </div>
+
+            {/* Smooth Single-Row Pill Filter on Mobile (no ugly 2-line wrap) */}
+            <div
+              role="tablist"
+              aria-label="Filter integrations"
+              className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-4 px-4 sm:mx-0 sm:px-0 lg:flex-wrap lg:justify-end"
+            >
+              {categories.map((cat) => {
+                const isActive = activeCat === cat;
+                const count = countForCategory(cat);
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveCat(cat)}
+                    className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border ${
+                      isActive
+                        ? 'bg-[#0D1B2A] dark:bg-amber-700 border-[#0D1B2A] dark:border-amber-700 text-white shadow-xs'
+                        : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-600 dark:text-stone-300 hover:border-stone-300 dark:hover:border-stone-700'
+                    }`}
+                  >
+                    <span>{cat}</span>
+                    <span
+                      className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full leading-none ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             {visible.map((item) => {
               const Icon = item.icon;
               return (
                 <article
                   key={item.name}
-                  className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl p-6 space-y-4 shadow-xs"
+                  className="group h-full bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 hover:border-amber-700/40 dark:hover:border-amber-700/50 rounded-2xl p-5 flex flex-col justify-between gap-5 shadow-[0_1px_4px_rgba(13,27,42,0.03)] hover:shadow-[0_14px_30px_-14px_rgba(13,27,42,0.14)] hover:-translate-y-0.5 transition-all duration-200"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-400 flex items-center justify-center shrink-0">
-                      <Icon className="w-5 h-5" />
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-400 flex items-center justify-center shrink-0 group-hover:bg-amber-700 group-hover:text-white group-hover:border-amber-700 transition-colors">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-900/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+                        <span>{item.status}</span>
+                      </span>
                     </div>
-                    <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-                      {item.category} · {item.status}
-                    </span>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-stone-400 dark:text-stone-500">
+                        {item.category}
+                      </div>
+                      <h3 className="font-display text-base font-bold text-[#0D1B2A] dark:text-stone-100 leading-snug">
+                        {item.name}
+                      </h3>
+                      <p className="text-xs sm:text-[13px] text-stone-600 dark:text-stone-400 leading-[1.65]">
+                        {item.description}
+                      </p>
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <h2 className="font-display text-lg font-bold text-[#0D1B2A] dark:text-stone-100">
-                      {item.name}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                      {item.description}
-                    </p>
+
+                  <div className="pt-3 border-t border-stone-100 dark:border-stone-800/90 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono-num font-semibold text-amber-800 dark:text-amber-400 truncate">
+                      {item.spec}
+                    </span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   </div>
                 </article>
               );
@@ -701,8 +761,8 @@ export function IntegrationsPageView() {
           </div>
         </div>
 
-        {/* Storefront Website & Subdomain Visual Pair */}
-        <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        {/* Storefront Website & Subdomain Showcase Card */}
+        <div className="rounded-3xl border border-stone-200/90 dark:border-stone-800 bg-gradient-to-br from-white via-[#FBF9F5] to-amber-50/35 dark:from-[#161C23] dark:via-[#141A21] dark:to-[#1C1A16] p-5 sm:p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center shadow-[0_6px_26px_-14px_rgba(13,27,42,0.1)]">
           <div className="lg:col-span-6">
             <BrandedImage
               src={RESTOCRAFT_IMAGES.websiteSubdomain}
@@ -711,68 +771,109 @@ export function IntegrationsPageView() {
               aspectClassName="aspect-[16/10]"
             />
           </div>
-          <div className="lg:col-span-6 space-y-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-amber-800 dark:text-amber-400">
-              <Globe className="w-4 h-4" />
+          <div className="lg:col-span-6 space-y-5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-100/80 dark:bg-amber-950/60 border border-amber-200/70 dark:border-amber-800/60 text-[11px] font-semibold uppercase tracking-[0.1em] text-amber-900 dark:text-amber-300">
+              <Globe className="w-3.5 h-3.5" />
               <span>Branded Web Channel</span>
             </div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0D1B2A] dark:text-stone-100">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100 leading-[1.14]">
               Every outlet launches with a search-indexed digital storefront.
             </h2>
-            <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-              Reserve your custom subdomain on RestoCraft, publish live menu pricing and photography straight from your POS catalog, generate Schema.org JSON-LD + XML sitemaps automatically, and accept table bookings without aggregator cuts.
+            <p className="text-sm text-stone-600 dark:text-stone-400 leading-[1.7]">
+              Publish live menu pricing and dish photography straight from your POS catalog on your own subdomain — complete with automatic Schema.org metadata and direct ordering.
             </p>
-            <div className="pt-1 flex flex-wrap items-center gap-3">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-medium text-stone-700 dark:text-stone-300">
+              {[
+                'Custom restaurant subdomain',
+                'Live POS catalog & price sync',
+                'Schema.org JSON-LD & sitemap',
+                '0% commission direct orders',
+              ].map((perk) => (
+                <li key={perk} className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>{perk}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-3">
               <Link
-                to="/create-shop"
-                className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                to="/contact"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
               >
-                <span>Claim Your Subdomain</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <span>Request Storefront Demo</span>
+                <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
-                to="/site/spice-and-ember"
-                className="text-xs font-semibold text-stone-700 dark:text-stone-300 hover:underline underline-offset-4 whitespace-nowrap"
+                to="/features"
+                className="w-full sm:w-auto inline-flex items-center justify-center min-h-[44px] px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
               >
-                Inspect Live Demo Storefront →
+                Explore All Modules →
               </Link>
             </div>
           </div>
         </div>
 
-        {/* Tested Hardware Specification Table */}
-        <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl overflow-hidden shadow-xs">
-          <div className="px-6 py-4 border-b border-stone-200 dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        {/* Verified Floor & Counter Hardware Matrix (Cards on Mobile, Crisp Table on Desktop) */}
+        <div className="bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 rounded-3xl overflow-hidden shadow-[0_2px_12px_-4px_rgba(13,27,42,0.05)]">
+          <div className="px-5 sm:px-7 py-5 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-lg font-bold text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
                 Verified Floor &amp; Counter Hardware Matrix
               </h2>
-              <p className="text-xs text-stone-500 dark:text-stone-400">
+              <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
                 Plug-and-play compatibility across everyday commercial devices.
               </p>
             </div>
-            <Cpu className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 hidden sm:block" />
+            <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Cpu className="w-5 h-5" />
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-xs sm:text-sm border-collapse">
+
+          {/* Mobile Stacked Hardware Cards */}
+          <div className="md:hidden divide-y divide-stone-100 dark:divide-stone-800">
+            {HARDWARE_SPECS.map((row) => (
+              <div key={row.device} className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">
+                    {row.device}
+                  </h3>
+                  <span className="font-mono-num text-[10px] font-semibold text-amber-800 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 border border-amber-200/70 dark:border-amber-800/60 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
+                    {row.connection}
+                  </span>
+                </div>
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+                  {row.examples}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop 3-Column Specification Table */}
+          <div className="hidden md:block">
+            <table className="w-full text-left text-sm border-collapse">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 text-stone-500 dark:text-stone-400">
-                  <th className="py-3 px-4 sm:px-6 font-semibold">Hardware Category</th>
-                  <th className="py-3 px-4 font-semibold">Tested Models &amp; Devices</th>
-                  <th className="py-3 px-4 sm:px-6 font-semibold">Connection</th>
+                <tr className="border-b border-stone-200/80 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/40 text-xs uppercase tracking-[0.06em] text-stone-500 dark:text-stone-400">
+                  <th className="py-3.5 px-7 font-semibold">Hardware Category</th>
+                  <th className="py-3.5 px-5 font-semibold">Tested Models &amp; Devices</th>
+                  <th className="py-3.5 px-7 font-semibold text-right">Connection</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                 {HARDWARE_SPECS.map((row) => (
-                  <tr key={row.device}>
-                    <td className="py-3.5 px-6 font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                  <tr
+                    key={row.device}
+                    className="hover:bg-stone-50/60 dark:hover:bg-stone-800/30 transition-colors"
+                  >
+                    <td className="py-4 px-7 font-semibold text-[#0D1B2A] dark:text-stone-100 whitespace-nowrap">
                       {row.device}
                     </td>
-                    <td className="py-3.5 px-4 text-stone-600 dark:text-stone-300">
+                    <td className="py-4 px-5 text-stone-600 dark:text-stone-300">
                       {row.examples}
                     </td>
-                    <td className="py-3.5 px-6 font-mono-num text-xs text-amber-800 dark:text-amber-400 whitespace-nowrap">
-                      {row.connection}
+                    <td className="py-4 px-7 text-right">
+                      <span className="inline-flex font-mono-num text-xs font-semibold text-amber-800 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 px-2.5 py-1 rounded-full whitespace-nowrap">
+                        {row.connection}
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -782,33 +883,64 @@ export function IntegrationsPageView() {
         </div>
       </section>
 
-      {/* Hardware & Integration Setup Checklist */}
-      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200 dark:border-stone-800 py-14 sm:py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-          <div className="max-w-2xl space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
-              Quick Setup Flow
+      {/* Hardware & Integration Setup Timeline */}
+      <section className="bg-white dark:bg-[#141A20] border-t border-stone-200/80 dark:border-stone-800 py-14 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+                Quick Setup Flow
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+                Connect your entire counter hardware in four quick steps.
+              </h2>
             </div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
-              Connect your entire counter hardware in four quick steps.
-            </h2>
+            <span className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3 py-1.5 rounded-full bg-stone-100 dark:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-300 whitespace-nowrap">
+              Avg setup: ~15 minutes
+            </span>
           </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {[
-              { step: '01', title: 'Pair 80mm Printer', detail: 'Use Chrome/Edge print directly with USB, LAN, or Bluetooth thermal printers — no paid drivers.' },
-              { step: '02', title: 'Add Restaurant UPI ID', detail: 'Enter your merchant VPA once to generate dynamic, exact-amount QR codes on every bill.' },
-              { step: '03', title: 'Enable Soundbox Voice', detail: 'Turn on live spoken alerts for incoming Live Orders, KDS tickets, and Waiter pickups.' },
-              { step: '04', title: 'Link WhatsApp Alerts', detail: 'Connect your self-hosted WhatsApp gateway to send instant OTPs and digital receipts.' },
+              {
+                step: '01',
+                title: 'Pair 80mm Printer',
+                detail: 'Use Chrome/Edge print directly with USB, LAN, or Bluetooth thermal printers — no paid drivers.',
+              },
+              {
+                step: '02',
+                title: 'Add Restaurant UPI ID',
+                detail: 'Enter your merchant VPA once to generate dynamic, exact-amount QR codes on every bill.',
+              },
+              {
+                step: '03',
+                title: 'Enable Soundbox Voice',
+                detail: 'Turn on live spoken alerts for incoming Live Orders, KDS tickets, and Waiter pickups.',
+              },
+              {
+                step: '04',
+                title: 'Link WhatsApp Alerts',
+                detail: 'Connect your self-hosted WhatsApp gateway to send instant OTPs and digital receipts.',
+              },
             ].map((item) => (
               <div
                 key={item.step}
-                className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-5 space-y-2.5"
+                className="relative rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FAF9F6] dark:bg-[#181F26] p-5 sm:p-6 space-y-3 hover:border-amber-700/35 transition-colors"
               >
-                <span className="font-mono-num text-xs font-bold text-amber-800 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-950/60 px-2 py-0.5 rounded-md">
-                  Step {item.step}
-                </span>
-                <h3 className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">{item.title}</h3>
-                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">{item.detail}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="w-9 h-9 rounded-xl bg-[#0D1B2A] dark:bg-amber-700 text-white font-mono-num text-xs font-bold flex items-center justify-center shrink-0">
+                    {item.step}
+                  </span>
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-stone-400">
+                    Step {item.step}
+                  </span>
+                </div>
+                <h3 className="font-display text-[15px] font-bold text-[#0D1B2A] dark:text-stone-100">
+                  {item.title}
+                </h3>
+                <p className="text-xs sm:text-[13px] text-stone-600 dark:text-stone-400 leading-relaxed">
+                  {item.detail}
+                </p>
               </div>
             ))}
           </div>

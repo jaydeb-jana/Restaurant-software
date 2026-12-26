@@ -484,109 +484,119 @@ export function LandingPageView() {
           }}
         />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 sm:pt-12 sm:pb-16 lg:pt-16 lg:pb-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-center">
-            <div className="lg:col-span-6 space-y-5 animate-hero-fade-up">
-              <div className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400 leading-relaxed">
-                Multi-Branch Restaurant Operating System · Built for India &amp; Global Hospitality
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-14 sm:pt-14 sm:pb-18 lg:pt-20 lg:pb-24">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+            <div className="lg:col-span-6 space-y-6 animate-hero-fade-up">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-50/90 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-[11px] font-semibold uppercase tracking-[0.1em] text-amber-800 dark:text-amber-300 shadow-[0_1px_2px_rgba(180,83,9,0.06)]">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-60" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600" />
+                </span>
+                <span className="whitespace-nowrap">Restaurant OS · Built for India</span>
               </div>
 
               <h1
-                className="font-display text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-tight leading-[1.08] text-[#0D1B2A] dark:text-stone-50"
+                className="font-display text-4xl sm:text-5xl lg:text-[56px] font-extrabold tracking-[-0.03em] leading-[1.06] text-[#0D1B2A] dark:text-stone-50"
                 style={{ textWrap: 'balance' }}
               >
-                Run every table, kitchen ticket, and branch from one platform.
+                Run every table, kitchen ticket, and branch from{' '}
+                <span className="bg-gradient-to-r from-amber-700 to-orange-600 bg-clip-text text-transparent">
+                  one calm platform.
+                </span>
               </h1>
 
-              <p className="text-sm sm:text-base lg:text-lg text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
-                RestoCraft connects guest QR table ordering, GST POS billing, live Kitchen Display queues, two-step Waiter Service alerts, recipe-level inventory deduction, and multi-branch financials in real time.
+              <p className="text-[15px] sm:text-base lg:text-[17px] text-stone-600 dark:text-stone-300 leading-[1.7] max-w-lg">
+                Connect guest QR ordering, GST POS billing, live Kitchen Display queues, Waiter Service alerts, and multi-branch financials in real time — with zero order commissions.
               </p>
 
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-1">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
                 <Link
                   to="/register"
-                  className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-sm font-semibold shadow-[0_6px_18px_-4px_rgba(180,83,9,0.45)] transition-all whitespace-nowrap"
                 >
                   <span>Register Your Restaurant</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
                   to="/login"
-                  className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] text-[#0D1B2A] dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-[#0D1B2A] dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 text-sm font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all whitespace-nowrap"
                 >
                   <span>Owner &amp; Staff Sign In</span>
                 </Link>
               </div>
 
-              <div className="pt-4 border-t border-stone-200/90 dark:border-stone-800 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-3.5 gap-y-2 text-xs text-stone-500 dark:text-stone-400">
-                <span>Dining guest?</span>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                  <Link
-                    to="/customer"
-                    className="font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
-                  >
-                    Open Customer Portal →
-                  </Link>
-                  <span aria-hidden="true" className="hidden sm:inline">·</span>
-                  <Link
-                    to={`/qr/${sampleQrToken}`}
-                    className="font-medium text-stone-700 dark:text-stone-300 hover:underline underline-offset-4 whitespace-nowrap"
-                  >
-                    Sample Table QR Menu
-                  </Link>
-                  <span aria-hidden="true" className="hidden sm:inline">·</span>
-                  <Link
-                    to="/create-shop"
-                    className="font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
-                  >
-                    Website Subdomain Studio →
-                  </Link>
-                </div>
+              <div className="pt-5 border-t border-stone-200/80 dark:border-stone-800 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-stone-500 dark:text-stone-400">
+                <span className="font-medium text-stone-400 dark:text-stone-500">Quick access:</span>
+                <Link
+                  to="/customer"
+                  className="font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
+                >
+                  Customer Portal →
+                </Link>
+                <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">·</span>
+                <Link
+                  to={`/qr/${sampleQrToken}`}
+                  className="font-medium text-stone-700 dark:text-stone-300 hover:text-amber-800 dark:hover:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
+                >
+                  Sample QR Menu
+                </Link>
+                <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">·</span>
+                <Link
+                  to="/create-shop"
+                  className="font-medium text-stone-700 dark:text-stone-300 hover:text-amber-800 dark:hover:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
+                >
+                  Website Studio
+                </Link>
               </div>
             </div>
 
-            <div className="lg:col-span-6 animate-hero-fade-up-delay">
+            <div className="lg:col-span-6 animate-hero-fade-up-delay relative">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-4 rounded-[28px] bg-gradient-to-tr from-amber-500/10 via-transparent to-orange-400/10 blur-2xl"
+              />
               <BrandedImage
                 src={RESTOCRAFT_IMAGES.heroPos}
                 alt="RestoCraft POS tablet floor plan and live order console in an evening hospitality hall"
                 caption="RestoCraft Live Floor Plan & Order Console"
                 aspectClassName="aspect-[16/10]"
+                className="relative shadow-[0_24px_60px_-20px_rgba(28,25,23,0.18)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]"
               />
             </div>
           </div>
 
-          {/* Full-width 4-Column Operational KPI Strip */}
-          <div className="mt-10 pt-6 border-t border-stone-200/80 dark:border-stone-800 grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
-            <div>
-              <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#0D1B2A] dark:text-stone-100">
+          {/* Unified Hairline 4-Column KPI Bar */}
+          <div className="mt-14 lg:mt-16 rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-white/90 dark:bg-[#181F26]/90 backdrop-blur-xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_2px_10px_rgba(28,25,23,0.03)]">
+            <div className="px-6 py-5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
+              <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                 0% Fees
               </div>
-              <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
-                Zero per-order commission on QR &amp; website orders
+              <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                No commission on QR or web orders
               </div>
             </div>
-            <div>
-              <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#0D1B2A] dark:text-stone-100">
+            <div className="px-6 py-5">
+              <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                 &lt; 200ms
               </div>
-              <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
-                Socket.IO sync across POS, KDS &amp; Waiter stations
+              <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                Live sync across POS, KDS &amp; Waiter
               </div>
             </div>
-            <div>
-              <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#0D1B2A] dark:text-stone-100">
+            <div className="px-6 py-5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
+              <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                 5% GST · UPI
               </div>
-              <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
-                Indian tax slabs, 80mm prints &amp; QR settlement
+              <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                80mm prints &amp; dynamic QR bills
               </div>
             </div>
-            <div>
-              <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#0D1B2A] dark:text-stone-100">
+            <div className="px-6 py-5">
+              <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
                 6 Roles
               </div>
-              <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
-                Server-isolated RBAC from Chef to Owner
+              <div className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                Isolated RBAC from Chef to Owner
               </div>
             </div>
           </div>

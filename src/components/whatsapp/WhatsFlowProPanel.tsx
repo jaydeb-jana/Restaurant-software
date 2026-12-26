@@ -831,19 +831,17 @@ export function WhatsFlowProPanel() {
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 pt-2.5 sm:pt-0 border-t border-stone-100 dark:border-stone-800/80 sm:border-t-0">
-                              <button
-                                type="button"
-                                disabled={accountActionBusy === `reconnect:${code}`}
-                                onClick={() => void handleAccountAction('reconnect', code)}
-                                className={`flex-1 sm:flex-none h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                                  connected
-                                    ? 'border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
-                                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                }`}
-                              >
-                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                                <span>Reconnect</span>
-                              </button>
+                              {!connected && (
+                                <button
+                                  type="button"
+                                  disabled={accountActionBusy === `reconnect:${code}`}
+                                  onClick={() => void handleAccountAction('reconnect', code)}
+                                  className="flex-1 sm:flex-none h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Reconnect</span>
+                                </button>
+                              )}
                               {connected && (
                                 <button
                                   type="button"

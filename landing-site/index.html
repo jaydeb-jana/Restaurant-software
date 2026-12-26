@@ -45,18 +45,43 @@
       rel="stylesheet"
     />
     <style>
-      @keyframes rcBootRing {
-        0% { transform: scale(0.96); opacity: 0.55; }
-        70% { transform: scale(1.26); opacity: 0; }
-        100% { transform: scale(1.26); opacity: 0; }
+      @keyframes rcBootOrbit {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+      @keyframes rcBootGlow {
+        0%, 100% { opacity: 0.55; transform: translate(-50%, -50%) scale(0.96); }
+        50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.06); }
+      }
+      @keyframes rcBootSheen {
+        0%, 58% { transform: translateX(-140%) skewX(-20deg); opacity: 0; }
+        68% { opacity: 0.55; }
+        100% { transform: translateX(220%) skewX(-20deg); opacity: 0; }
       }
       @keyframes rcBootSlide {
-        0% { transform: translateX(-115%); }
-        100% { transform: translateX(225%); }
+        0% { transform: translateX(-105%); }
+        100% { transform: translateX(230%); }
       }
       @keyframes rcBootReveal {
-        from { opacity: 0; transform: translateY(4px); }
-        to { opacity: 1; transform: translateY(0); }
+        from { opacity: 0; transform: translateY(8px) scale(0.985); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @keyframes rcBootPulse {
+        0%, 100% { opacity: 0.45; transform: scale(0.9); }
+        50% { opacity: 1; transform: scale(1.1); }
+      }
+      @keyframes rcBootStep1 {
+        0%, 100% { border-color: rgba(180, 83, 9, 0.35); color: #0d1b2a; background: rgba(255, 255, 255, 0.95); }
+        38%, 62% { border-color: rgba(16, 185, 129, 0.38); color: #065f46; background: rgba(236, 253, 245, 0.9); }
+      }
+      @keyframes rcBootStep2 {
+        0%, 22% { border-color: rgba(28, 25, 23, 0.08); color: #78716c; background: rgba(255, 255, 255, 0.65); }
+        45%, 80% { border-color: rgba(180, 83, 9, 0.38); color: #92400e; background: rgba(255, 251, 235, 0.95); }
+        100% { border-color: rgba(16, 185, 129, 0.38); color: #065f46; background: rgba(236, 253, 245, 0.9); }
+      }
+      @keyframes rcBootStep3 {
+        0%, 48% { border-color: rgba(28, 25, 23, 0.08); color: #78716c; background: rgba(255, 255, 255, 0.65); }
+        74%, 100% { border-color: rgba(180, 83, 9, 0.38); color: #92400e; background: rgba(255, 251, 235, 0.95); }
       }
       html, body {
         margin: 0;
@@ -82,23 +107,47 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        padding: 32px 24px max(72px, calc(56px + env(safe-area-inset-bottom)));
+        padding: 32px 24px max(78px, calc(64px + env(safe-area-inset-bottom)));
         box-sizing: border-box;
         text-align: center;
         background-color: #faf8f4;
-        background-image:
-          radial-gradient(640px circle at 50% 42%, rgba(249, 115, 22, 0.085), transparent 68%),
-          radial-gradient(rgba(28, 25, 23, 0.045) 1px, transparent 1px);
-        background-size: 100% 100%, 22px 22px;
         font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
         -webkit-font-smoothing: antialiased;
         user-select: none;
       }
       .dark .rc-boot {
-        background-color: #0d1117;
+        background-color: #0c1117;
+      }
+      .rc-boot-grid {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
         background-image:
-          radial-gradient(640px circle at 50% 42%, rgba(249, 115, 22, 0.12), transparent 68%),
-          radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+          linear-gradient(to right, rgba(28, 25, 23, 0.04) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(28, 25, 23, 0.04) 1px, transparent 1px);
+        background-size: 36px 36px;
+        -webkit-mask-image: radial-gradient(ellipse 68% 58% at 50% 45%, #000 18%, transparent 78%);
+        mask-image: radial-gradient(ellipse 68% 58% at 50% 45%, #000 18%, transparent 78%);
+      }
+      .dark .rc-boot-grid {
+        background-image:
+          linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+      }
+      .rc-boot-aura {
+        position: absolute;
+        top: 44%;
+        left: 50%;
+        width: 340px;
+        height: 340px;
+        border-radius: 9999px;
+        pointer-events: none;
+        background: radial-gradient(circle, rgba(217, 119, 6, 0.16) 0%, rgba(180, 83, 9, 0.05) 45%, transparent 72%);
+        filter: blur(22px);
+        animation: rcBootGlow 3.6s ease-in-out infinite;
+      }
+      .dark .rc-boot-aura {
+        background: radial-gradient(circle, rgba(245, 158, 11, 0.2) 0%, rgba(180, 83, 9, 0.07) 48%, transparent 74%);
       }
       .rc-boot-inner {
         position: relative;
@@ -106,97 +155,114 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        max-width: 320px;
+        max-width: 340px;
         width: 100%;
-        animation: rcBootReveal 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        animation: rcBootReveal 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
       }
       .rc-boot-mark-wrap {
         position: relative;
-        width: 84px;
-        height: 84px;
-        margin-bottom: 26px;
+        width: 104px;
+        height: 104px;
+        margin-bottom: 24px;
         display: flex;
         align-items: center;
         justify-content: center;
       }
-      .rc-boot-ring {
+      .rc-boot-orbit-track {
         position: absolute;
-        inset: -2px;
-        border-radius: 24px;
-        border: 1px solid rgba(234, 88, 12, 0.34);
-        animation: rcBootRing 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+        inset: 0;
+        border-radius: 9999px;
+        border: 1px solid rgba(28, 25, 23, 0.07);
       }
-      .rc-boot-ring-static {
+      .dark .rc-boot-orbit-track {
+        border-color: rgba(255, 255, 255, 0.09);
+      }
+      .rc-boot-orbit-arc {
         position: absolute;
-        inset: -8px;
-        border-radius: 28px;
-        border: 1px solid rgba(28, 25, 23, 0.055);
+        inset: -1px;
+        border-radius: 9999px;
+        background: conic-gradient(from 0deg, transparent 0deg, transparent 225deg, rgba(217, 119, 6, 0.9) 325deg, rgba(13, 27, 42, 0.45) 360deg);
+        -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+        mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+        animation: rcBootOrbit 1.85s linear infinite;
       }
-      .dark .rc-boot-ring-static {
-        border-color: rgba(255, 255, 255, 0.07);
+      .dark .rc-boot-orbit-arc {
+        background: conic-gradient(from 0deg, transparent 0deg, transparent 220deg, rgba(251, 146, 60, 0.95) 330deg, rgba(255, 255, 255, 0.25) 360deg);
       }
       .rc-boot-tile {
         position: relative;
-        width: 84px;
-        height: 84px;
+        width: 78px;
+        height: 78px;
         border-radius: 22px;
-        background: #ffffff;
+        background: linear-gradient(145deg, #ffffff 0%, #fcfaf7 100%);
         border: 1px solid rgba(231, 229, 228, 0.95);
         box-shadow:
-          0 1px 2px rgba(15, 23, 42, 0.05),
-          0 12px 28px -10px rgba(15, 23, 42, 0.12),
-          0 22px 48px -16px rgba(234, 88, 12, 0.18);
+          0 2px 4px rgba(13, 27, 42, 0.04),
+          0 14px 30px -10px rgba(13, 27, 42, 0.14),
+          0 20px 44px -16px rgba(180, 83, 9, 0.2);
         padding: 11px;
         box-sizing: border-box;
+        overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: center;
       }
       .dark .rc-boot-tile {
-        border-color: rgba(255, 255, 255, 0.14);
+        background: linear-gradient(145deg, #ffffff 0%, #f5f3ef 100%);
+        border-color: rgba(255, 255, 255, 0.22);
         box-shadow:
-          0 1px 2px rgba(0, 0, 0, 0.35),
-          0 18px 44px -12px rgba(249, 115, 22, 0.28);
+          0 2px 6px rgba(0, 0, 0, 0.35),
+          0 18px 46px -12px rgba(245, 158, 11, 0.32);
+      }
+      .rc-boot-sheen {
+        position: absolute;
+        inset: 0;
+        width: 55%;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+        pointer-events: none;
+        animation: rcBootSheen 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
       }
       .rc-boot-tile img {
+        position: relative;
+        z-index: 1;
         width: 100%;
         height: 100%;
         object-fit: contain;
         display: block;
       }
       .rc-boot-word {
-        font-size: 32px;
+        font-size: 31px;
         font-weight: 800;
-        letter-spacing: -0.03em;
+        letter-spacing: -0.035em;
         line-height: 1;
         color: #0d1b2a;
       }
       .dark .rc-boot-word {
-        color: #ffffff;
+        color: #f8fafc;
       }
       .rc-boot-craft {
-        background: linear-gradient(90deg, #ff8a00 0%, #f95300 100%);
+        background: linear-gradient(92deg, #c2410c 0%, #ea580c 52%, #f59e0b 100%);
         -webkit-background-clip: text;
         background-clip: text;
         color: transparent;
       }
       .rc-boot-tag {
-        margin-top: 10px;
-        font-size: 10px;
-        font-weight: 600;
-        letter-spacing: 0.2em;
+        margin-top: 9px;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.22em;
         text-transform: uppercase;
         color: #78716c;
       }
       .dark .rc-boot-tag {
-        color: #9ca3af;
+        color: #94a3b8;
       }
       .rc-boot-rail {
-        margin-top: 30px;
-        width: 168px;
-        height: 2.5px;
+        margin-top: 26px;
+        width: 210px;
+        height: 3px;
         border-radius: 9999px;
-        background: rgba(28, 25, 23, 0.08);
+        background: rgba(13, 27, 42, 0.08);
         overflow: hidden;
         position: relative;
       }
@@ -207,24 +273,51 @@
         position: absolute;
         inset-block: 0;
         left: 0;
-        width: 48%;
+        width: 46%;
         border-radius: 9999px;
-        background: linear-gradient(90deg, rgba(249, 115, 22, 0.2) 0%, #ea580c 50%, rgba(251, 146, 60, 0.35) 100%);
+        background: linear-gradient(90deg, rgba(180, 83, 9, 0.15) 0%, #b45309 45%, #f59e0b 75%, rgba(245, 158, 11, 0.25) 100%);
         animation: rcBootSlide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
       }
-      .rc-boot-msg {
-        margin-top: 14px;
-        font-size: 12px;
-        font-weight: 500;
-        letter-spacing: 0.01em;
-        color: #57534e;
+      .rc-boot-pills {
+        margin-top: 18px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
       }
-      .dark .rc-boot-msg {
-        color: #d1d5db;
+      .rc-boot-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 9999px;
+        border: 1px solid rgba(28, 25, 23, 0.08);
+        background: rgba(255, 255, 255, 0.72);
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        color: #78716c;
+        box-shadow: 0 1px 2px rgba(13, 27, 42, 0.03);
+      }
+      .dark .rc-boot-pill {
+        border-color: rgba(255, 255, 255, 0.1);
+        background: rgba(22, 28, 35, 0.85);
+        color: #94a3b8;
+      }
+      .rc-boot-pill-1 { animation: rcBootStep1 2.4s ease-in-out infinite; }
+      .rc-boot-pill-2 { animation: rcBootStep2 2.4s ease-in-out infinite; }
+      .rc-boot-pill-3 { animation: rcBootStep3 2.4s ease-in-out infinite; }
+      .rc-boot-pill-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 9999px;
+        background: currentColor;
+        opacity: 0.85;
       }
       .rc-boot-foot {
         position: absolute;
-        bottom: max(24px, env(safe-area-inset-bottom));
+        bottom: max(22px, calc(12px + env(safe-area-inset-bottom)));
         left: 0;
         right: 0;
         display: flex;
@@ -232,22 +325,23 @@
         justify-content: center;
         gap: 7px;
         font-size: 10.5px;
-        font-weight: 500;
+        font-weight: 600;
         letter-spacing: 0.04em;
-        color: #a8a29e;
+        color: #78716c;
       }
       .dark .rc-boot-foot {
-        color: #6b7280;
+        color: #64748b;
       }
       .rc-boot-dot {
-        width: 5px;
-        height: 5px;
+        width: 6px;
+        height: 6px;
         border-radius: 9999px;
         background: #10b981;
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+        animation: rcBootPulse 2s ease-in-out infinite;
       }
       @media (prefers-reduced-motion: reduce) {
-        .rc-boot-ring, .rc-boot-bar, .rc-boot-inner { animation: none; }
-        .rc-boot-ring { display: none; }
+        .rc-boot-orbit-arc, .rc-boot-aura, .rc-boot-sheen, .rc-boot-bar, .rc-boot-inner, .rc-boot-dot, .rc-boot-pill { animation: none; }
         .rc-boot-bar { width: 100%; transform: none; }
       }
     </style>
@@ -255,26 +349,33 @@
   <body class="bg-[#FAF8F4] text-[#1C1917] dark:bg-[#0D1117] dark:text-[#F5F5F4] antialiased selection:bg-amber-600/20 selection:text-amber-900 dark:selection:text-amber-200">
     <div id="root">
       <div class="rc-boot" role="status" aria-live="polite" aria-label="Loading RestoCraft">
+        <div class="rc-boot-grid" aria-hidden="true"></div>
+        <div class="rc-boot-aura" aria-hidden="true"></div>
         <div class="rc-boot-inner">
           <div class="rc-boot-mark-wrap">
-            <span class="rc-boot-ring-static" aria-hidden="true"></span>
-            <span class="rc-boot-ring" aria-hidden="true"></span>
+            <span class="rc-boot-orbit-track" aria-hidden="true"></span>
+            <span class="rc-boot-orbit-arc" aria-hidden="true"></span>
             <div class="rc-boot-tile">
+              <span class="rc-boot-sheen" aria-hidden="true"></span>
               <img src="/assets/aistudio/file_000000001ae48208871448b294b2d1f3_e81cf945.png" alt="RestoCraft" />
             </div>
           </div>
           <div class="rc-boot-word">
             Resto<span class="rc-boot-craft">Craft</span>
           </div>
-          <div class="rc-boot-tag">Restaurant Automation &amp; Management</div>
+          <div class="rc-boot-tag">Hospitality Operating System</div>
           <div class="rc-boot-rail" aria-hidden="true">
             <div class="rc-boot-bar"></div>
           </div>
-          <div class="rc-boot-msg">Loading...</div>
+          <div class="rc-boot-pills" aria-hidden="true">
+            <span class="rc-boot-pill rc-boot-pill-1"><span class="rc-boot-pill-dot"></span>POS Ready</span>
+            <span class="rc-boot-pill rc-boot-pill-2"><span class="rc-boot-pill-dot"></span>Live KDS</span>
+            <span class="rc-boot-pill rc-boot-pill-3"><span class="rc-boot-pill-dot"></span>QR Menu</span>
+          </div>
         </div>
         <div class="rc-boot-foot" aria-hidden="true">
           <span class="rc-boot-dot"></span>
-          <span>Secure Cloud Workspace</span>
+          <span>Encrypted · Zero-Commission Cloud</span>
         </div>
       </div>
     </div>

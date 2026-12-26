@@ -550,19 +550,105 @@ export function LandingPageView() {
               </div>
             </div>
 
-            <div className="lg:col-span-6 animate-hero-fade-up-delay relative">
+            <div className="lg:col-span-6 animate-hero-fade-up-delay relative mt-2 lg:mt-0">
+              {/* Layered warm ambient glow */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -inset-4 rounded-[28px] bg-gradient-to-tr from-amber-500/10 via-transparent to-orange-400/10 blur-2xl"
+                className="pointer-events-none absolute -inset-4 sm:-inset-6 rounded-[36px] bg-gradient-to-tr from-amber-500/18 via-orange-300/10 to-transparent blur-2xl"
               />
-              <BrandedImage
-                src={RESTOCRAFT_IMAGES.heroPos}
-                alt="RestoCraft POS tablet floor plan and live order console in an evening hospitality hall"
-                caption="RestoCraft Live Floor Plan & Order Console"
-                aspectClassName="aspect-[16/10]"
-                priority
-                className="relative shadow-[0_24px_60px_-20px_rgba(28,25,23,0.18)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]"
-              />
+
+              {/* Elevated SaaS Showcase Frame */}
+              <div className="relative rounded-[22px] sm:rounded-[26px] border border-stone-200/90 dark:border-stone-700/80 bg-white dark:bg-[#161C23] p-2 sm:p-2.5 shadow-[0_30px_70px_-24px_rgba(13,27,42,0.28)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.65)] ring-1 ring-white/60 dark:ring-white/5">
+                {/* Sleek Browser / Console Header Bar */}
+                <div className="flex items-center justify-between gap-3 px-2.5 sm:px-3 pb-2 sm:pb-2.5 pt-0.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                      <span className="w-2 h-2 rounded-full bg-stone-300 dark:bg-stone-600" />
+                      <span className="w-2 h-2 rounded-full bg-stone-300 dark:bg-stone-600" />
+                      <span className="w-2 h-2 rounded-full bg-stone-300 dark:bg-stone-600" />
+                    </span>
+                    <span className="h-3 w-px bg-stone-200 dark:bg-stone-700 shrink-0" aria-hidden="true" />
+                    <span className="text-[11px] font-medium text-stone-600 dark:text-stone-300 truncate">
+                      RestoCraft OS · Live Billing Counter
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                    <span>Live Sync</span>
+                  </div>
+                </div>
+
+                {/* Main Branded Hero Photography */}
+                <div className="relative overflow-hidden rounded-[14px] sm:rounded-[18px] bg-stone-900 aspect-[16/10] group">
+                  <img
+                    src={RESTOCRAFT_IMAGES.billingTerminal}
+                    srcSet="/src/assets/images/restocraft-billing-terminal-640.webp 640w, /src/assets/images/restocraft-billing-terminal.webp 1200w"
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 620px"
+                    width={1200}
+                    height={750}
+                    alt="RestoCraft dual-screen GST POS terminal with dynamic UPI QR code and 80mm thermal receipt printer"
+                    loading="eager"
+                    decoding="sync"
+                    fetchPriority="high"
+                    className="w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                  />
+
+                  {/* Subtle cinematic bottom scrim for contrast */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0D1B2A]/65 via-[#0D1B2A]/20 to-transparent"
+                  />
+
+                  {/* Floating KDS Ready Pill (Top Right) */}
+                  <div className="hidden sm:flex items-center gap-2.5 absolute top-3 right-3 rounded-xl bg-white/95 dark:bg-[#141A20]/95 backdrop-blur-md border border-white/70 dark:border-stone-700/80 px-3 py-2 shadow-[0_12px_28px_-10px_rgba(13,27,42,0.35)]">
+                    <span className="w-7 h-7 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                    </span>
+                    <div className="leading-tight">
+                      <div className="text-[11px] font-bold text-[#0D1B2A] dark:text-stone-100 whitespace-nowrap">
+                        Table T4 · Ready at Pass
+                      </div>
+                      <div className="text-[10px] text-stone-500 dark:text-stone-400 font-mono-num">
+                        #ORD-2085 · 03:42 prep
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Floating Shift Revenue Card (Bottom Left) */}
+                  <div className="absolute left-2.5 bottom-2.5 sm:left-3.5 sm:bottom-3.5 rounded-xl bg-white/95 dark:bg-[#141A20]/95 backdrop-blur-md border border-white/75 dark:border-stone-700/80 px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-[0_14px_30px_-10px_rgba(13,27,42,0.4)] flex items-center gap-3">
+                    <div>
+                      <div className="text-[10px] font-medium text-stone-500 dark:text-stone-400 uppercase tracking-[0.06em]">
+                        Today&apos;s Sales
+                      </div>
+                      <div className="flex items-baseline gap-1.5 mt-0.5">
+                        <span className="font-mono-num text-sm sm:text-base font-extrabold text-[#0D1B2A] dark:text-stone-50">
+                          ₹48,650
+                        </span>
+                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/70 px-1.5 py-0.5 rounded-md">
+                          +18.4%
+                        </span>
+                      </div>
+                    </div>
+                    <div className="hidden sm:flex items-end gap-0.5 h-7" aria-hidden="true">
+                      <span className="w-1.5 h-2.5 rounded-full bg-amber-200 dark:bg-amber-900" />
+                      <span className="w-1.5 h-4 rounded-full bg-amber-300 dark:bg-amber-800" />
+                      <span className="w-1.5 h-3 rounded-full bg-amber-400 dark:bg-amber-700" />
+                      <span className="w-1.5 h-5 rounded-full bg-amber-500 dark:bg-amber-600" />
+                      <span className="w-1.5 h-7 rounded-full bg-amber-700 dark:bg-amber-500" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Clean Branded Caption Footer */}
+                <div className="flex items-center justify-between gap-3 px-2.5 sm:px-3 pt-2.5 pb-1 text-[11px]">
+                  <span className="font-medium text-stone-600 dark:text-stone-300 truncate">
+                    Dual-Screen GST POS · Dynamic UPI QR · 80mm KOT
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-800 dark:text-amber-400 shrink-0">
+                    RestoCraft
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
 

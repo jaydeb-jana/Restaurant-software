@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BarChart3,
   Check,
+  CheckCircle2,
   ChefHat,
   ChevronDown,
   ClipboardCheck,

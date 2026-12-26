@@ -393,6 +393,99 @@ paymentGatewaysRouter.post(
   }
 );
 
+// POST /api/payment-gateways/razorpay/test-payment — creates a real ₹1 (100 paise) Razorpay Payment Link
+paymentGatewaysRouter.post(
+  '/payment-gateways/razorpay/test-payment',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select({ id: tenants.id, name: tenants.name, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const config = extractPaymentGatewaysFromSocialJson(existingTenant.socialLinksJson);
+      const secrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const keyId = config.razorpay.keyId;
+      const keySecret = secrets.razorpayKeySecret || '';
+
+      if (!keyId || !keySecret) {
+        return res.status(400).json({
+          error: 'Save your Razorpay Key ID and Key Secret first before running a ₹1 test payment.',
+        });
+      }
+
+      const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+      const refId = `rc_test_${tenantId}_${Date.now().toString(36)}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+
+      const upstream = await fetch('https://api.razorpay.com/v1/payment_links', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          amount: 100, // ₹1.00 INR in paise
+          currency: 'INR',
+          accept_partial: false,
+          description: `${existingTenant.name} — ₹1 Payment Gateway Verification`,
+          reference_id: refId,
+          notes: {
+            source: 'restocraft_admin_test',
+            tenantId: String(tenantId),
+          },
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      const rawText = await upstream.text().catch(() => '');
+      let json: Record<string, unknown> = {};
+      try {
+        json = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        json = {};
+      }
+
+      if (!upstream.ok || !json.short_url) {
+        const errObj = json.error as { description?: string } | undefined;
+        const detail =
+          errObj?.description ||
+          (upstream.status === 401
+            ? 'Invalid Razorpay Key ID or Key Secret (401 Unauthorized).'
+            : `Razorpay returned HTTP ${upstream.status}.`);
+        return res.status(400).json({ error: detail });
+      }
+
+      return res.json({
+        ok: true,
+        amountInr: 1,
+        mode: config.razorpay.mode,
+        paymentUrl: String(json.short_url),
+        paymentLinkId: String(json.id || ''),
+        referenceId: refId,
+      });
+    } catch (error) {
+      console.error('Razorpay ₹1 test payment failed:', error);
+      return res.status(500).json({
+        error:
+          error instanceof Error && error.name === 'AbortError'
+            ? 'Razorpay API timed out. Please try again.'
+            : 'Unable to create ₹1 test payment link.',
+      });
+    }
+  }
+);
+
 // DELETE /api/payment-gateways/razorpay
 paymentGatewaysRouter.delete(
   '/payment-gateways/razorpay',

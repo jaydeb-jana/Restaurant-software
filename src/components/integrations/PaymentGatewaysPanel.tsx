@@ -101,6 +101,8 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   const [showRzpWebhook, setShowRzpWebhook] = useState(false);
   const [rzpError, setRzpError] = useState('');
   const [rzpTesting, setRzpTesting] = useState(false);
+  const [rzpCreatingTestPay, setRzpCreatingTestPay] = useState(false);
+  const [rzpTestPayUrl, setRzpTestPayUrl] = useState('');
 
   // Pay0 3rd-party UPI form state (mutually exclusive with Razorpay)
   const [pay0Enabled, setPay0Enabled] = useState(false);
@@ -361,6 +363,35 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
       refetch();
     } finally {
       setPay0Testing(false);
+    }
+  }
+
+  async function handleCreateRazorpayTestPayment() {
+    setRzpCreatingTestPay(true);
+    setRzpError('');
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        amountInr: number;
+        mode: string;
+        paymentUrl: string;
+        paymentLinkId: string;
+      }>('/api/payment-gateways/razorpay/test-payment', {
+        method: 'POST',
+      });
+      setRzpTestPayUrl(res.paymentUrl);
+      window.open(res.paymentUrl, '_blank', 'noopener,noreferrer');
+      addToast({
+        type: 'success',
+        title: `₹1 Test Payment ready (${res.mode.toUpperCase()})`,
+        description: 'Razorpay checkout link opened in a new tab.',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not create ₹1 test payment.';
+      setRzpError(msg);
+      addToast({ type: 'error', title: 'Test payment failed', description: msg });
+    } finally {
+      setRzpCreatingTestPay(false);
     }
   }
 
@@ -787,35 +818,38 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
             )}
 
             <div className="space-y-5">
-            {/* Enable & Environment */}
+            {/* Test ₹1 Payment & Environment */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-4 rounded-xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
-              <div className="flex items-center justify-between sm:justify-start gap-3">
-                <div>
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                <div className="min-w-0">
                   <span className="block text-sm font-semibold text-stone-900 dark:text-stone-100">
-                    Use Razorpay
+                    Test ₹1 Payment
                   </span>
                   <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                    Enable checkout payments through your Razorpay account.
+                    Create a real ₹1 Razorpay checkout link to verify your keys end-to-end.
                   </span>
                 </div>
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={rzpEnabled}
-                  aria-label="Use Razorpay"
-                  onClick={handleToggleRazorpay}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-                    rzpEnabled
-                      ? 'border-blue-600 bg-blue-600'
-                      : 'border-stone-300 dark:border-stone-600 bg-stone-200 dark:bg-stone-700'
-                  }`}
+                  disabled={!razorpay.configured || rzpCreatingTestPay}
+                  onClick={handleCreateRazorpayTestPayment}
+                  data-testid="razorpay-test-1-payment-btn"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <span
-                    className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
-                      rzpEnabled ? 'translate-x-5' : 'translate-x-1'
-                    }`}
-                  />
+                  <Play className={`w-3 h-3 ${rzpCreatingTestPay ? 'animate-pulse' : 'fill-current'}`} />
+                  <span>{rzpCreatingTestPay ? 'Creating ₹1 Link...' : 'Pay ₹1 Test'}</span>
                 </button>
+                {rzpTestPayUrl && (
+                  <a
+                    href={rzpTestPayUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
+                  >
+                    <span>Open Link</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
               </div>
 
               <div className="inline-flex rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] p-1 self-start sm:self-auto shrink-0">

@@ -48,8 +48,8 @@ import {
   DietaryMark,
   DishImage,
   ModalDialog,
-  SkeletonBlock,
 } from '../components/ui/Primitives';
+import { SkeletonWebsite } from '../components/ui/Skeletons';
 import {
   GoogleMark,
   QrCheckoutModal,
@@ -63,6 +63,12 @@ import {
   MaintenanceNoticeScreen,
   ModuleDisabledNoticeScreen,
 } from '../components/ui/PlatformNotices';
+import {
+  PaymentPreviewModal,
+  type PaymentPreviewSuccessPayload,
+} from '../components/integrations/PaymentPreviewModal';
+import { computeQrWalletCheckoutSplit } from '../lib/qr-customer-auth';
+import type { ActiveOnlineGatewayMeta } from '../lib/payment-gateways';
 import type {
   Branch,
   CouponRecord,
@@ -109,6 +115,7 @@ interface QrContextResponse {
   menuItems: MenuItem[];
   coupons: CouponRecord[];
   onlineOrderingEnabled?: boolean;
+  onlinePayment?: ActiveOnlineGatewayMeta;
 }
 
 const ORDER_STEPS = [
@@ -156,6 +163,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   const [orderNotes, setOrderNotes] = useState('');
   const [useWalletBalance, setUseWalletBalance] = useState(false);
   const [walletAmountRaw, setWalletAmountRaw] = useState('');
+  const [paymentMode, setPaymentMode] = useState<'online' | 'pay_later'>('online');
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [activeOrder, setActiveOrder] = useState<OrderRecord | null>(null);
 
@@ -746,29 +755,17 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     }
   }
 
-  async function handlePlaceQrOrder(e: React.FormEvent) {
-    e.preventDefault();
-    if (data?.onlineOrderingEnabled === false) {
-      addToast({
-        type: 'error',
-        title: 'Online ordering temporarily disabled',
-        description: 'This feature is temporarily paused by the administrator.',
-      });
-      return;
-    }
-    if (cart.length === 0) return;
-    if (!isGoogleSignedIn) {
-      setGoogleAuthError('Please sign in with Google to confirm your order.');
-      return;
-    }
-
+  async function submitQrOrderToServer(
+    chosenPaymentMode: 'online' | 'pay_later',
+    onlinePaymentResult?: PaymentPreviewSuccessPayload
+  ) {
     const isAreaMode = data?.qrMode === 'zone' || (!data?.table && Boolean(data?.zone));
     let submittedTableNumber: string | undefined;
     if (isAreaMode) {
       const check = normalizeAreaTableNumberInput(areaTableNumber);
       if (!check.valid) {
         setAreaTableError(check.error || 'Please enter your table number before confirming.');
-        return;
+        throw new Error(check.error || 'Please enter your table number before confirming.');
       }
       setAreaTableError('');
       submittedTableNumber = check.tableNumber;
@@ -797,6 +794,15 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             typeof parsedWalletAmt === 'number' && Number.isFinite(parsedWalletAmt) && parsedWalletAmt > 0
               ? parsedWalletAmt
               : undefined,
+          paymentMode: chosenPaymentMode,
+          onlinePayment:
+            chosenPaymentMode === 'online' && onlinePaymentResult
+              ? {
+                  provider: onlinePaymentResult.provider,
+                  method: onlinePaymentResult.method,
+                  referenceId: onlinePaymentResult.referenceId,
+                }
+              : undefined,
           items: cart.map((c) => ({
             menuItemId: c.item.id,
             variantName: c.variantName,
@@ -815,12 +821,18 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       setOrderNotes('');
       setUseWalletBalance(false);
       setWalletAmountRaw('');
-      setCartOpen(false);
       setFeedbackSent(false);
+      if (chosenPaymentMode !== 'online') {
+        setCartOpen(false);
+      }
       queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
       const walletMsg =
         typeof body.walletDeductedInr === 'number' && body.walletDeductedInr > 0
-          ? `${formatInr(body.walletDeductedInr)} deducted from your wallet.`
+          ? `${formatInr(body.walletDeductedInr)} deducted from wallet.`
+          : '';
+      const onlineMsg =
+        typeof body.onlinePaidInr === 'number' && body.onlinePaidInr > 0
+          ? `Paid ${formatInr(body.onlinePaidInr)} online.`
           : '';
       addToast({
         type: 'success',
@@ -830,18 +842,72 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             ? `Sent for Table ${submittedTableNumber} (${data?.zone?.name || 'Area'}).`
             : 'Live preparation status is saved to your Google account.',
           walletMsg,
+          onlineMsg,
         ]
           .filter(Boolean)
           .join(' '),
       });
+
+      return {
+        orderNumber: String(body.orderNumber || ''),
+        note:
+          onlineMsg || walletMsg
+            ? [onlineMsg, walletMsg, 'Sent straight to the kitchen.'].filter(Boolean).join(' ')
+            : undefined,
+      };
+    } finally {
+      setPlacing(false);
+    }
+  }
+
+  async function handlePlaceQrOrder(e: React.FormEvent) {
+    e.preventDefault();
+    if (data?.onlineOrderingEnabled === false) {
+      addToast({
+        type: 'error',
+        title: 'Online ordering temporarily disabled',
+        description: 'This feature is temporarily paused by the administrator.',
+      });
+      return;
+    }
+    if (cart.length === 0) return;
+    if (!isGoogleSignedIn) {
+      setGoogleAuthError('Please sign in with Google to confirm your order.');
+      return;
+    }
+
+    const isAreaMode = data?.qrMode === 'zone' || (!data?.table && Boolean(data?.zone));
+    if (isAreaMode) {
+      const check = normalizeAreaTableNumberInput(areaTableNumber);
+      if (!check.valid) {
+        setAreaTableError(check.error || 'Please enter your table number before confirming.');
+        return;
+      }
+      setAreaTableError('');
+    }
+
+    const walletSplit = computeQrWalletCheckoutSplit({
+      orderTotalInr: pricing.totalInr,
+      walletBalanceInr,
+      useWallet: useWalletBalance,
+      requestedAmountRaw: walletAmountRaw,
+    });
+    if (!walletSplit.valid) return;
+
+    // If online payment is selected and there is a remaining amount due, open the Payment Gateway Popup first
+    if (paymentMode === 'online' && !walletSplit.fullyPaidByWallet && walletSplit.remainingPayableInr > 0) {
+      setPaymentModalOpen(true);
+      return;
+    }
+
+    try {
+      await submitQrOrderToServer('pay_later');
     } catch (err: unknown) {
       addToast({
         type: 'error',
         title: 'Could not place order',
         description: err instanceof Error ? err.message : 'Please try again.',
       });
-    } finally {
-      setPlacing(false);
     }
   }
 
@@ -932,15 +998,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   }
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0F1419]">
-        <div className="h-14 border-b border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#14191F]" />
-        <div className="h-56 bg-stone-200/80 dark:bg-stone-800/80 animate-pulse" />
-        <div className="max-w-6xl mx-auto p-4 sm:p-6">
-          <SkeletonBlock rows={6} />
-        </div>
-      </div>
-    );
+    return <SkeletonWebsite variant="qr" />;
   }
 
   if (error || !data) {
@@ -1355,10 +1413,36 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                   <div className="font-mono-num text-base font-bold text-stone-900 dark:text-stone-100">
                     {formatInr(activeOrder.totalInr)}
                   </div>
-                  <div className="text-xs text-stone-500 dark:text-stone-400 capitalize">
-                    {activeOrder.status === 'out_for_delivery'
-                      ? 'On the way to your table'
-                      : activeOrder.status.replace(/_/g, ' ')}
+                  <div className="flex items-center justify-end gap-1.5 mt-0.5 flex-wrap">
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        activeOrder.paymentStatus === 'paid'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : activeOrder.paymentStatus === 'partial'
+                          ? 'text-sky-700 dark:text-sky-400'
+                          : 'text-amber-700 dark:text-amber-400'
+                      }`}
+                    >
+                      {activeOrder.paymentStatus === 'paid'
+                        ? (activeOrder.payments || []).some(
+                            (p) =>
+                              p.recordedByName?.includes('Online') ||
+                              /^(RZP|PAY0|UPI|ONL)-/i.test(p.referenceNo || '')
+                          )
+                          ? 'Paid Online'
+                          : (activeOrder.payments || []).some((p) => p.method === 'wallet')
+                          ? 'Paid via Wallet'
+                          : 'Paid'
+                        : activeOrder.paymentStatus === 'partial'
+                        ? 'Partly Paid'
+                        : 'Pay at Table'}
+                    </span>
+                    <span className="text-stone-300 dark:text-stone-700">·</span>
+                    <span className="text-xs text-stone-500 dark:text-stone-400 capitalize">
+                      {activeOrder.status === 'out_for_delivery'
+                        ? 'On the way to your table'
+                        : activeOrder.status.replace(/_/g, ' ')}
+                    </span>
                   </div>
                 </div>
                 <button
@@ -2030,12 +2114,46 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         walletAmountRaw={walletAmountRaw}
         onWalletAmountRawChange={setWalletAmountRaw}
         placing={placing}
+        paymentMode={paymentMode}
+        onPaymentModeChange={setPaymentMode}
+        onlinePaymentLabel={data.onlinePayment?.label || 'Online UPI'}
+        onlinePaymentSubtitle={data.onlinePayment?.subtitle || 'UPI, Cards & instant confirm'}
         onPlaceOrder={handlePlaceQrOrder}
         onOpenHistory={() => {
           setAccountModalView('orders');
           setAccountModalOpen(true);
         }}
         historyCount={historyCount}
+      />
+
+      {/* Reusable Online Payment Gateway Popup (Preview Mode until live keys are connected) */}
+      <PaymentPreviewModal
+        open={paymentModalOpen}
+        onClose={() => {
+          setPaymentModalOpen(false);
+          if (cart.length === 0) {
+            setCartOpen(false);
+          }
+        }}
+        provider={data.onlinePayment?.provider || 'none'}
+        restaurantName={data.tenant.name}
+        pay0Label={data.onlinePayment?.label || 'Instant UPI Pay'}
+        pay0BaseUrl={data.onlinePayment?.pay0BaseUrl || 'https://pro.pay0.shop'}
+        lockAmount
+        defaultAmountInr={
+          computeQrWalletCheckoutSplit({
+            orderTotalInr: pricing.totalInr,
+            walletBalanceInr,
+            useWallet: useWalletBalance,
+            requestedAmountRaw: walletAmountRaw,
+          }).remainingPayableInr
+        }
+        orderSummaryText={`${cartCount} ${cartCount === 1 ? 'item' : 'items'}${
+          effectiveTableNumber ? ` · Table ${effectiveTableNumber}` : ''
+        }`}
+        confirmLabel="OK · Pay & Place Order"
+        doneLabel="Track Live Order"
+        onConfirmed={(result) => submitQrOrderToServer('online', result)}
       />
 
       {/* Account Details, Profile Editor, Order History, Complaints & Privacy Modal */}

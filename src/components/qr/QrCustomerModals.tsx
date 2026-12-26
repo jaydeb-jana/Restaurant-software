@@ -30,6 +30,8 @@ import {
   Tag,
   StickyNote,
   X,
+  CreditCard,
+  Banknote,
 } from 'lucide-react';
 import { CustomSelect } from '../ui/CustomSelect';
 import {
@@ -187,6 +189,10 @@ export function QrCheckoutModal({
   walletAmountRaw = '',
   onWalletAmountRawChange,
   placing,
+  paymentMode = 'online',
+  onPaymentModeChange,
+  onlinePaymentLabel = 'Online UPI',
+  onlinePaymentSubtitle = 'UPI, Cards & instant confirm',
   onPlaceOrder,
   onOpenHistory,
   historyCount,
@@ -222,6 +228,10 @@ export function QrCheckoutModal({
   walletAmountRaw?: string;
   onWalletAmountRawChange?: (v: string) => void;
   placing: boolean;
+  paymentMode?: 'online' | 'pay_later';
+  onPaymentModeChange?: (mode: 'online' | 'pay_later') => void;
+  onlinePaymentLabel?: string;
+  onlinePaymentSubtitle?: string;
   onPlaceOrder: (e: React.FormEvent) => void;
   onOpenHistory: () => void;
   historyCount: number;
@@ -939,17 +949,114 @@ export function QrCheckoutModal({
             </div>
           </div>
 
+          {/* Payment Method Selector */}
+          {!walletSplit.fullyPaidByWallet && onPaymentModeChange && (
+            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-stone-800">
+              <p className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+                Payment Method
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="qr-pay-mode-online"
+                  onClick={() => onPaymentModeChange('online')}
+                  className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-all ${
+                    paymentMode === 'online'
+                      ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30 ring-1 ring-emerald-600/20'
+                      : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900/50 hover:border-stone-300 dark:hover:border-stone-600'
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      paymentMode === 'online'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400'
+                    }`}
+                  >
+                    <CreditCard className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                        Pay Online
+                      </span>
+                      <span
+                        className={`w-3.5 h-3.5 rounded-full border-2 shrink-0 ${
+                          paymentMode === 'online'
+                            ? 'border-emerald-600 bg-emerald-600 shadow-[inset_0_0_0_2px_white]'
+                            : 'border-stone-300 dark:border-stone-600'
+                        }`}
+                      />
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                      {onlinePaymentLabel} · {onlinePaymentSubtitle}
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="qr-pay-mode-later"
+                  onClick={() => onPaymentModeChange('pay_later')}
+                  className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-all ${
+                    paymentMode === 'pay_later'
+                      ? 'border-amber-700 bg-amber-50/70 dark:bg-amber-950/30 ring-1 ring-amber-700/20'
+                      : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900/50 hover:border-stone-300 dark:hover:border-stone-600'
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      paymentMode === 'pay_later'
+                        ? 'bg-amber-700 text-white'
+                        : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400'
+                    }`}
+                  >
+                    <Banknote className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                        Pay at Table
+                      </span>
+                      <span
+                        className={`w-3.5 h-3.5 rounded-full border-2 shrink-0 ${
+                          paymentMode === 'pay_later'
+                            ? 'border-amber-700 bg-amber-700 shadow-[inset_0_0_0_2px_white]'
+                            : 'border-stone-300 dark:border-stone-600'
+                        }`}
+                      />
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                      Pay waiter or counter later
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={placing || !canProceedWithTable || !walletSplit.valid}
             data-testid="qr-confirm-order-btn"
-            className="w-full min-h-[48px] py-3.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className={`w-full min-h-[48px] py-3.5 rounded-xl text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+              !walletSplit.fullyPaidByWallet && paymentMode === 'online'
+                ? 'bg-emerald-600 hover:bg-emerald-700'
+                : 'bg-amber-700 hover:bg-amber-800'
+            }`}
           >
-            {placing
-              ? 'Sending to Kitchen...'
-              : walletSplit.fullyPaidByWallet
-                ? 'Confirm Order · Paid via Wallet'
-                : `Confirm Order · ${formatInr(walletSplit.remainingPayableInr)}`}
+            {!walletSplit.fullyPaidByWallet && paymentMode === 'online' && !placing && (
+              <Lock className="w-4 h-4 shrink-0" />
+            )}
+            <span>
+              {placing
+                ? 'Sending to Kitchen...'
+                : walletSplit.fullyPaidByWallet
+                  ? 'Confirm Order · Paid via Wallet'
+                  : paymentMode === 'online'
+                    ? `Pay ${formatInr(walletSplit.remainingPayableInr)} Online & Order`
+                    : `Confirm Order · ${formatInr(walletSplit.remainingPayableInr)}`}
+            </span>
           </button>
         </form>
       )}

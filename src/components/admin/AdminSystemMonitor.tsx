@@ -72,13 +72,10 @@ export function AdminSystemMonitor() {
   if (isLoading) {
     return (
       <section className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl p-5 space-y-4">
-        <div className="h-5 w-40 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+        <div className="h-5 w-40 rounded-md rc-skeleton" />
         <div className="grid grid-cols-2 gap-3">
           {[1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-24 rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse"
-            />
+            <div key={i} className="h-24 rounded-xl rc-skeleton-soft" />
           ))}
         </div>
       </section>

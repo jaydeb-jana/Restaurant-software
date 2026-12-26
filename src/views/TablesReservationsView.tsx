@@ -45,7 +45,8 @@ import {
   TableVisual,
 } from '../components/tables/TableVisual';
 import { useAppStore } from '../store/useAppStore';
-import { EmptyState, ModalDialog, PageHeader, SkeletonBlock } from '../components/ui/Primitives';
+import { EmptyState, ModalDialog, PageHeader } from '../components/ui/Primitives';
+import { SkeletonCardGrid } from '../components/ui/Skeletons';
 import { userHasPermission } from '../lib/team-roles';
 import type { Branch, DiningTable, DiningZone, TableShape, Tenant } from '../types/restaurant';
 
@@ -783,7 +784,7 @@ export function TablesReservationsView({
 
       {/* Main Content: Refined Editorial Room / Area Sections with Minimal Architectural Table Cards */}
       {isLoading ? (
-        <SkeletonBlock rows={5} />
+        <SkeletonCardGrid count={8} variant="table-tile" columnsClass="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4" />
       ) : allGroupedZones.length === 0 ? (
         <div className="bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
           <EmptyState

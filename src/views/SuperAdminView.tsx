@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, LogIn } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
-import { SkeletonBlock } from '../components/ui/Primitives';
+import { SkeletonDashboard } from '../components/ui/Skeletons';
 import {
   capitalize,
   formatAuditAction,
@@ -60,20 +60,7 @@ export function SuperAdminView({
   }
 
   if (isLoading) {
-    return (
-      <div className="space-y-6">
-        <div className="h-7 w-40 rounded-lg bg-slate-200 dark:bg-slate-800 animate-pulse" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="h-24 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 animate-pulse"
-            />
-          ))}
-        </div>
-        <SkeletonBlock rows={6} />
-      </div>
-    );
+    return <SkeletonDashboard />;
   }
 
   if (error || !data) {

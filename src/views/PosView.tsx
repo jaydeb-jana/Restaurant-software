@@ -28,9 +28,17 @@ import {
   EmptyState,
   ModalDialog,
   PageHeader,
-  SkeletonBlock,
 } from '../components/ui/Primitives';
+import { SkeletonCardGrid, SkeletonTable } from '../components/ui/Skeletons';
 import { CustomSelect } from '../components/ui/CustomSelect';
+import {
+  PaymentPreviewModal,
+  type PaymentPreviewSuccessPayload,
+} from '../components/integrations/PaymentPreviewModal';
+import {
+  mapGatewayMethodToPaymentMethod,
+  resolveActiveOnlineGateway,
+} from '../lib/payment-gateways';
 import { userHasPermission } from '../lib/team-roles';
 import type {
   Branch,
@@ -92,8 +100,15 @@ export function PosView({
   const [loyaltyPts, setLoyaltyPts] = useState(0);
   const [manualDiscount, setManualDiscount] = useState(0);
   const [orderNotes, setOrderNotes] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'pay_later'>('upi');
+  const [paymentMethod, setPaymentMethod] = useState<
+    'online' | 'upi' | 'cash' | 'card' | 'pay_later'
+  >('upi');
+  const [onlinePayModalOpen, setOnlinePayModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const activeGatewayMeta = useMemo(
+    () => resolveActiveOnlineGateway(tenant?.socialLinksJson),
+    [tenant?.socialLinksJson]
+  );
 
   // Modals
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
@@ -258,22 +273,24 @@ export function PosView({
     );
   }
 
-  async function handleSubmitOrder(holdOrder = false) {
-    if (cart.length === 0) {
-      addToast({ type: 'error', title: 'Add at least one menu item to place an order' });
-      return;
-    }
-    if (orderType === 'dine_in' && !selectedTableId) {
-      addToast({ type: 'error', title: 'Select a dining table for dine-in orders' });
-      return;
-    }
-    if (orderType === 'delivery' && !deliveryAddress.trim()) {
-      addToast({ type: 'error', title: 'Delivery address is required for delivery orders' });
-      return;
-    }
-
+  async function createPosOrderOnServer(
+    holdOrder: boolean,
+    onlinePaymentResult?: PaymentPreviewSuccessPayload
+  ) {
     setSubmitting(true);
     try {
+      const paymentPayload = holdOrder
+        ? undefined
+        : onlinePaymentResult
+        ? {
+            method: mapGatewayMethodToPaymentMethod(onlinePaymentResult.method),
+            amountInr: pricing.totalInr,
+            referenceNo: onlinePaymentResult.referenceId,
+          }
+        : paymentMethod !== 'pay_later' && paymentMethod !== 'online'
+        ? { method: paymentMethod, amountInr: pricing.totalInr }
+        : undefined;
+
       const created = await apiFetch<OrderRecord>('/api/orders', {
         method: 'POST',
         body: JSON.stringify({
@@ -289,10 +306,7 @@ export function PosView({
           manualDiscountInr: manualDiscount,
           notes: orderNotes.trim(),
           holdOrder,
-          payment:
-            !holdOrder && paymentMethod !== 'pay_later'
-              ? { method: paymentMethod, amountInr: pricing.totalInr }
-              : undefined,
+          payment: paymentPayload,
           items: cart.map((c) => ({
             menuItemId: c.menuItem.id,
             variantName: c.variantName,
@@ -314,18 +328,49 @@ export function PosView({
 
       addToast({
         type: 'success',
-        title: holdOrder ? `Order ${created.orderNumber} placed on hold` : `Order ${created.orderNumber} sent to kitchen`,
-        description: `Total ${formatInr(created.totalInr)}`,
+        title: holdOrder
+          ? `Order ${created.orderNumber} placed on hold`
+          : `Order ${created.orderNumber} sent to kitchen`,
+        description: onlinePaymentResult
+          ? `Paid ${formatInr(created.totalInr)} online (${onlinePaymentResult.providerLabel})`
+          : `Total ${formatInr(created.totalInr)}`,
       });
-      if (!holdOrder) setReceiptOrder(created);
+      if (!holdOrder && !onlinePaymentResult) {
+        setReceiptOrder(created);
+      }
+      return created;
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleSubmitOrder(holdOrder = false) {
+    if (cart.length === 0) {
+      addToast({ type: 'error', title: 'Add at least one menu item to place an order' });
+      return;
+    }
+    if (orderType === 'dine_in' && !selectedTableId) {
+      addToast({ type: 'error', title: 'Select a dining table for dine-in orders' });
+      return;
+    }
+    if (orderType === 'delivery' && !deliveryAddress.trim()) {
+      addToast({ type: 'error', title: 'Delivery address is required for delivery orders' });
+      return;
+    }
+
+    if (!holdOrder && paymentMethod === 'online') {
+      setOnlinePayModalOpen(true);
+      return;
+    }
+
+    try {
+      await createPosOrderOnServer(holdOrder);
     } catch (err: unknown) {
       addToast({
         type: 'error',
         title: 'Could not create order',
         description: err instanceof Error ? err.message : 'Please verify order details.',
       });
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -496,7 +541,7 @@ export function PosView({
             </div>
 
             {menuLoading ? (
-              <SkeletonBlock rows={6} />
+              <SkeletonCardGrid count={6} variant="media" columnsClass="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" />
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filteredMenu.map((item) => {
@@ -842,29 +887,39 @@ export function PosView({
               </div>
 
               {/* Settlement Method */}
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                 {(
                   [
+                    { id: 'online', label: 'Online' },
                     { id: 'upi', label: 'UPI' },
                     { id: 'cash', label: 'Cash' },
                     { id: 'card', label: 'Card' },
-                    { id: 'pay_later', label: 'Pay Later' },
+                    { id: 'pay_later', label: 'Later' },
                   ] as const
                 ).map((m) => (
                   <button
                     key={m.id}
                     type="button"
+                    data-testid={`pos-pay-method-${m.id}`}
                     onClick={() => setPaymentMethod(m.id)}
-                    className={`py-2 rounded-lg text-xs font-medium border transition-colors ${
+                    className={`py-2 px-1 rounded-lg text-xs font-semibold border transition-colors ${
                       paymentMethod === m.id
-                        ? 'border-amber-700 bg-amber-700 text-white'
-                        : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
+                        ? m.id === 'online'
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-amber-700 bg-amber-700 text-white'
+                        : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800/70'
                     }`}
                   >
                     {m.label}
                   </button>
                 ))}
               </div>
+              {paymentMethod === 'online' && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 flex items-center justify-between gap-2 px-0.5">
+                  <span className="truncate">Gateway: {activeGatewayMeta.label}</span>
+                  <span className="text-stone-400 shrink-0">Preview Mode</span>
+                </p>
+              )}
 
               {/* Submit Buttons */}
               <div className="grid grid-cols-3 gap-2">
@@ -881,12 +936,19 @@ export function PosView({
                   type="button"
                   disabled={submitting || cart.length === 0}
                   onClick={() => handleSubmitOrder(false)}
-                  className="col-span-2 py-2.5 px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors disabled:opacity-40"
+                  data-testid="pos-submit-order-btn"
+                  className={`col-span-2 py-2.5 px-4 rounded-lg text-white text-xs font-semibold transition-colors disabled:opacity-40 ${
+                    paymentMethod === 'online'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-amber-700 hover:bg-amber-800'
+                  }`}
                 >
                   {submitting
                     ? 'Submitting...'
                     : paymentMethod === 'pay_later'
                     ? 'Send KOT to Kitchen'
+                    : paymentMethod === 'online'
+                    ? `Pay ${formatInr(pricing.totalInr)} Online & Send KOT`
                     : `Charge ${formatInr(pricing.totalInr)} & Send KOT`}
                 </button>
               </div>
@@ -902,7 +964,7 @@ export function PosView({
         >
           {ordersLoading ? (
             <div className="p-5">
-              <SkeletonBlock rows={5} />
+              <SkeletonTable rows={5} bare />
             </div>
           ) : ordersList.length === 0 ? (
             <EmptyState
@@ -1341,6 +1403,15 @@ export function PosView({
                 <span>Grand Total</span>
                 <span className="font-mono-num">{formatInr(receiptOrder.totalInr)}</span>
               </div>
+              <div className="flex justify-between text-[11px] text-stone-500 pt-1">
+                <span>Payment Status</span>
+                <span className="font-semibold capitalize text-emerald-700 dark:text-emerald-400">
+                  {formatPaymentStatusLabel(receiptOrder.paymentStatus)}
+                  {receiptOrder.payments?.[0]?.referenceNo
+                    ? ` · ${receiptOrder.payments[0].referenceNo}`
+                    : ''}
+                </span>
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2 no-print">
               <button
@@ -1355,6 +1426,31 @@ export function PosView({
           </div>
         )}
       </ModalDialog>
+
+      {/* Reusable Online Payment Gateway Popup (Preview Mode until live keys are connected) */}
+      <PaymentPreviewModal
+        open={onlinePayModalOpen}
+        onClose={() => setOnlinePayModalOpen(false)}
+        provider={activeGatewayMeta.provider}
+        restaurantName={tenant?.name || 'Your Restaurant'}
+        pay0Label={activeGatewayMeta.label}
+        pay0BaseUrl={activeGatewayMeta.pay0BaseUrl}
+        lockAmount
+        defaultAmountInr={pricing.totalInr}
+        orderSummaryText={`${cart.reduce((s, c) => s + c.quantity, 0)} items · ${orderType.replace(
+          /_/g,
+          ' '
+        )}`}
+        confirmLabel="OK · Pay & Send KOT"
+        doneLabel="Done"
+        onConfirmed={async (result) => {
+          const created = await createPosOrderOnServer(false, result);
+          return {
+            orderNumber: created.orderNumber,
+            note: `Paid ${formatInr(created.totalInr)} online (${result.providerLabel}) · Sent to kitchen.`,
+          };
+        }}
+      />
     </div>
   );
 }

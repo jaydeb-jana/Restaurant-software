@@ -40,8 +40,8 @@ import {
   EmptyState,
   ModalDialog,
   PageHeader,
-  SkeletonBlock,
 } from '../components/ui/Primitives';
+import { SkeletonTable } from '../components/ui/Skeletons';
 import {
   CUSTOMER_RANK_OPTIONS,
   normalizeCustomerRank,
@@ -599,7 +599,7 @@ export function CrmLoyaltyView() {
 
       {/* Main Tab Panel Content */}
       {isLoading || !data ? (
-        <SkeletonBlock rows={5} />
+        <SkeletonTable rows={6} />
       ) : tab === 'users' ? (
         <section className="space-y-3.5">
           {/* Minimal Inline User Search & Rank Filter Bar */}

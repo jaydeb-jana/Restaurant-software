@@ -21,6 +21,7 @@ import {
   MaintenanceNoticeScreen,
   ModuleDisabledNoticeScreen,
 } from '../components/ui/PlatformNotices';
+import { SkeletonWebsite } from '../components/ui/Skeletons';
 
 function upsertMetaTag(attrName: 'name' | 'property', attrValue: string, content: string) {
   let tag = document.head.querySelector(`meta[${attrName}="${attrValue}"]`) as HTMLMetaElement | null;
@@ -157,19 +158,7 @@ export function RestaurantWebsiteView() {
   }, [site, activePage]);
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#FAF9F6] flex flex-col">
-        <div className="h-16 border-b border-stone-200 bg-white/80" />
-        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-6 animate-pulse">
-          <div className="h-64 rounded-2xl bg-stone-200/80" />
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="h-52 rounded-xl bg-stone-200/70" />
-            <div className="h-52 rounded-xl bg-stone-200/70" />
-            <div className="h-52 rounded-xl bg-stone-200/70" />
-          </div>
-        </div>
-      </div>
-    );
+    return <SkeletonWebsite variant="storefront" />;
   }
 
   if (isError || !site || !site.found) {

@@ -70,6 +70,10 @@ import { emitOrderRoomEvent, emitTenantEvent } from '../realtime.ts';
 import { getPlatformSettings } from '../platformSettingsStore.ts';
 import { synthesizeSoundboxVoice } from '../tts.ts';
 import {
+  mapGatewayMethodToPaymentMethod,
+  resolveActiveOnlineGateway,
+} from '../../lib/payment-gateways.ts';
+import {
   AUTO_ACCEPT_MAX_DELAY_SECONDS,
   AUTO_ACCEPT_MIN_DELAY_SECONDS,
   formatAcceptDelayLong,
@@ -961,6 +965,7 @@ operationsRouter.get('/qr/:token', async (req, res) => {
       menuItems: visibleItems,
       coupons: activeCoupons.filter((c) => !c.branchId || c.branchId === branch.id),
       onlineOrderingEnabled: platform.featureFlagsJson.onlineOrdering !== false,
+      onlinePayment: resolveActiveOnlineGateway(tenant.socialLinksJson),
     });
   } catch (error) {
     console.error('QR lookup failed:', error);
@@ -1501,6 +1506,14 @@ operationsRouter.post('/qr/:token/order', async (req: AuthedRequest, res) => {
       notes: z.string().trim().max(400).optional(),
       useWalletBalance: z.boolean().optional().default(false),
       walletAmountInr: z.number().min(0).max(100000).optional(),
+      paymentMode: z.enum(['pay_later', 'online']).optional().default('pay_later'),
+      onlinePayment: z
+        .object({
+          provider: z.enum(['none', 'razorpay', 'pay0']).optional(),
+          method: z.string().trim().max(40).optional(),
+          referenceId: z.string().trim().max(80).optional(),
+        })
+        .optional(),
       items: createOrderSchema.shape.items,
     });
 
@@ -1743,6 +1756,148 @@ operationsRouter.post('/qr/:token/order', async (req: AuthedRequest, res) => {
       }
     }
 
+    // Record online gateway payment using server-computed remaining balance (never trusts client amounts)
+    let onlinePaidInr = 0;
+    let onlinePaymentRef = '';
+    const remainingAfterWalletInr = roundInr(Math.max(0, hydrated.totalInr - walletDeductedInr));
+
+    if (parsed.data.paymentMode === 'online' && remainingAfterWalletInr > 0) {
+      const [tenantSettingsForPay] = await db
+        .select({ socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, target.tenantId))
+        .limit(1);
+      const activeGatewayMeta = resolveActiveOnlineGateway(tenantSettingsForPay?.socialLinksJson);
+      const sanitizedRef = (parsed.data.onlinePayment?.referenceId || '')
+        .replace(/[^A-Za-z0-9_-]/g, '')
+        .slice(0, 64);
+      const refNo = sanitizedRef || `ONL-${hydrated.orderNumber.slice(-7)}`;
+      const ledgerMethod = mapGatewayMethodToPaymentMethod(parsed.data.onlinePayment?.method);
+      const displayMethod = (parsed.data.onlinePayment?.method || '').trim() || ledgerMethod.toUpperCase();
+      const recordedLabel = `Online (${activeGatewayMeta.label} · ${displayMethod})`;
+
+      await db.insert(payments).values({
+        tenantId: target.tenantId,
+        branchId: target.branchId,
+        orderId: hydrated.id,
+        method: ledgerMethod,
+        amountInr: remainingAfterWalletInr,
+        referenceNo: refNo,
+        status: 'completed',
+        recordedByName: `${recordedLabel} [Preview]`,
+      });
+
+      onlinePaidInr = remainingAfterWalletInr;
+      onlinePaymentRef = refNo;
+
+      const tenantOrderRules = normalizeAutoAcceptConfig(
+        tenantSettingsForPay?.socialLinksJson?.autoAcceptOrders
+      );
+      const sendPaidDirectToKitchen =
+        Boolean(tenantOrderRules.autoSendPaidToKitchen) &&
+        (hydrated.status === 'new' || hydrated.status === 'held');
+      const releaseFromHold =
+        !sendPaidDirectToKitchen &&
+        hydrated.status === 'held' &&
+        hydrated.riskAssessment?.verdict === 'flagged';
+      const previousStatus = hydrated.status;
+
+      const [updatedPaidOrder] = await db
+        .update(orders)
+        .set({
+          paymentStatus: 'paid',
+          ...(sendPaidDirectToKitchen
+            ? { status: 'accepted' }
+            : releaseFromHold
+            ? { status: 'new' }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(orders.id, hydrated.id), eq(orders.tenantId, target.tenantId)))
+        .returning();
+
+      if (sendPaidDirectToKitchen && updatedPaidOrder) {
+        await clearOrderRiskAsPrepaid(target.tenantId, hydrated.id);
+        await markOrderAutoAccepted(target.tenantId, hydrated.id);
+        await db.insert(orderStatusHistory).values({
+          tenantId: target.tenantId,
+          orderId: hydrated.id,
+          fromStatus: previousStatus,
+          toStatus: 'accepted',
+          changedByName: 'Online Payment',
+          note: `Sent directly to Kitchen — paid online via ${activeGatewayMeta.label} (${displayMethod}, Ref: ${refNo})`,
+        });
+        await deductRecipeInventoryForOrder(
+          target.tenantId,
+          target.branchId,
+          hydrated.id,
+          'Online Payment'
+        );
+        await createNotification({
+          tenantId: target.tenantId,
+          branchId: target.branchId,
+          targetRole: 'kitchen',
+          title: `Paid Order ${hydrated.orderNumber} — Direct to Kitchen`,
+          message: `${customerRecord.fullName} — paid ₹${remainingAfterWalletInr} online (${activeGatewayMeta.label}), ready to prepare.`,
+          type: 'kitchen',
+        });
+      } else if (releaseFromHold && updatedPaidOrder) {
+        await clearOrderRiskAsPrepaid(target.tenantId, hydrated.id);
+        await db.insert(orderStatusHistory).values({
+          tenantId: target.tenantId,
+          orderId: hydrated.id,
+          fromStatus: 'held',
+          toStatus: 'new',
+          changedByName: 'Online Payment',
+          note: `Released automatically — paid online via ${activeGatewayMeta.label} (${displayMethod}, Ref: ${refNo})`,
+        });
+      } else {
+        await db.insert(orderStatusHistory).values({
+          tenantId: target.tenantId,
+          orderId: hydrated.id,
+          fromStatus: previousStatus,
+          toStatus: previousStatus,
+          changedByName: 'Online Payment',
+          note: `Paid ₹${remainingAfterWalletInr} online via ${activeGatewayMeta.label} (${displayMethod}, Ref: ${refNo}) [Preview]`,
+        });
+      }
+
+      if (updatedPaidOrder) {
+        const [refreshedPaid] = await hydrateOrders([updatedPaidOrder], target.tenantId);
+        if (refreshedPaid) {
+          hydrated = refreshedPaid;
+          emitTenantEvent(target.tenantId, 'order:updated', refreshedPaid);
+          emitOrderRoomEvent(refreshedPaid.orderNumber, 'order:updated', refreshedPaid);
+        }
+      }
+
+      if (releaseFromHold && updatedPaidOrder) {
+        void handleNewOrderAutoAccept({
+          tenantId: target.tenantId,
+          orderId: updatedPaidOrder.id,
+          createdAt: updatedPaidOrder.createdAt,
+        });
+      }
+
+      await creditCustomerLoyalty(
+        target.tenantId,
+        customerRecord.id,
+        hydrated.id,
+        hydrated.orderNumber,
+        hydrated.totalInr
+      );
+
+      await recordAuditLog({
+        tenantId: target.tenantId,
+        actorEmail: googleUser.email,
+        actorRole: 'customer',
+        action: 'CUSTOMER_ONLINE_ORDER_PAYMENT',
+        entityType: 'order',
+        entityId: hydrated.id,
+        details: `Recorded ₹${remainingAfterWalletInr} online payment (${activeGatewayMeta.label} · ${displayMethod}, Ref: ${refNo}) [Preview] for order ${hydrated.orderNumber}`,
+      });
+    }
+
     // Keep CRM customer order count & spend updated immediately for returning guests
     const currentOrders = await db
       .select({ totalInr: orders.totalInr, status: orders.status })
@@ -1763,6 +1918,8 @@ operationsRouter.post('/qr/:token/order', async (req: AuthedRequest, res) => {
       ...hydrated,
       walletDeductedInr,
       walletBalanceAfterInr,
+      onlinePaidInr,
+      onlinePaymentRef,
     });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Failed to place QR order.';

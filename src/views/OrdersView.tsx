@@ -71,7 +71,8 @@ import {
 } from '../lib/order-sound';
 import { DashboardDateFilter } from '../components/dashboard/DashboardDateFilter';
 import { CustomSelect, type CustomSelectOption } from '../components/ui/CustomSelect';
-import { EmptyState, ModalDialog, SkeletonBlock } from '../components/ui/Primitives';
+import { EmptyState, ModalDialog } from '../components/ui/Primitives';
+import { SkeletonTable } from '../components/ui/Skeletons';
 import { OrderDetailsModal } from '../components/orders/OrderDetailsModal';
 import { CollectPaymentModal } from '../components/orders/CollectPaymentModal';
 import { OrderPrintReceipt } from '../components/orders/OrderPrintReceipt';
@@ -1033,9 +1034,7 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
 
         {/* Orders Content (Non-New Orders Below; New Orders Live Separately at Top) */}
         {isLoading ? (
-          <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-xl p-5">
-            <SkeletonBlock rows={6} />
-          </div>
+          <SkeletonTable rows={6} />
         ) : (statusTab === 'new' && incomingNewOrders.length > 0) ||
           (statusTab === 'verification' && pendingVerificationOrders.length > 0) ? null : regularVisibleOrders.length === 0 ? (
           (incomingNewOrders.length > 0 || pendingVerificationOrders.length > 0) &&

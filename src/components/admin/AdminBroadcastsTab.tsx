@@ -983,7 +983,15 @@ export function AdminBroadcastsTab({ tenants }: { tenants: AdminTenantRow[] }) {
       {/* Main Content */}
       {subTab === 'campaigns' ? (
         isLoading ? (
-          <div className="h-32 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 animate-pulse" />
+          <div className="space-y-3">
+            {[1, 2].map((i) => (
+              <div key={i} className="h-28 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                <div className="h-4 w-44 rounded-md rc-skeleton" />
+                <div className="h-3 w-3/4 rounded-md rc-skeleton-soft" />
+                <div className="h-3 w-1/3 rounded-md rc-skeleton-soft" />
+              </div>
+            ))}
+          </div>
         ) : campaigns.length === 0 ? (
           <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl py-12 px-6 text-center space-y-2">
             <div className="w-10 h-10 mx-auto rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center">
@@ -1173,8 +1181,13 @@ export function AdminBroadcastsTab({ tenants }: { tenants: AdminTenantRow[] }) {
         )
       ) : autoLoading ? (
         <div className="space-y-3">
-          <div className="h-32 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 animate-pulse" />
-          <div className="h-32 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 animate-pulse" />
+          {[1, 2].map((i) => (
+            <div key={i} className="h-28 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+              <div className="h-4 w-40 rounded-md rc-skeleton" />
+              <div className="h-3 w-2/3 rounded-md rc-skeleton-soft" />
+              <div className="h-7 w-24 rounded-lg rc-skeleton" />
+            </div>
+          ))}
         </div>
       ) : (
         <div className="space-y-5">

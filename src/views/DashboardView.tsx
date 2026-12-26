@@ -38,10 +38,10 @@ import { DashboardDateFilter } from '../components/dashboard/DashboardDateFilter
 import {
   DataPanel,
   PageHeader,
-  SkeletonBlock,
   StatMetric,
   EmptyState,
 } from '../components/ui/Primitives';
+import { SkeletonDashboard } from '../components/ui/Skeletons';
 import type { OrderRecord } from '../types/restaurant';
 
 interface DashboardResponse {
@@ -204,14 +204,7 @@ export function DashboardView({
       )}
 
       {isLoading || !data ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-28 rounded-xl bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 animate-pulse" />
-            ))}
-          </div>
-          <SkeletonBlock rows={5} />
-        </div>
+        <SkeletonDashboard />
       ) : (
         <>
           {/* Primary KPI Strip */}

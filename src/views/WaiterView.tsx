@@ -47,7 +47,8 @@ import {
 } from '../lib/orders-helpers';
 import { PendingVerificationQueue } from '../components/orders/PendingVerificationQueue';
 import { useAppStore } from '../store/useAppStore';
-import { ModalDialog, PageHeader, SkeletonBlock } from '../components/ui/Primitives';
+import { ModalDialog, PageHeader } from '../components/ui/Primitives';
+import { SkeletonCardGrid } from '../components/ui/Skeletons';
 import type {
   Branch,
   DiningTable,
@@ -826,7 +827,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
       </div>
 
       {isLoading ? (
-        <SkeletonBlock rows={6} />
+        <SkeletonCardGrid count={6} variant="ticket" columnsClass="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" />
       ) : (
         <div className="space-y-6">
           {/* SECTION 0: FLAGGED ORDERS PENDING VERIFICATION (Blocked from Kitchen) */}

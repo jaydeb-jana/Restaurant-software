@@ -243,8 +243,23 @@ export function AdminConnectTab() {
   if (isLoading || !s) {
     return (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="h-80 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 animate-pulse" />
-        <div className="h-80 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 animate-pulse" />
+        {[1, 2].map((slot) => (
+          <div
+            key={slot}
+            className="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 space-y-4"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl rc-skeleton shrink-0" />
+              <div className="space-y-1.5 flex-1">
+                <div className="h-4 w-36 rounded-md rc-skeleton" />
+                <div className="h-3 w-52 rounded-md rc-skeleton-soft max-w-full" />
+              </div>
+            </div>
+            <div className="h-10 w-full rounded-lg rc-skeleton-soft" />
+            <div className="h-10 w-full rounded-lg rc-skeleton-soft" />
+            <div className="h-10 w-32 rounded-lg rc-skeleton" />
+          </div>
+        ))}
       </div>
     );
   }

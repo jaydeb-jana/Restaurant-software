@@ -146,10 +146,10 @@ export function AiAssistantView() {
               )}
 
               {loading && (
-                <div className="bg-stone-50 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-800 rounded-xl p-4 space-y-2 max-w-md animate-pulse">
-                  <div className="h-3.5 bg-stone-200 dark:bg-stone-700 rounded w-3/4" />
-                  <div className="h-3.5 bg-stone-200 dark:bg-stone-700 rounded w-full" />
-                  <div className="h-3.5 bg-stone-200 dark:bg-stone-700 rounded w-2/3" />
+                <div className="bg-stone-50 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-800 rounded-xl p-4 space-y-2.5 max-w-md" role="status" aria-label="Loading response">
+                  <div className="h-3.5 rc-skeleton rounded-md w-3/4" />
+                  <div className="h-3.5 rc-skeleton rounded-md w-full" />
+                  <div className="h-3.5 rc-skeleton-soft rounded-md w-2/3" />
                 </div>
               )}
             </div>

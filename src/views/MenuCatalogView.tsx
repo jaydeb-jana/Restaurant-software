@@ -45,8 +45,8 @@ import {
   EmptyState,
   ModalDialog,
   PageHeader,
-  SkeletonBlock,
 } from '../components/ui/Primitives';
+import { SkeletonCardGrid } from '../components/ui/Skeletons';
 import { userHasAnyPermission, userHasPermission } from '../lib/team-roles';
 import type { MenuCategory, MenuItem } from '../types/restaurant';
 
@@ -798,7 +798,7 @@ export function MenuCatalogView({
       )}
 
       {isLoading ? (
-        <SkeletonBlock rows={6} />
+        <SkeletonCardGrid count={6} variant="media" columnsClass="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" />
       ) : visibleItems.length === 0 ? (
         <DataPanel>
           <EmptyState

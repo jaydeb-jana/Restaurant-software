@@ -299,3 +299,69 @@ export function sanitizePaymentGatewayFields(socialJson: unknown): unknown {
   delete clone.paymentGatewaySecrets;
   return clone;
 }
+
+export interface ActiveOnlineGatewayMeta {
+  provider: DefaultPaymentGateway;
+  label: string;
+  subtitle: string;
+  pay0BaseUrl: string;
+  isConfigured: boolean;
+  mode: 'preview';
+}
+
+/**
+ * Resolves safe, non-secret public checkout metadata for the restaurant's
+ * active online payment gateway (falling back cleanly to Online UPI preview
+ * mode until real gateway credentials are connected).
+ */
+export function resolveActiveOnlineGateway(
+  socialLinksOrConfig?: unknown
+): ActiveOnlineGatewayMeta {
+  const isAlreadyConfig =
+    Boolean(socialLinksOrConfig) &&
+    typeof socialLinksOrConfig === 'object' &&
+    'defaultProvider' in (socialLinksOrConfig as Record<string, unknown>) &&
+    'razorpay' in (socialLinksOrConfig as Record<string, unknown>);
+
+  const config = isAlreadyConfig
+    ? (socialLinksOrConfig as PaymentGatewaysConfig)
+    : extractPaymentGatewaysFromSocialJson(socialLinksOrConfig);
+
+  if (config.razorpay?.enabled) {
+    return {
+      provider: 'razorpay',
+      label: 'Razorpay',
+      subtitle: 'UPI, Cards, Wallets & Netbanking',
+      pay0BaseUrl: DEFAULT_PAY0_BASE_URL,
+      isConfigured: true,
+      mode: 'preview',
+    };
+  }
+
+  if (config.pay0?.enabled) {
+    return {
+      provider: 'pay0',
+      label: config.pay0.merchantLabel || 'Instant UPI Pay',
+      subtitle: 'PhonePe, GPay, Paytm & UPI QR',
+      pay0BaseUrl: config.pay0.baseUrl || DEFAULT_PAY0_BASE_URL,
+      isConfigured: true,
+      mode: 'preview',
+    };
+  }
+
+  return {
+    provider: 'none',
+    label: 'Online UPI',
+    subtitle: 'UPI QR & Instant Confirmation',
+    pay0BaseUrl: DEFAULT_PAY0_BASE_URL,
+    isConfigured: false,
+    mode: 'preview',
+  };
+}
+
+export function mapGatewayMethodToPaymentMethod(method?: string | null): 'upi' | 'card' {
+  const clean = (method || '').trim().toLowerCase();
+  if (clean.includes('card')) return 'card';
+  return 'upi';
+}
+

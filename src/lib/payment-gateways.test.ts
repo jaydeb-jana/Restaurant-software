@@ -4,7 +4,9 @@ import {
   DEFAULT_PAY0_BASE_URL,
   countActivePaymentGateways,
   extractPaymentGatewaysFromSocialJson,
+  mapGatewayMethodToPaymentMethod,
   maskGatewaySecret,
+  resolveActiveOnlineGateway,
   validatePay0BaseUrl,
   validatePay0RedirectUrl,
   validatePay0UserToken,
@@ -114,3 +116,45 @@ test('extractPaymentGatewaysFromSocialJson masks secrets and validates defaultPr
   assert.equal(brokenPay0.defaultProvider, 'none');
   assert.equal(countActivePaymentGateways(brokenPay0), 0);
 });
+
+test('resolveActiveOnlineGateway picks active provider cleanly and never leaks secrets', () => {
+  const fallback = resolveActiveOnlineGateway({});
+  assert.equal(fallback.provider, 'none');
+  assert.equal(fallback.label, 'Online UPI');
+  assert.equal(fallback.isConfigured, false);
+  assert.equal(fallback.mode, 'preview');
+
+  const rzp = resolveActiveOnlineGateway({
+    paymentGateways: {
+      defaultProvider: 'razorpay',
+      razorpay: { enabled: true, mode: 'test', keyId: 'rzp_test_1234567890' },
+    },
+    paymentGatewaySecrets: { razorpayKeySecret: 'super_hidden_secret_1234' },
+  });
+  assert.equal(rzp.provider, 'razorpay');
+  assert.equal(rzp.label, 'Razorpay');
+  assert.equal(rzp.isConfigured, true);
+  assert.equal(JSON.stringify(rzp).includes('super_hidden_secret_1234'), false);
+
+  const pay0 = resolveActiveOnlineGateway({
+    paymentGateways: {
+      defaultProvider: 'pay0',
+      pay0: { enabled: true, baseUrl: 'https://pro.pay0.shop', merchantLabel: 'Spice UPI' },
+    },
+    paymentGatewaySecrets: { pay0UserToken: 'pay0_hidden_tok_9876' },
+  });
+  assert.equal(pay0.provider, 'pay0');
+  assert.equal(pay0.label, 'Spice UPI');
+  assert.equal(pay0.pay0BaseUrl, 'https://pro.pay0.shop');
+  assert.equal(JSON.stringify(pay0).includes('pay0_hidden_tok_9876'), false);
+});
+
+test('mapGatewayMethodToPaymentMethod maps card vs upi accurately', () => {
+  assert.equal(mapGatewayMethodToPaymentMethod('Card'), 'card');
+  assert.equal(mapGatewayMethodToPaymentMethod('Credit Card'), 'card');
+  assert.equal(mapGatewayMethodToPaymentMethod('UPI'), 'upi');
+  assert.equal(mapGatewayMethodToPaymentMethod('PhonePe'), 'upi');
+  assert.equal(mapGatewayMethodToPaymentMethod('GPay'), 'upi');
+  assert.equal(mapGatewayMethodToPaymentMethod(undefined), 'upi');
+});
+

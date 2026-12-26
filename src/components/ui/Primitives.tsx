@@ -128,12 +128,14 @@ export function EmptyState({
 }
 
 export function SkeletonBlock({ rows = 4 }: { rows?: number }) {
+  const widths = ['w-full', 'w-11/12', 'w-5/6', 'w-full', 'w-4/5', 'w-11/12'];
   return (
-    <div className="space-y-3 animate-pulse">
+    <div className="space-y-3" role="status" aria-label="Loading content">
+      <span className="sr-only">Loading...</span>
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
-          className="h-11 bg-stone-200/70 dark:bg-stone-800/70 rounded-lg"
+          className={`h-11 rounded-xl rc-skeleton ${widths[i % widths.length]}`}
         />
       ))}
     </div>

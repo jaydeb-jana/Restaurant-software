@@ -43,8 +43,8 @@ import { useAppStore } from '../store/useAppStore';
 import {
   ModalDialog,
   PageHeader,
-  SkeletonBlock,
 } from '../components/ui/Primitives';
+import { SkeletonCardGrid } from '../components/ui/Skeletons';
 import type { MenuItem, OrderRecord, Tenant } from '../types/restaurant';
 
 type KdsStageKey = 'incoming' | 'preparing' | 'ready';
@@ -970,7 +970,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
 
       {/* Main Content Area: Single Unified Kitchen Ticket Grid */}
       {isLoading ? (
-        <SkeletonBlock rows={6} />
+        <SkeletonCardGrid count={6} variant="ticket" columnsClass="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" />
       ) : (
         <section data-testid="kds-expo-grid" className="space-y-3">
           {activeSelectedIds.length > 0 && (

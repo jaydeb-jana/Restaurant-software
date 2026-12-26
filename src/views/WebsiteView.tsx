@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Settings } from 'lucide-react';
 import { buildRestaurantWebsitePath } from '../lib/restaurant-website';
-import { SkeletonBlock } from '../components/ui/Primitives';
+import { SkeletonStudioForm } from '../components/ui/Skeletons';
 import { WebsiteStudioPanel } from '../components/website/WebsiteStudioPanel';
 import type { Tenant } from '../types/restaurant';
 
@@ -53,7 +53,7 @@ export function WebsiteView({ tenant }: { tenant?: Tenant }) {
       </div>
 
       {!tenant ? (
-        <SkeletonBlock rows={6} />
+        <SkeletonStudioForm />
       ) : (
         <>
           {activeTab !== 'all' && (

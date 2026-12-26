@@ -9,6 +9,7 @@ import { apiFetch } from './lib/api';
 import { useAppStore } from './store/useAppStore';
 import { AppShell } from './components/layout/AppShell';
 import { ToastStack } from './components/ui/Primitives';
+import { SkeletonWebsite } from './components/ui/Skeletons';
 import { RestoCraftLoadingScreen } from './components/brand/RestoCraftBrand';
 import { LandingPageView } from './views/LandingPageView';
 import { AuthView } from './views/AuthView';
@@ -1001,12 +1002,7 @@ function WorkspaceRouter() {
   }, [setFirebaseUser, setAuthReady]);
 
   if (!authReady) {
-    return (
-      <RestoCraftLoadingScreen
-        message="Checking session..."
-        sublabel="Securing your RestoCraft workspace"
-      />
-    );
+    return <RestoCraftLoadingScreen message="Loading..." />;
   }
 
   const isBusinessAuthenticated = Boolean(firebaseUser && firebaseUser.role !== 'customer');
@@ -1186,12 +1182,7 @@ function SubdomainHostShell() {
   }
 
   if (loading || !payload) {
-    return (
-      <RestoCraftLoadingScreen
-        message="Loading shop storefront..."
-        sublabel="Powered by RestoCraft"
-      />
-    );
+    return <SkeletonWebsite variant="storefront" />;
   }
 
   if (subdomainPlatform?.maintenanceMode) {

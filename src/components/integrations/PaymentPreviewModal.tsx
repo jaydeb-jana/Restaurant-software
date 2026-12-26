@@ -23,15 +23,26 @@ export interface PaymentPreviewSuccessPayload {
   paidAtIso: string;
 }
 
+export interface PaymentPreviewConfirmResult {
+  orderNumber?: string;
+  note?: string;
+}
+
 interface PaymentPreviewModalProps {
   open: boolean;
   onClose: () => void;
   provider: DefaultPaymentGateway;
   restaurantName: string;
   defaultAmountInr?: number;
+  lockAmount?: boolean;
+  orderSummaryText?: string;
+  confirmLabel?: string;
+  doneLabel?: string;
   pay0Label?: string;
   pay0BaseUrl?: string;
-  onConfirmed: (result: PaymentPreviewSuccessPayload) => void;
+  onConfirmed: (
+    result: PaymentPreviewSuccessPayload
+  ) => void | PaymentPreviewConfirmResult | Promise<void | PaymentPreviewConfirmResult>;
   onCancelled?: (providerLabel: string) => void;
 }
 
@@ -49,6 +60,10 @@ export function PaymentPreviewModal({
   provider,
   restaurantName,
   defaultAmountInr = 249,
+  lockAmount = false,
+  orderSummaryText = '',
+  confirmLabel = 'OK · Mark Successful',
+  doneLabel = 'Done',
   pay0Label = 'Instant UPI Pay',
   pay0BaseUrl = 'https://pro.pay0.shop',
   onConfirmed,
@@ -59,6 +74,9 @@ export function PaymentPreviewModal({
   const [selectedMethod, setSelectedMethod] = useState('UPI');
   const [orderRef, setOrderRef] = useState('');
   const [receipt, setReceipt] = useState<PaymentPreviewSuccessPayload | null>(null);
+  const [confirmError, setConfirmError] = useState('');
+  const [confirmedOrderNumber, setConfirmedOrderNumber] = useState('');
+  const [confirmedNote, setConfirmedNote] = useState('');
 
   const isRazorpay = provider === 'razorpay';
   const isPay0 = provider === 'pay0';
@@ -67,7 +85,7 @@ export function PaymentPreviewModal({
     ? 'Razorpay'
     : isPay0
     ? pay0Label || 'Pay0 UPI Gateway'
-    : 'Manual UPI';
+    : 'Online UPI';
 
   const methods = isRazorpay
     ? [
@@ -81,7 +99,11 @@ export function PaymentPreviewModal({
         { id: 'GPay', label: 'Google Pay', icon: Smartphone },
         { id: 'Paytm', label: 'Paytm / QR', icon: Smartphone },
       ]
-    : [{ id: 'UPI QR', label: 'Direct UPI QR', icon: Smartphone }];
+    : [
+        { id: 'UPI QR', label: 'UPI QR', icon: Smartphone },
+        { id: 'PhonePe', label: 'PhonePe', icon: Smartphone },
+        { id: 'GPay', label: 'Google Pay', icon: Smartphone },
+      ];
 
   useEffect(() => {
     if (!open) return;
@@ -90,35 +112,52 @@ export function PaymentPreviewModal({
     setSelectedMethod(isRazorpay ? 'UPI' : isPay0 ? 'PhonePe' : 'UPI QR');
     setOrderRef(makeRefId('ORD'));
     setReceipt(null);
+    setConfirmError('');
+    setConfirmedOrderNumber('');
+    setConfirmedNote('');
   }, [open, provider, defaultAmountInr, isRazorpay, isPay0]);
 
-  const parsedAmount = Number(amountInput);
-  const validAmount = Number.isFinite(parsedAmount) && parsedAmount >= 1 ? parsedAmount : 0;
+  const parsedAmount = lockAmount ? Number(defaultAmountInr) : Number(amountInput);
+  const validAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.round(parsedAmount * 100) / 100 : 0;
 
   function handleCancel() {
+    if (step === 'processing') return;
     if (step === 'confirm') {
       onCancelled?.(providerLabel);
     }
     onClose();
   }
 
-  function handleConfirmOk() {
+  async function handleConfirmOk() {
     if (!validAmount || step !== 'confirm') return;
+    setConfirmError('');
     setStep('processing');
-    window.setTimeout(() => {
-      const result: PaymentPreviewSuccessPayload = {
-        provider,
-        providerLabel,
-        method: selectedMethod,
-        amountInr: validAmount,
-        referenceId: makeRefId(isRazorpay ? 'RZP-SIM' : isPay0 ? 'PAY0-SIM' : 'UPI-SIM'),
-        orderRef: orderRef || makeRefId('ORD'),
-        paidAtIso: new Date().toISOString(),
-      };
+
+    const result: PaymentPreviewSuccessPayload = {
+      provider,
+      providerLabel,
+      method: selectedMethod,
+      amountInr: validAmount,
+      referenceId: makeRefId(isRazorpay ? 'RZP-SIM' : isPay0 ? 'PAY0-SIM' : 'UPI-SIM'),
+      orderRef: orderRef || makeRefId('ORD'),
+      paidAtIso: new Date().toISOString(),
+    };
+
+    try {
+      await new Promise((resolve) => window.setTimeout(resolve, 380));
+      const outcome = await onConfirmed(result);
+      if (outcome && typeof outcome === 'object') {
+        if (outcome.orderNumber) setConfirmedOrderNumber(outcome.orderNumber);
+        if (outcome.note) setConfirmedNote(outcome.note);
+      }
       setReceipt(result);
       setStep('success');
-      onConfirmed(result);
-    }, 420);
+    } catch (err: unknown) {
+      setConfirmError(
+        err instanceof Error ? err.message : 'Could not confirm payment. Please try again.'
+      );
+      setStep('confirm');
+    }
   }
 
   const accentHeader = isRazorpay
@@ -137,11 +176,13 @@ export function PaymentPreviewModal({
     <ModalDialog
       open={open}
       onClose={handleCancel}
-      title={step === 'success' ? 'Payment Successful' : 'Payment Checkout Preview'}
+      title={step === 'success' ? 'Payment Successful' : lockAmount ? 'Complete Online Payment' : 'Payment Checkout Preview'}
       subtitle={
         step === 'success'
-          ? 'Simulated confirmation completed successfully.'
-          : `${providerLabel} · No real money will be charged`
+          ? confirmedOrderNumber
+            ? `Order ${confirmedOrderNumber} confirmed & paid`
+            : 'Simulated confirmation completed successfully.'
+          : `${providerLabel} · Preview mode (no real money charged)`
       }
       maxWidth="max-w-md"
     >
@@ -170,11 +211,15 @@ export function PaymentPreviewModal({
           </div>
 
           <div className="mt-4 pt-3 border-t border-white/20 flex items-end justify-between gap-2">
-            <div>
-              <p className="text-[11px] text-white/75">Test Order Ref</p>
-              <p className="text-xs font-mono-num font-semibold">{orderRef}</p>
+            <div className="min-w-0">
+              <p className="text-[11px] text-white/75">
+                {confirmedOrderNumber ? 'Order Number' : orderSummaryText ? 'Order Summary' : 'Order Ref'}
+              </p>
+              <p className="text-xs font-mono-num font-semibold truncate">
+                {confirmedOrderNumber || orderSummaryText || orderRef}
+              </p>
             </div>
-            <div className="text-right">
+            <div className="text-right shrink-0">
               <p className="text-[11px] text-white/75">Payable Amount</p>
               <p className="text-2xl font-bold font-mono-num leading-none mt-0.5">
                 ₹{validAmount > 0 ? validAmount.toLocaleString('en-IN') : '0'}
@@ -189,52 +234,63 @@ export function PaymentPreviewModal({
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200">
               <Info className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                Real payment gateway is not connected yet. Press <strong>OK</strong> below to
-                confirm and treat this payment as <strong>Successful</strong> for testing.
+                Live payment gateway is not linked yet. Press <strong>OK</strong> below to
+                complete this payment as <strong>Successful</strong> (no real charge).
               </p>
             </div>
 
-            {/* Amount Selector */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="preview-pay-amount"
-                  className="text-xs font-semibold text-stone-700 dark:text-stone-300"
-                >
-                  Sample Amount (₹)
-                </label>
-                <div className="flex items-center gap-1.5">
-                  {AMOUNT_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setAmountInput(String(preset))}
-                      className={`px-2 py-1 rounded-md text-[11px] font-semibold font-mono-num border transition-colors ${
-                        Number(amountInput) === preset
-                          ? 'border-stone-900 dark:border-stone-100 bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900'
-                          : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                      }`}
-                    >
-                      ₹{preset}
-                    </button>
-                  ))}
-                </div>
+            {confirmError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:text-red-300"
+              >
+                {confirmError}
               </div>
-              <input
-                id="preview-pay-amount"
-                type="number"
-                min={1}
-                step={1}
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm font-mono-num text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-700"
-              />
-            </div>
+            )}
+
+            {/* Amount Selector (editable only when not locked to an order total) */}
+            {!lockAmount && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="preview-pay-amount"
+                    className="text-xs font-semibold text-stone-700 dark:text-stone-300"
+                  >
+                    Sample Amount (₹)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {AMOUNT_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setAmountInput(String(preset))}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold font-mono-num border transition-colors ${
+                          Number(amountInput) === preset
+                            ? 'border-stone-900 dark:border-stone-100 bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900'
+                            : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        ₹{preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  id="preview-pay-amount"
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm font-mono-num text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-700"
+                />
+              </div>
+            )}
 
             {/* Method Selector */}
             <div className="space-y-2">
               <p className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                Payment Method
+                Choose Payment Option
               </p>
               <div
                 className={`grid gap-2 ${
@@ -280,13 +336,13 @@ export function PaymentPreviewModal({
               </button>
               <button
                 type="button"
-                disabled={validAmount < 1}
-                onClick={handleConfirmOk}
+                disabled={validAmount <= 0}
+                onClick={() => void handleConfirmOk()}
                 data-testid="payment-preview-ok-btn"
                 className={`inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-xl ${confirmBtnClass} disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition-colors`}
               >
                 <Check className="w-4 h-4" />
-                <span>OK · Mark Successful</span>
+                <span>{confirmLabel}</span>
               </button>
             </div>
           </>
@@ -299,10 +355,10 @@ export function PaymentPreviewModal({
             </div>
             <div>
               <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                Confirming payment...
+                {lockAmount ? 'Confirming payment & placing order...' : 'Confirming payment...'}
               </p>
               <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                Simulating {providerLabel} confirmation
+                Processing via {providerLabel}
               </p>
             </div>
           </div>
@@ -318,11 +374,19 @@ export function PaymentPreviewModal({
                 Payment Successful
               </h3>
               <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                Simulated confirmation completed · No real charge made
+                {confirmedNote || 'Simulated confirmation completed · No real charge made'}
               </p>
             </div>
 
             <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 divide-y divide-stone-200/70 dark:divide-stone-800 text-xs">
+              {confirmedOrderNumber && (
+                <div className="flex items-center justify-between px-3.5 py-2.5">
+                  <span className="text-stone-500 dark:text-stone-400">Order #</span>
+                  <span className="font-bold font-mono-num text-stone-900 dark:text-stone-100">
+                    {confirmedOrderNumber}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between px-3.5 py-2.5">
                 <span className="text-stone-500 dark:text-stone-400">Gateway</span>
                 <span className="font-semibold text-stone-900 dark:text-stone-100">
@@ -362,7 +426,7 @@ export function PaymentPreviewModal({
               data-testid="payment-preview-done-btn"
               className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 text-sm font-semibold transition-colors"
             >
-              Done
+              {doneLabel}
             </button>
           </div>
         )}
@@ -370,3 +434,4 @@ export function PaymentPreviewModal({
     </ModalDialog>
   );
 }
+

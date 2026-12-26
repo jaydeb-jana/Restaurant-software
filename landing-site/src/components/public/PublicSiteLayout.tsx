@@ -470,7 +470,9 @@ export function PublicSiteLayout({
 
             <Link
               to="/register"
-              className="px-3 sm:px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              className={`px-3 sm:px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 ${
+                mobileMenuOpen ? 'hidden sm:inline-flex' : 'inline-flex'
+              }`}
             >
               Register
             </Link>
@@ -481,10 +483,10 @@ export function PublicSiteLayout({
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileMenuOpen}
               data-testid="public-mobile-menu-btn"
-              className={`lg:hidden w-10 h-10 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+              className={`lg:hidden w-10 h-10 rounded-xl border flex items-center justify-center transition-all shrink-0 active:scale-95 ${
                 mobileMenuOpen
-                  ? 'border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
-                  : 'border-stone-200 dark:border-stone-700 bg-white/80 dark:bg-stone-900/80 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800'
+                  ? 'border-amber-700/80 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 shadow-xs'
+                  : 'border-stone-200 dark:border-stone-700 bg-white/90 dark:bg-stone-900/80 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800'
               }`}
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
@@ -493,26 +495,47 @@ export function PublicSiteLayout({
         </div>
       </header>
 
-      {/* Mobile Full-Overlay Navigation Sheet (does NOT push page content down) */}
+      {/* Mobile Full-Overlay Navigation Sheet (Native App Quality) */}
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-x-0 top-16 bottom-0 z-40">
           <div
             aria-hidden="true"
             onClick={() => setMobileMenuOpen(false)}
-            className="absolute inset-0 bg-stone-950/50 backdrop-blur-xs"
+            className="absolute inset-0 bg-[#0D1B2A]/45 backdrop-blur-sm transition-opacity"
           />
           <nav
             aria-label="Mobile Navigation"
             data-testid="public-mobile-drawer"
-            className="relative z-10 flex flex-col max-h-full bg-[#F8F7F4] dark:bg-[#11161C] border-b border-stone-200 dark:border-stone-800 shadow-2xl"
+            className="relative z-10 flex flex-col max-h-full bg-[#F7F5F0] dark:bg-[#0E1319] border-b border-stone-200/80 dark:border-stone-800 shadow-[0_24px_60px_-12px_rgba(13,27,42,0.28)]"
           >
-            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+            <div className="flex-1 overflow-y-auto no-scrollbar px-4 pt-3.5 pb-5 space-y-5">
+              {/* Compact Welcome & Live Status Card */}
+              <div className="rounded-2xl bg-gradient-to-r from-[#0D1B2A] via-[#152436] to-[#261B12] px-4 py-3 flex items-center justify-between gap-3 text-white shadow-sm">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-amber-300/95">
+                    RestoCraft Hospitality OS
+                  </div>
+                  <div className="text-xs text-stone-300 truncate mt-0.5">
+                    POS · KDS · QR Ordering · 0% Commission
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-semibold text-emerald-300 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                  <span>Live</span>
+                </span>
+              </div>
+
               {/* Group 1: Platform & Product */}
               <div className="space-y-2">
-                <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-stone-500 dark:text-stone-400">
-                  Platform &amp; Solutions
+                <div className="px-1 flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500 dark:text-stone-400">
+                    Platform &amp; Solutions
+                  </span>
+                  <span className="text-[10px] font-medium text-stone-400 dark:text-stone-500">
+                    6 modules
+                  </span>
                 </div>
-                <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl divide-y divide-stone-100 dark:divide-stone-800/80 overflow-hidden shadow-xs">
+                <div className="bg-white dark:bg-[#161C23] border border-stone-200/85 dark:border-stone-800 rounded-2xl divide-y divide-stone-100 dark:divide-stone-800/80 overflow-hidden shadow-[0_2px_12px_-4px_rgba(13,27,42,0.06)]">
                   {MOBILE_PLATFORM_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const isActive = activePage === item.key;
@@ -521,33 +544,46 @@ export function PublicSiteLayout({
                         key={item.key}
                         to={item.to}
                         onClick={() => setMobileMenuOpen(false)}
-                        className={`min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                        className={`relative min-h-[58px] px-3.5 py-2.5 flex items-center justify-between gap-3 transition-all active:scale-[0.99] ${
                           isActive
-                            ? 'bg-amber-50/80 dark:bg-amber-950/35'
-                            : 'hover:bg-stone-50 dark:hover:bg-stone-800/50'
+                            ? 'bg-gradient-to-r from-amber-50/95 via-amber-50/50 to-transparent dark:from-amber-950/45 dark:via-amber-950/20 dark:to-transparent'
+                            : 'hover:bg-stone-50 dark:hover:bg-stone-800/50 active:bg-stone-100/80 dark:active:bg-stone-800/80'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        {isActive && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-amber-700 dark:bg-amber-400"
+                          />
+                        )}
+                        <div className="flex items-center gap-3.5 min-w-0">
                           <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-transform ${
                               isActive
-                                ? 'bg-amber-700 text-white'
-                                : 'bg-stone-100 dark:bg-stone-800 text-amber-800 dark:text-amber-400'
+                                ? 'bg-gradient-to-br from-amber-600 to-amber-800 text-white shadow-[0_4px_12px_-2px_rgba(180,83,9,0.45)]'
+                                : 'bg-amber-50/80 dark:bg-stone-800/90 border border-amber-200/50 dark:border-stone-700/70 text-amber-800 dark:text-amber-400'
                             }`}
                           >
-                            <Icon className="w-4 h-4" />
+                            <Icon className="w-[18px] h-[18px]" />
                           </div>
                           <div className="min-w-0">
-                            <div
-                              className={`text-sm font-semibold truncate ${
-                                isActive
-                                  ? 'text-amber-900 dark:text-amber-300'
-                                  : 'text-stone-900 dark:text-stone-100'
-                              }`}
-                            >
-                              {item.label}
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`text-[14px] font-semibold tracking-[-0.01em] truncate ${
+                                  isActive
+                                    ? 'text-amber-950 dark:text-amber-200'
+                                    : 'text-[#0D1B2A] dark:text-stone-100'
+                                }`}
+                              >
+                                {item.label}
+                              </span>
+                              {item.key === 'pricing' && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/60 text-[9px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 shrink-0">
+                                  0% Fee
+                                </span>
+                              )}
                             </div>
-                            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                            <div className="text-[11.5px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
                               {item.subtitle}
                             </div>
                           </div>
@@ -556,7 +592,7 @@ export function PublicSiteLayout({
                           className={`w-4 h-4 shrink-0 ${
                             isActive
                               ? 'text-amber-700 dark:text-amber-400'
-                              : 'text-stone-400 dark:text-stone-500'
+                              : 'text-stone-300 dark:text-stone-600'
                           }`}
                         />
                       </Link>
@@ -565,59 +601,83 @@ export function PublicSiteLayout({
                 </div>
               </div>
 
-              {/* Group 2: Company & Trust */}
+              {/* Group 2: Company & Support */}
               <div className="space-y-2">
-                <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-stone-500 dark:text-stone-400">
+                <div className="px-1 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500 dark:text-stone-400">
                   Company &amp; Support
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   {MOBILE_COMPANY_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const isActive = activePage === item.key;
+                    const subHint =
+                      item.key === 'about'
+                        ? 'Our mission'
+                        : item.key === 'security'
+                          ? '6-role RBAC'
+                          : item.key === 'faq'
+                            ? 'Quick answers'
+                            : 'Book a demo';
                     return (
                       <Link
                         key={item.key}
                         to={item.to}
                         onClick={() => setMobileMenuOpen(false)}
-                        className={`min-h-[48px] px-3 py-2.5 rounded-xl border flex items-center gap-2.5 transition-colors ${
+                        className={`p-3 rounded-2xl border flex items-center gap-2.5 transition-all active:scale-[0.98] shadow-[0_1px_4px_rgba(13,27,42,0.03)] ${
                           isActive
-                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-semibold'
-                            : 'bg-white dark:bg-[#181F26] border-stone-200 dark:border-stone-800 text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800'
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                            : 'bg-white dark:bg-[#161C23] border-stone-200/85 dark:border-stone-800 text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800'
                         }`}
                       >
-                        <Icon className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
-                        <span className="text-xs font-semibold truncate">{item.label}</span>
+                        <span
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                            isActive
+                              ? 'bg-amber-700 text-white'
+                              : 'bg-amber-50/90 dark:bg-stone-800 text-amber-800 dark:text-amber-400'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </span>
+                        <span className="min-w-0 leading-tight">
+                          <span className="block text-xs font-bold truncate text-[#0D1B2A] dark:text-stone-100">
+                            {item.label}
+                          </span>
+                          <span className="block text-[10px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                            {subHint}
+                          </span>
+                        </span>
                       </Link>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Group 3: Portals & Legal */}
+              {/* Group 3: Portals & Legal Policies (Compact 2x2 Grid) */}
               <div className="space-y-2">
-                <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-stone-500 dark:text-stone-400">
-                  Portals &amp; Legal Policies
+                <div className="px-1 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500 dark:text-stone-400">
+                  Legal &amp; Policies
                 </div>
-                <div className="bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl divide-y divide-stone-100 dark:divide-stone-800/80 overflow-hidden">
+                <div className="grid grid-cols-2 gap-2">
                   {LEGAL_AND_PORTAL_LINKS.map((item) => {
                     const Icon = item.icon;
                     const isActive = activePage === item.key;
+                    const shortLabel = item.label.replace(' Policy', '');
                     return (
                       <Link
                         key={item.key}
                         to={item.to}
                         onClick={() => setMobileMenuOpen(false)}
-                        className={`min-h-[44px] px-3.5 py-2 flex items-center justify-between gap-2 text-xs transition-colors ${
+                        className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-[11.5px] font-medium transition-all active:scale-[0.98] ${
                           isActive
-                            ? 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 font-semibold'
-                            : 'text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800/50'
+                            ? 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-300 font-semibold'
+                            : 'bg-white/80 dark:bg-[#161C23]/80 border-stone-200/75 dark:border-stone-800 text-stone-600 dark:text-stone-300 hover:bg-white dark:hover:bg-stone-800'
                         }`}
                       >
-                        <span className="flex items-center gap-2.5 truncate">
+                        <span className="flex items-center gap-2 truncate">
                           <Icon className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                          <span className="truncate">{item.label}</span>
+                          <span className="truncate">{shortLabel}</span>
                         </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                        <ChevronRight className="w-3.5 h-3.5 text-stone-300 dark:text-stone-600 shrink-0" />
                       </Link>
                     );
                   })}
@@ -626,18 +686,18 @@ export function PublicSiteLayout({
             </div>
 
             {/* Sticky Bottom Auth Action Bar */}
-            <div className="shrink-0 p-4 bg-white/95 dark:bg-[#141A20]/95 border-t border-stone-200 dark:border-stone-800 flex items-center gap-2.5">
+            <div className="shrink-0 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#121820]/95 backdrop-blur-md border-t border-stone-200/90 dark:border-stone-800 shadow-[0_-10px_30px_-14px_rgba(13,27,42,0.16)] flex items-center gap-2.5">
               <Link
                 to="/login"
                 onClick={() => setMobileMenuOpen(false)}
-                className="flex-1 min-h-[44px] rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 flex items-center justify-center text-sm font-semibold text-stone-900 dark:text-stone-100"
+                className="flex-1 min-h-[46px] rounded-xl border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-stone-900 flex items-center justify-center text-sm font-semibold text-[#0D1B2A] dark:text-stone-100 active:scale-[0.98] transition-all"
               >
                 Sign In
               </Link>
               <Link
                 to="/register"
                 onClick={() => setMobileMenuOpen(false)}
-                className="flex-[1.35] min-h-[44px] rounded-xl bg-amber-700 hover:bg-amber-800 text-white flex items-center justify-center gap-1.5 text-sm font-semibold transition-colors"
+                className="flex-[1.45] min-h-[46px] rounded-xl bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-800 hover:to-amber-900 text-white flex items-center justify-center gap-1.5 text-sm font-semibold shadow-[0_8px_20px_-6px_rgba(180,83,9,0.5)] active:scale-[0.98] transition-all"
               >
                 <span>Register Restaurant</span>
                 <ArrowRight className="w-4 h-4" />

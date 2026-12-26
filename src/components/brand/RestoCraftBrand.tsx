@@ -153,18 +153,18 @@ export function RestoCraftLoadingScreen({
       aria-live="polite"
       className={`${
         fullScreen
-          ? 'fixed inset-0 z-[100] h-full h-[100dvh] pt-8 pb-[max(72px,calc(56px+env(safe-area-inset-bottom)))] overscroll-none touch-none'
-          : 'relative min-h-[360px] rounded-2xl py-12'
-      } w-full overflow-hidden bg-[#FAF8F4] dark:bg-[#0D1117] flex flex-col items-center justify-center px-6 select-none`}
+          ? 'fixed inset-0 z-[100] h-full h-[100dvh] py-8 overscroll-none touch-none'
+          : 'relative min-h-[340px] rounded-2xl py-12'
+      } w-full overflow-hidden bg-[#FAF9F7] dark:bg-[#0B0F14] flex flex-col items-center justify-center px-6 select-none`}
     >
-      {/* Whisper-soft porcelain radial warmth + fine architectural dot grid */}
+      {/* Clean ambient radial glow + subtle architectural dot pattern */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 dark:hidden"
         style={{
           backgroundImage:
-            'radial-gradient(640px circle at 50% 42%, rgba(249,115,22,0.085), transparent 68%), radial-gradient(rgba(28,25,23,0.045) 1px, transparent 1px)',
-          backgroundSize: '100% 100%, 22px 22px',
+            'radial-gradient(560px circle at 50% 46%, rgba(234,88,12,0.10), transparent 65%), radial-gradient(rgba(28,25,23,0.055) 1px, transparent 1px)',
+          backgroundSize: '100% 100%, 24px 24px',
         }}
       />
       <div
@@ -172,23 +172,19 @@ export function RestoCraftLoadingScreen({
         className="pointer-events-none absolute inset-0 hidden dark:block"
         style={{
           backgroundImage:
-            'radial-gradient(640px circle at 50% 42%, rgba(249,115,22,0.12), transparent 68%), radial-gradient(rgba(255,255,255,0.04) 1px, transparent 1px)',
-          backgroundSize: '100% 100%, 22px 22px',
+            'radial-gradient(560px circle at 50% 46%, rgba(249,115,22,0.14), transparent 65%), radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px)',
+          backgroundSize: '100% 100%, 24px 24px',
         }}
       />
 
-      <div className="relative z-10 flex flex-col items-center text-center max-w-[320px] w-full">
-        {/* Precision Emblem Tile with Concentric Hairline Ring */}
-        <div className="relative w-[84px] h-[84px] mb-[26px] flex items-center justify-center">
+      <div className="relative z-10 flex flex-col items-center text-center max-w-[340px] w-full">
+        {/* Elevated Emblem Tile with Subtle Pulse Halo */}
+        <div className="relative w-20 h-20 mb-6 flex items-center justify-center">
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-2 rounded-[28px] border border-stone-900/[0.055] dark:border-white/[0.07]"
+            className="restocraft-halo-pulse pointer-events-none absolute -inset-1.5 rounded-[26px] border-2 border-orange-500/35"
           />
-          <span
-            aria-hidden="true"
-            className="restocraft-halo-pulse pointer-events-none absolute -inset-[2px] rounded-[24px] border border-orange-600/35"
-          />
-          <div className="relative w-[84px] h-[84px] rounded-[22px] bg-white border border-stone-200/95 dark:border-white/15 shadow-[0_1px_2px_rgba(15,23,42,0.05),0_12px_28px_-10px_rgba(15,23,42,0.12),0_22px_48px_-16px_rgba(234,88,12,0.18)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.35),0_18px_44px_-12px_rgba(249,115,22,0.28)] p-[11px] flex items-center justify-center">
+          <div className="relative w-20 h-20 rounded-[22px] bg-white border border-stone-200/90 dark:border-white/15 shadow-[0_2px_6px_rgba(15,23,42,0.06),0_14px_32px_-12px_rgba(15,23,42,0.14),0_20px_44px_-16px_rgba(234,88,12,0.22)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.45),0_18px_40px_-14px_rgba(249,115,22,0.32)] p-2.5 flex items-center justify-center">
             <img
               src={RESTOCRAFT_ICON_MARK}
               alt={BRAND_NAME}
@@ -198,44 +194,46 @@ export function RestoCraftLoadingScreen({
           </div>
         </div>
 
-        {/* Crisp Brand Wordmark + Tracked Minimalist Tagline */}
-        <div className="font-display font-extrabold text-[32px] tracking-[-0.03em] leading-none">
+        {/* Crisp Brand Wordmark & Tagline */}
+        <div className="font-display font-extrabold text-[30px] sm:text-[34px] tracking-[-0.03em] leading-none">
           <span className="text-[#0D1B2A] dark:text-white">Resto</span>
-          <span className="bg-gradient-to-r from-[#FF8A00] to-[#F95300] bg-clip-text text-transparent">
+          <span className="bg-gradient-to-r from-[#FF8A00] to-[#EA580C] bg-clip-text text-transparent">
             Craft
           </span>
         </div>
-        <p className="mt-[10px] text-[10px] font-semibold uppercase tracking-[0.2em] text-stone-500 dark:text-gray-400">
+        <p className="mt-2.5 text-[10.5px] font-semibold uppercase tracking-[0.18em] text-stone-500 dark:text-stone-400">
           {BRAND_TAGLINE}
         </p>
 
-        {/* Ultra-Slim Precision Shimmer Rail */}
+        {/* Crisp Visible Progress Rail */}
         <div
           aria-hidden="true"
-          className="mt-[30px] w-[168px] h-[2.5px] rounded-full bg-stone-900/[0.08] dark:bg-white/10 overflow-hidden relative"
+          className="mt-7 w-[184px] h-[3.5px] rounded-full bg-stone-200/95 dark:bg-white/12 overflow-hidden relative shadow-[inset_0_1px_2px_rgba(0,0,0,0.06)]"
         >
-          <div className="restocraft-progress-slide absolute inset-y-0 left-0 w-[48%] rounded-full bg-gradient-to-r from-orange-500/20 via-orange-600 to-orange-400/35" />
+          <div className="restocraft-progress-slide absolute inset-y-0 left-0 w-[46%] rounded-full bg-gradient-to-r from-amber-400 via-orange-600 to-amber-500" />
         </div>
 
-        {/* Calm Status Copy */}
-        <p className="mt-[14px] text-[12px] font-medium tracking-[0.01em] text-stone-600 dark:text-gray-300">
+        {/* Clear Status Copy */}
+        <p className="mt-4 text-[13px] font-medium tracking-[0.005em] text-stone-700 dark:text-stone-200">
           {message}
         </p>
         {sublabel && (
-          <p className="mt-1 text-[11px] text-stone-400 dark:text-gray-500">
+          <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
             {sublabel}
           </p>
         )}
       </div>
 
-      {/* Anchored Minimal Enterprise Footer (balanced on tall mobile screens) */}
+      {/* Clean Centered Enterprise Footer */}
       {fullScreen && (
         <div
           aria-hidden="true"
-          className="absolute bottom-[max(24px,env(safe-area-inset-bottom))] inset-x-0 flex items-center justify-center gap-[7px] text-[10.5px] font-medium tracking-[0.04em] text-stone-400 dark:text-gray-500"
+          className="absolute bottom-[max(24px,env(safe-area-inset-bottom))] inset-x-0 flex items-center justify-center"
         >
-          <span className="w-[5px] h-[5px] rounded-full bg-emerald-500" />
-          <span>Secure Cloud Workspace</span>
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/75 dark:bg-white/[0.04] border border-stone-200/80 dark:border-white/10 backdrop-blur-sm text-[11px] font-medium tracking-[0.02em] text-stone-500 dark:text-stone-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            <span>Secure Cloud Workspace</span>
+          </span>
         </div>
       )}
     </div>

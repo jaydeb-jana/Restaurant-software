@@ -128,9 +128,15 @@ export function AdminShopsTab({
     setPlanError('');
   }
 
+  // Exclude the Super Admin's own home workspace from the Shops directory
+  const visibleTenants = useMemo(
+    () => tenants.filter((t) => t.id !== homeTenantId),
+    [tenants, homeTenantId]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tenants.filter((t) => {
+    return visibleTenants.filter((t) => {
       if (statusFilter === 'with_plan') {
         if (!hasPurchasedPlan(t)) return false;
       } else if (statusFilter === 'no_plan') {
@@ -148,7 +154,7 @@ export function AdminShopsTab({
         (t.phone || '').toLowerCase().includes(q)
       );
     });
-  }, [tenants, search, statusFilter]);
+  }, [visibleTenants, search, statusFilter]);
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }: { id: number; status: 'active' | 'suspended' }) =>
@@ -315,20 +321,20 @@ export function AdminShopsTab({
   ];
 
   const summaryStats = useMemo(() => {
-    const total = tenants.length;
-    const activeCount = tenants.filter((t) => t.status === 'active').length;
-    const withPlanCount = tenants.filter((t) => hasPurchasedPlan(t)).length;
-    const totalMrr = tenants.reduce((sum, t) => sum + (t.mrrInr || 0), 0);
-    const totalGmv = tenants.reduce((sum, t) => sum + (t.gmvInr || 0), 0);
-    const totalOrders = tenants.reduce((sum, t) => sum + (t.orderCount || 0), 0);
+    const total = visibleTenants.length;
+    const activeCount = visibleTenants.filter((t) => t.status === 'active').length;
+    const withPlanCount = visibleTenants.filter((t) => hasPurchasedPlan(t)).length;
+    const totalMrr = visibleTenants.reduce((sum, t) => sum + (t.mrrInr || 0), 0);
+    const totalGmv = visibleTenants.reduce((sum, t) => sum + (t.gmvInr || 0), 0);
+    const totalOrders = visibleTenants.reduce((sum, t) => sum + (t.orderCount || 0), 0);
     return { total, activeCount, withPlanCount, totalMrr, totalGmv, totalOrders };
-  }, [tenants]);
+  }, [visibleTenants]);
 
   const countForFilter = (value: string) => {
-    if (value === 'all') return tenants.length;
-    if (value === 'with_plan') return tenants.filter((t) => hasPurchasedPlan(t)).length;
-    if (value === 'no_plan') return tenants.filter((t) => !hasPurchasedPlan(t)).length;
-    return tenants.filter((t) => t.status === value).length;
+    if (value === 'all') return visibleTenants.length;
+    if (value === 'with_plan') return visibleTenants.filter((t) => hasPurchasedPlan(t)).length;
+    if (value === 'no_plan') return visibleTenants.filter((t) => !hasPurchasedPlan(t)).length;
+    return visibleTenants.filter((t) => t.status === value).length;
   };
 
   function getStatusPillClass(status: string): string {

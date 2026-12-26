@@ -80,9 +80,14 @@ export function SuperAdminView({
   ).length;
   const noPlanCount = tenants.length - withPlanCount;
 
+  const customerTenants = tenants.filter((t) => t.id !== homeTenantId);
+  const customerSuspendedCount = customerTenants.filter(
+    (t) => t.status === 'suspended' || t.status === 'expired'
+  ).length;
+
   const sectionSubtitle: Record<AdminTabId, string> = {
     overview: `${summary.activeRestaurants} active · ${withPlanCount} with plan · ${noPlanCount} no plan`,
-    shops: `${summary.totalRestaurants} shops · ${summary.suspendedAccounts} suspended`,
+    shops: `${customerTenants.length} shops · ${customerSuspendedCount} suspended`,
     plans: `${plans.length} subscription tiers`,
     website: '',
     inbox: `${summary.openSupportTickets} open ticket${summary.openSupportTickets === 1 ? '' : 's'} · ${tickets.length} total`,

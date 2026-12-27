@@ -474,217 +474,155 @@ export function LandingPageView() {
 
   return (
     <PublicSiteLayout activePage="home" sampleQrToken={sampleQrToken}>
-      {/* 1. Editorial Split Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-white via-[#FBF9F5] to-[#F8F7F4] dark:from-[#141A20] dark:via-[#11161C] dark:to-[#0F1419] border-b border-stone-200/80 dark:border-stone-800/80">
+      {/* 1. Modern Centered Editorial SaaS Hero */}
+      <section className="relative overflow-hidden bg-white dark:bg-[#090B0F] border-b border-slate-200/80 dark:border-slate-800/80">
+        {/* Ultra-subtle architectural dot/radial ambient mesh */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 right-0 w-[520px] h-[360px] rounded-full opacity-40 dark:opacity-20 blur-3xl"
+          className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.22]"
           style={{
-            background:
-              'radial-gradient(circle, rgba(234,88,12,0.16) 0%, rgba(180,83,9,0.04) 55%, transparent 75%)',
+            backgroundImage:
+              'radial-gradient(circle at 50% 0%, rgba(15,118,110,0.09) 0%, transparent 55%), radial-gradient(#CBD5E1 0.85px, transparent 0.85px)',
+            backgroundSize: '100% 100%, 28px 28px',
           }}
         />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-white dark:from-[#090B0F] to-transparent"
+        />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-14 sm:pt-14 sm:pb-18 lg:pt-20 lg:pb-24">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-            <div className="lg:col-span-6 space-y-6 animate-hero-fade-up">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-50/90 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-[11px] font-semibold uppercase tracking-[0.1em] text-amber-800 dark:text-amber-300 shadow-[0_1px_2px_rgba(180,83,9,0.06)]">
-                <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-60" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600" />
-                </span>
-                <span className="whitespace-nowrap">Restaurant OS · Built for India</span>
-              </div>
-
-              <h1
-                className="font-display text-[32px] sm:text-5xl lg:text-[56px] font-extrabold tracking-[-0.03em] leading-[1.08] sm:leading-[1.06] text-[#0D1B2A] dark:text-stone-50"
-                style={{ textWrap: 'balance' }}
-              >
-                Run every table, kitchen ticket, and branch from{' '}
-                <span className="bg-gradient-to-r from-amber-700 to-orange-600 bg-clip-text text-transparent">
-                  one calm platform.
-                </span>
-              </h1>
-
-              <p className="text-[15px] sm:text-base lg:text-[17px] text-stone-600 dark:text-stone-300 leading-[1.7] max-w-lg">
-                Connect guest QR ordering, GST POS billing, live Kitchen Display queues, Waiter Service alerts, and multi-branch financials in real time — with zero order commissions.
-              </p>
-
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
-                <Link
-                  to="/register"
-                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-sm font-semibold shadow-[0_6px_18px_-4px_rgba(180,83,9,0.45)] transition-all whitespace-nowrap"
-                >
-                  <span>Register Your Restaurant</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  to="/login"
-                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl border border-stone-300/90 dark:border-stone-700 bg-white dark:bg-[#181F26] text-[#0D1B2A] dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 text-sm font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all whitespace-nowrap"
-                >
-                  <span>Owner &amp; Staff Sign In</span>
-                </Link>
-              </div>
-
-              <div className="pt-5 border-t border-stone-200/80 dark:border-stone-800 flex flex-wrap items-center gap-x-3.5 gap-y-2 text-xs text-stone-500 dark:text-stone-400">
-                <span className="font-medium text-stone-400 dark:text-stone-500 w-full sm:w-auto">Quick access:</span>
-                <Link
-                  to="/customer"
-                  className="font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
-                >
-                  Customer Portal →
-                </Link>
-                <span aria-hidden="true" className="hidden sm:inline text-stone-300 dark:text-stone-700">·</span>
-                <Link
-                  to={`/qr/${sampleQrToken}`}
-                  className="font-medium text-stone-700 dark:text-stone-300 hover:text-amber-800 dark:hover:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
-                >
-                  Sample QR Menu
-                </Link>
-                <span aria-hidden="true" className="hidden sm:inline text-stone-300 dark:text-stone-700">·</span>
-                <Link
-                  to="/create-shop"
-                  className="font-medium text-stone-700 dark:text-stone-300 hover:text-amber-800 dark:hover:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
-                >
-                  Website Studio
-                </Link>
-              </div>
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-16 sm:pt-16 sm:pb-20 lg:pt-20 lg:pb-24">
+          {/* Centered Editorial Copy Stack */}
+          <div className="max-w-3xl mx-auto text-center space-y-6 animate-hero-fade-up">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11.5px] font-medium text-slate-700 dark:text-slate-300 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" aria-hidden="true" />
+              <span>Built for Indian Hospitality · 0% Commission</span>
             </div>
 
-            <div className="lg:col-span-6 animate-hero-fade-up-delay relative mt-2 lg:mt-0">
-              {/* Layered warm ambient glow */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-4 sm:-inset-6 rounded-[36px] bg-gradient-to-tr from-amber-500/18 via-orange-300/10 to-transparent blur-2xl"
-              />
+            <h1
+              className="font-display text-[36px] sm:text-[52px] lg:text-[62px] font-bold tracking-[-0.04em] leading-[1.05] text-[#0B0F19] dark:text-white"
+              style={{ textWrap: 'balance' }}
+            >
+              One calm operating system for{' '}
+              <span className="text-emerald-700 dark:text-emerald-400">
+                every table and branch.
+              </span>
+            </h1>
 
-              {/* Elevated SaaS Showcase Frame */}
-              <div className="relative rounded-[22px] sm:rounded-[26px] border border-stone-200/90 dark:border-stone-700/80 bg-white dark:bg-[#161C23] p-2 sm:p-2.5 shadow-[0_30px_70px_-24px_rgba(13,27,42,0.28)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.65)] ring-1 ring-white/60 dark:ring-white/5">
-                {/* Sleek Browser / Console Header Bar */}
-                <div className="flex items-center justify-between gap-3 px-2.5 sm:px-3 pb-2 sm:pb-2.5 pt-0.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
-                      <span className="w-2 h-2 rounded-full bg-stone-300 dark:bg-stone-600" />
-                      <span className="w-2 h-2 rounded-full bg-stone-300 dark:bg-stone-600" />
-                      <span className="w-2 h-2 rounded-full bg-stone-300 dark:bg-stone-600" />
-                    </span>
-                    <span className="h-3 w-px bg-stone-200 dark:bg-stone-700 shrink-0" aria-hidden="true" />
-                    <span className="text-[11px] font-medium text-stone-600 dark:text-stone-300 truncate">
-                      RestoCraft OS · Live Billing Counter
-                    </span>
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-                    <span>Live Sync</span>
-                  </div>
-                </div>
+            <p className="text-[15.5px] sm:text-[17px] text-slate-600 dark:text-slate-400 leading-[1.65] max-w-2xl mx-auto">
+              Unify GST POS billing, live Kitchen Display tickets, guest QR ordering, Waiter Service alerts, and multi-branch P&amp;L in real time — without per-order commissions.
+            </p>
 
-                {/* Main Branded Hero Photography */}
-                <div className="relative overflow-hidden rounded-[14px] sm:rounded-[18px] bg-stone-900 aspect-[16/10] group">
-                  <img
-                    src={RESTOCRAFT_IMAGES.billingTerminal}
-                    srcSet="/src/assets/images/restocraft-billing-terminal-640.webp 640w, /src/assets/images/restocraft-billing-terminal.webp 1200w"
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 620px"
-                    width={1200}
-                    height={750}
-                    alt="RestoCraft dual-screen GST POS terminal with dynamic UPI QR code and 80mm thermal receipt printer"
-                    loading="eager"
-                    decoding="sync"
-                    fetchPriority="high"
-                    className="w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.03]"
-                  />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-1">
+              <Link
+                to="/register"
+                className="inline-flex items-center justify-center gap-2 h-12 px-7 rounded-xl bg-[#0B0F19] hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 active:scale-[0.98] text-white dark:text-[#0B0F19] text-sm font-semibold shadow-[0_8px_24px_-8px_rgba(11,15,25,0.4)] transition-all whitespace-nowrap"
+              >
+                <span>Register Your Restaurant</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                to="/login"
+                className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold transition-all whitespace-nowrap"
+              >
+                <span>Owner &amp; Staff Sign In</span>
+              </Link>
+            </div>
 
-                  {/* Subtle cinematic bottom scrim for contrast */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0D1B2A]/65 via-[#0D1B2A]/20 to-transparent"
-                  />
-
-                  {/* Floating KDS Ready Pill (Top Right) */}
-                  <div className="hidden sm:flex items-center gap-2.5 absolute top-3 right-3 rounded-xl bg-white/95 dark:bg-[#141A20]/95 backdrop-blur-md border border-white/70 dark:border-stone-700/80 px-3 py-2 shadow-[0_12px_28px_-10px_rgba(13,27,42,0.35)]">
-                    <span className="w-7 h-7 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                      <CheckCircle2 className="w-4 h-4" />
-                    </span>
-                    <div className="leading-tight">
-                      <div className="text-[11px] font-bold text-[#0D1B2A] dark:text-stone-100 whitespace-nowrap">
-                        Table T4 · Ready at Pass
-                      </div>
-                      <div className="text-[10px] text-stone-500 dark:text-stone-400 font-mono-num">
-                        #ORD-2085 · 03:42 prep
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Floating Shift Revenue Card (Bottom Left) */}
-                  <div className="absolute left-2.5 bottom-2.5 sm:left-3.5 sm:bottom-3.5 rounded-xl bg-white/95 dark:bg-[#141A20]/95 backdrop-blur-md border border-white/75 dark:border-stone-700/80 px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-[0_14px_30px_-10px_rgba(13,27,42,0.4)] flex items-center gap-3">
-                    <div>
-                      <div className="text-[10px] font-medium text-stone-500 dark:text-stone-400 uppercase tracking-[0.06em]">
-                        Today&apos;s Sales
-                      </div>
-                      <div className="flex items-baseline gap-1.5 mt-0.5">
-                        <span className="font-mono-num text-sm sm:text-base font-extrabold text-[#0D1B2A] dark:text-stone-50">
-                          ₹48,650
-                        </span>
-                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/70 px-1.5 py-0.5 rounded-md">
-                          +18.4%
-                        </span>
-                      </div>
-                    </div>
-                    <div className="hidden sm:flex items-end gap-0.5 h-7" aria-hidden="true">
-                      <span className="w-1.5 h-2.5 rounded-full bg-amber-200 dark:bg-amber-900" />
-                      <span className="w-1.5 h-4 rounded-full bg-amber-300 dark:bg-amber-800" />
-                      <span className="w-1.5 h-3 rounded-full bg-amber-400 dark:bg-amber-700" />
-                      <span className="w-1.5 h-5 rounded-full bg-amber-500 dark:bg-amber-600" />
-                      <span className="w-1.5 h-7 rounded-full bg-amber-700 dark:bg-amber-500" />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Clean Branded Caption Footer */}
-                <div className="flex items-center justify-between gap-3 px-2.5 sm:px-3 pt-2.5 pb-1 text-[11px]">
-                  <span className="font-medium text-stone-600 dark:text-stone-300 truncate">
-                    Dual-Screen GST POS · Dynamic UPI QR · 80mm KOT
-                  </span>
-                  <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-800 dark:text-amber-400 shrink-0">
-                    RestoCraft
-                  </span>
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-2 text-[12.5px] text-slate-500 dark:text-slate-400">
+              <Link
+                to="/customer"
+                className="font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
+              >
+                Customer Portal →
+              </Link>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <Link
+                to={`/qr/${sampleQrToken}`}
+                className="font-medium text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap"
+              >
+                Sample QR Menu
+              </Link>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <Link
+                to="/create-shop"
+                className="font-medium text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap"
+              >
+                Website Studio
+              </Link>
             </div>
           </div>
 
-          {/* Unified Hairline 4-Column KPI Bar (Crisp 2x2 crosshair on mobile, 4-col on desktop) */}
-          <div className="mt-12 lg:mt-16 rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-white/90 dark:bg-[#181F26]/90 backdrop-blur-xs grid grid-cols-2 lg:grid-cols-4 lg:divide-x divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-[0_2px_10px_rgba(28,25,23,0.03)]">
-            <div className="px-4 py-4 sm:px-6 sm:py-5 border-r border-b lg:border-r-0 lg:border-b-0 border-stone-100 dark:border-stone-800">
-              <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
-                0% Fees
+          {/* Clean Full-Width Architectural Product Frame (No Floating Stickers) */}
+          <div className="mt-12 lg:mt-16 max-w-5xl mx-auto animate-hero-fade-up-delay">
+            <div className="rounded-2xl sm:rounded-[24px] border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0F131A] p-2 sm:p-2.5 shadow-[0_32px_80px_-24px_rgba(15,23,42,0.18)] dark:shadow-[0_32px_80px_-24px_rgba(0,0,0,0.75)]">
+              {/* Minimal Top Status Bar */}
+              <div className="flex items-center justify-between gap-3 px-3 py-2 text-[11.5px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    RestoCraft Workspace
+                  </span>
+                  <span className="hidden sm:inline text-slate-400 dark:text-slate-600">·</span>
+                  <span className="hidden sm:inline text-slate-500 dark:text-slate-400 truncate">
+                    Dual-Screen GST POS · Live KDS · Dynamic UPI QR
+                  </span>
+                </div>
+                <span className="font-mono-num text-[10.5px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
+                  Socket.IO &lt; 200ms
+                </span>
               </div>
-              <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
-                No commission on QR or web orders
+
+              {/* Uncluttered High-Resolution Product Photography */}
+              <div className="relative overflow-hidden rounded-xl sm:rounded-2xl bg-slate-950 aspect-[16/9]">
+                <img
+                  src={RESTOCRAFT_IMAGES.billingTerminal}
+                  srcSet="/src/assets/images/restocraft-billing-terminal-640.webp 640w, /src/assets/images/restocraft-billing-terminal.webp 1200w"
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 92vw, 1024px"
+                  width={1200}
+                  height={675}
+                  alt="RestoCraft dual-screen GST POS terminal with dynamic UPI QR code and 80mm thermal receipt printer"
+                  loading="eager"
+                  decoding="sync"
+                  fetchPriority="high"
+                  className="w-full h-full object-cover object-center"
+                />
               </div>
-            </div>
-            <div className="px-4 py-4 sm:px-6 sm:py-5 border-b lg:border-b-0 border-stone-100 dark:border-stone-800">
-              <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
-                &lt; 200ms
-              </div>
-              <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
-                Live sync across POS, KDS &amp; Waiter
-              </div>
-            </div>
-            <div className="px-4 py-4 sm:px-6 sm:py-5 border-r lg:border-r-0 border-stone-100 dark:border-stone-800">
-              <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
-                5% GST · UPI
-              </div>
-              <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
-                80mm prints &amp; dynamic QR bills
-              </div>
-            </div>
-            <div className="px-4 py-4 sm:px-6 sm:py-5">
-              <div className="font-mono-num text-lg sm:text-2xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
-                6 Roles
-              </div>
-              <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-snug">
-                Isolated RBAC from Chef to Owner
+
+              {/* Hairline 4-Column Metrics Strip Integrated Directly Underneath */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 dark:divide-slate-800/80 pt-2.5 pb-1 px-1">
+                <div className="px-4 py-3 text-center sm:text-left">
+                  <div className="font-mono-num text-lg sm:text-xl font-bold tracking-tight text-[#0B0F19] dark:text-white">
+                    0% Fees
+                  </div>
+                  <div className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Commission-free direct orders
+                  </div>
+                </div>
+                <div className="px-4 py-3 text-center sm:text-left">
+                  <div className="font-mono-num text-lg sm:text-xl font-bold tracking-tight text-[#0B0F19] dark:text-white">
+                    &lt; 200ms
+                  </div>
+                  <div className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Live POS, KDS &amp; Waiter sync
+                  </div>
+                </div>
+                <div className="px-4 py-3 text-center sm:text-left">
+                  <div className="font-mono-num text-lg sm:text-xl font-bold tracking-tight text-[#0B0F19] dark:text-white">
+                    GST · UPI
+                  </div>
+                  <div className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    80mm KOT &amp; dynamic QR bills
+                  </div>
+                </div>
+                <div className="px-4 py-3 text-center sm:text-left">
+                  <div className="font-mono-num text-lg sm:text-xl font-bold tracking-tight text-[#0B0F19] dark:text-white">
+                    6 Roles
+                  </div>
+                  <div className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Server-verified staff RBAC
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -692,10 +630,10 @@ export function LandingPageView() {
       </section>
 
       {/* Trusted Hospitality Formats Bar */}
-      <section className="bg-white/80 dark:bg-[#11161C] border-b border-stone-200/80 dark:border-stone-800/80 py-6">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="bg-white/80 dark:bg-[#090B0F] border-b border-slate-200/80 dark:border-slate-800/80 py-6">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-stone-400 dark:text-stone-500 shrink-0">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 shrink-0">
               Engineered for every format
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-center gap-x-7 gap-y-3">
@@ -704,9 +642,9 @@ export function LandingPageView() {
                 return (
                   <div
                     key={f.label}
-                    className="inline-flex items-center gap-2 text-xs sm:text-[13px] font-medium text-stone-600 dark:text-stone-300"
+                    className="inline-flex items-center gap-2 text-xs sm:text-[13px] font-medium text-slate-600 dark:text-slate-300"
                   >
-                    <Icon className="w-3.5 h-3.5 text-amber-700/80 dark:text-amber-400/80 shrink-0" />
+                    <Icon className="w-3.5 h-3.5 text-emerald-700/80 dark:text-emerald-400/80 shrink-0" />
                     <span className="whitespace-nowrap">{f.label}</span>
                   </div>
                 );
@@ -717,61 +655,61 @@ export function LandingPageView() {
       </section>
 
       {/* 2. Dedicated Portal Separation: Restaurant Owners vs Dining Customers */}
-      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-12 lg:py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="bg-white dark:bg-[#0F131A] border-b border-slate-200 dark:border-slate-800 py-12 lg:py-16">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#F8F7F4] dark:bg-[#181F26] p-6 sm:p-8 flex flex-col justify-between space-y-5">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#11161F] p-6 sm:p-8 flex flex-col justify-between space-y-5">
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold uppercase tracking-[0.12em] text-amber-800 dark:text-amber-400">
+                <div className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-800 dark:text-emerald-400">
                   Business Portal
                 </div>
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0B0F19] dark:text-slate-100">
                   For Restaurant Owners, Managers &amp; Staff
                 </h2>
-                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                   Register your restaurant brand or sign into your team workspace to operate POS billing, Kitchen Display, Waiter Service, inventory recipes, and multi-branch financials.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <Link
                   to="/register"
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#0B0F19] hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 dark:text-[#0B0F19] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                 >
                   <span>Register Restaurant</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
                 <Link
                   to="/login"
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
                 >
                   <span>Owner &amp; Staff Sign In</span>
                 </Link>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#F8F7F4] dark:bg-[#181F26] p-6 sm:p-8 flex flex-col justify-between space-y-5">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#11161F] p-6 sm:p-8 flex flex-col justify-between space-y-5">
               <div className="space-y-2.5">
                 <div className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-700 dark:text-emerald-400">
                   Separate Guest Area
                 </div>
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0B0F19] dark:text-slate-100">
                   For Dining Customers &amp; Guests
                 </h2>
-                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                   Completely separate from owner login. Sign in as a dining guest, browse partner restaurants, scan table QR codes to order, request table cleaning, and track your orders.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <Link
                   to="/customer"
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#0D1B2A] dark:bg-stone-100 text-white dark:text-stone-900 hover:opacity-90 text-xs font-semibold transition-opacity whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#0B0F19] dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 text-xs font-semibold transition-opacity whitespace-nowrap"
                 >
                   <span>Open Customer Portal</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
                 <Link
                   to={`/qr/${sampleQrToken}`}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
                 >
                   <QrCode className="w-3.5 h-3.5" />
                   <span>Try Table QR Menu</span>
@@ -785,21 +723,21 @@ export function LandingPageView() {
       {/* 3. Interactive Station Explorer (6 Interactive Tabs + Branded Hardware Photography) */}
       <section
         id="stations"
-        className="scroll-mt-20 bg-[#F8F7F4] dark:bg-[#0F1419] border-b border-stone-200 dark:border-stone-800 py-14 sm:py-16 lg:py-24"
+        className="scroll-mt-20 bg-[#F8FAFC] dark:bg-[#0F1419] border-b border-slate-200 dark:border-slate-800 py-14 sm:py-16 lg:py-24"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 Interactive Station Explorer
               </div>
-              <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
                 Inspect every RestoCraft station built for real floor pressure.
               </h2>
             </div>
             <Link
               to="/features"
-              className="text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+              className="text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               Explore all 6 platform modules →
             </Link>
@@ -809,7 +747,7 @@ export function LandingPageView() {
           <div
             role="tablist"
             aria-label="RestoCraft Station Modules"
-            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 p-1.5 rounded-2xl bg-stone-200/75 dark:bg-[#141A20] border border-stone-200 dark:border-stone-800"
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 p-1.5 rounded-2xl bg-slate-200/75 dark:bg-[#0F131A] border border-slate-200 dark:border-slate-800"
           >
             {STATION_SHOWCASE.map((station) => {
               const Icon = station.icon;
@@ -824,13 +762,13 @@ export function LandingPageView() {
                   onClick={() => setActiveStationId(station.id)}
                   className={`min-h-[44px] px-3 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
                     isSelected
-                      ? 'bg-white dark:bg-[#1F2730] text-[#0D1B2A] dark:text-stone-50 shadow-xs border border-stone-200/90 dark:border-stone-700'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-white/50 dark:hover:bg-stone-800/40 border border-transparent'
+                      ? 'bg-white dark:bg-[#1F2730] text-[#0B0F19] dark:text-slate-50 shadow-xs border border-slate-200/90 dark:border-slate-700'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-white/50 dark:hover:bg-slate-800/40 border border-transparent'
                   }`}
                 >
                   <Icon
                     className={`w-3.5 h-3.5 shrink-0 ${
-                      isSelected ? 'text-amber-700 dark:text-amber-400' : 'text-stone-500'
+                      isSelected ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'
                     }`}
                   />
                   <span className="truncate">{station.tabLabel}</span>
@@ -843,22 +781,22 @@ export function LandingPageView() {
           <div
             role="tabpanel"
             data-testid={`station-panel-${activeStation.id}`}
-            className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-5 sm:p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center shadow-xs"
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 sm:p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center shadow-xs"
           >
             <div className="lg:col-span-6 space-y-5 order-2 lg:order-1">
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold uppercase tracking-[0.12em] text-amber-800 dark:text-amber-400">
+                <div className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-800 dark:text-emerald-400">
                   {activeStation.roleLabel}
                 </div>
-                <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100 leading-snug">
+                <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100 leading-snug">
                   {activeStation.title}
                 </h3>
-                <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed">
+                <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
                   {activeStation.summary}
                 </p>
               </div>
 
-              <ul className="space-y-2.5 pt-2 border-t border-stone-100 dark:border-stone-800 text-xs sm:text-sm text-stone-700 dark:text-stone-300">
+              <ul className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
                 {activeStation.highlights.map((bullet) => (
                   <li key={bullet} className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -870,14 +808,14 @@ export function LandingPageView() {
               <div className="pt-2 flex flex-wrap items-center gap-4">
                 <Link
                   to={activeStation.ctaTo}
-                  className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#0B0F19] hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 dark:text-[#0B0F19] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                 >
                   <span>{activeStation.ctaLabel}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
                 <Link
                   to="/register"
-                  className="text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-300 hover:text-amber-800 dark:hover:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap"
+                  className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-emerald-400 hover:underline underline-offset-4 whitespace-nowrap"
                 >
                   Start free setup →
                 </Link>
@@ -900,21 +838,21 @@ export function LandingPageView() {
       {/* 4. End-to-End Service Automation Flow */}
       <section
         id="workflow"
-        className="scroll-mt-20 bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-14 sm:py-16 lg:py-24"
+        className="scroll-mt-20 bg-white dark:bg-[#0F131A] border-b border-slate-200 dark:border-slate-800 py-14 sm:py-16 lg:py-24"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 Closed-Loop Dining Automation
               </div>
-              <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
                 Every station stays synchronized from first scan to clean table.
               </h2>
             </div>
             <Link
               to="/solutions"
-              className="text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+              className="text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               See workflows by restaurant format →
             </Link>
@@ -924,9 +862,9 @@ export function LandingPageView() {
             {WORKFLOW_STAGES.map((stage) => (
               <article
                 key={stage.step}
-                className="bg-[#F8F7F4] dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl overflow-hidden flex flex-col shadow-xs"
+                className="bg-[#F8FAFC] dark:bg-[#11161F] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col shadow-xs"
               >
-                <div className="aspect-[4/3] overflow-hidden bg-stone-900">
+                <div className="aspect-[4/3] overflow-hidden bg-slate-900">
                   <img
                     src={stage.image}
                     alt={stage.alt}
@@ -935,13 +873,13 @@ export function LandingPageView() {
                   />
                 </div>
                 <div className="p-6 flex-1 flex flex-col">
-                  <div className="font-mono-num text-xs font-bold text-amber-800 dark:text-amber-400">
+                  <div className="font-mono-num text-xs font-bold text-emerald-800 dark:text-emerald-400">
                     {stage.step} · {stage.caption}
                   </div>
-                  <h3 className="mt-1.5 font-display text-lg font-bold text-[#0D1B2A] dark:text-stone-100">
+                  <h3 className="mt-1.5 font-display text-lg font-bold text-[#0B0F19] dark:text-slate-100">
                     {stage.title}
                   </h3>
-                  <p className="mt-2 text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                     {stage.summary}
                   </p>
                 </div>
@@ -952,8 +890,8 @@ export function LandingPageView() {
       </section>
 
       {/* 5. Dual Product Spotlight: Multi-Branch P&L Analytics + Branded Restaurant Website & Subdomain */}
-      <section className="bg-[#F8F7F4] dark:bg-[#0F1419] border-b border-stone-200 dark:border-stone-800 py-14 sm:py-16 lg:py-24">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16 lg:space-y-20">
+      <section className="bg-[#F8FAFC] dark:bg-[#0F1419] border-b border-slate-200 dark:border-slate-800 py-14 sm:py-16 lg:py-24">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16 lg:space-y-20">
           {/* Spotlight Row 1: Analytics & Multi-Branch Governance */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             <div className="lg:col-span-7">
@@ -966,30 +904,30 @@ export function LandingPageView() {
             </div>
 
             <div className="lg:col-span-5 space-y-5">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 <BarChart3 className="w-4 h-4" />
                 <span>Executive Financial Control</span>
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
                 Real-time branch P&amp;L and ingredient food-cost intelligence.
               </h2>
-              <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed">
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
                 Stop waiting until month-end to find out why kitchen margins dipped. Track net sales, GST liabilities, opening-vs-closing cash drawer variances, and automated recipe COGS side by side across all outlets.
               </p>
-              <div className="grid grid-cols-2 gap-4 pt-2 border-t border-stone-200 dark:border-stone-800">
+              <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <div>
-                  <div className="font-mono-num text-lg sm:text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                  <div className="font-mono-num text-lg sm:text-xl font-bold text-[#0B0F19] dark:text-slate-100">
                     Shift Audits
                   </div>
-                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
                     Expected vs actual cash drawer reconciliation
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono-num text-lg sm:text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                  <div className="font-mono-num text-lg sm:text-xl font-bold text-[#0B0F19] dark:text-slate-100">
                     AI Advisor
                   </div>
-                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
                     Grounded Q&amp;A on branch sales &amp; top dishes
                   </div>
                 </div>
@@ -997,7 +935,7 @@ export function LandingPageView() {
               <div className="pt-1 flex flex-wrap items-center gap-4">
                 <Link
                   to="/features"
-                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4"
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-400 hover:underline underline-offset-4"
                 >
                   <span>See analytics &amp; BOM inventory tools</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -1009,17 +947,17 @@ export function LandingPageView() {
           {/* Spotlight Row 2: Branded 5-Page Website & Custom Subdomain */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             <div className="lg:col-span-5 space-y-5 order-2 lg:order-1">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 <Globe className="w-4 h-4" />
                 <span>Direct Digital Storefront</span>
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
                 Launch an SEO-ready restaurant website &amp; custom subdomain automatically.
               </h2>
-              <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed">
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
                 Every RestoCraft workspace includes a bespoke 5-page public brand site—Home, Live Menu, Dining Experience, Our Story, and Table Reservations—complete with Schema.org restaurant markup and automatic XML sitemaps.
               </p>
-              <ul className="space-y-2 text-xs sm:text-sm text-stone-700 dark:text-stone-300 pt-1">
+              <ul className="space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300 pt-1">
                 <li className="flex items-start gap-2">
                   <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <span>Direct table booking &amp; online ordering with zero commissions</span>
@@ -1032,14 +970,14 @@ export function LandingPageView() {
               <div className="pt-2 flex flex-wrap items-center gap-3">
                 <Link
                   to="/create-shop"
-                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#0B0F19] hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 dark:text-[#0B0F19] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                 >
                   <Store className="w-3.5 h-3.5" />
                   <span>Open Subdomain Studio</span>
                 </Link>
                 <Link
                   to="/site/spice-and-ember"
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs sm:text-sm font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
                 >
                   <span>Preview Live Brand Site →</span>
                 </Link>
@@ -1061,20 +999,20 @@ export function LandingPageView() {
       {/* 6. Complete Operational Suite + Hospitality Formats */}
       <section
         id="platform"
-        className="scroll-mt-20 bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-14 sm:py-16 lg:py-24"
+        className="scroll-mt-20 bg-white dark:bg-[#0F131A] border-b border-slate-200 dark:border-slate-800 py-14 sm:py-16 lg:py-24"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 Complete Operational Suite
               </div>
-              <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
                 Built for single cafes and multi-city hospitality groups.
               </h2>
             </div>
-            <div className="inline-flex items-center gap-2 text-xs font-medium text-stone-500 dark:text-stone-400">
-              <Sparkles className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+              <Sparkles className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
               <span>Includes read-only AI Business Intelligence Advisor</span>
             </div>
           </div>
@@ -1085,15 +1023,15 @@ export function LandingPageView() {
               return (
                 <div
                   key={cap.title}
-                  className={`bg-[#F8F7F4] dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl p-6 space-y-3 ${cap.span}`}
+                  className={`bg-[#F8FAFC] dark:bg-[#11161F] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-3 ${cap.span}`}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-400 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-400 flex items-center justify-center">
                     <Icon className="w-5 h-5" />
                   </div>
-                  <h3 className="font-display text-base sm:text-lg font-bold text-[#0D1B2A] dark:text-stone-100">
+                  <h3 className="font-display text-base sm:text-lg font-bold text-[#0B0F19] dark:text-slate-100">
                     {cap.title}
                   </h3>
-                  <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                     {cap.description}
                   </p>
                 </div>
@@ -1102,7 +1040,7 @@ export function LandingPageView() {
           </div>
 
           {/* Hospitality Formats Strip */}
-          <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#F8F7F4] dark:bg-[#181F26] p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#11161F] p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5">
               <BrandedImage
                 src={RESTOCRAFT_IMAGES.diningLounge}
@@ -1114,10 +1052,10 @@ export function LandingPageView() {
 
             <div className="lg:col-span-7 space-y-5">
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold uppercase tracking-[0.12em] text-amber-800 dark:text-amber-400">
+                <div className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-800 dark:text-emerald-400">
                   Tailored by Service Format
                 </div>
-                <h3 className="font-display text-xl sm:text-2xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-[#0B0F19] dark:text-slate-100">
                   One core operating system tuned for how your guests dine.
                 </h3>
               </div>
@@ -1126,12 +1064,12 @@ export function LandingPageView() {
                 {HOSPITALITY_FORMATS.map((fmt) => (
                   <div
                     key={fmt.name}
-                    className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#141A20] p-4 space-y-1"
+                    className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0F131A] p-4 space-y-1"
                   >
-                    <div className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">
+                    <div className="text-sm font-bold text-[#0B0F19] dark:text-slate-100">
                       {fmt.name}
                     </div>
-                    <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                       {fmt.detail}
                     </p>
                   </div>
@@ -1141,14 +1079,14 @@ export function LandingPageView() {
               <div className="flex flex-wrap items-center gap-4 text-xs font-semibold pt-1">
                 <Link
                   to="/solutions"
-                  className="text-amber-800 dark:text-amber-400 hover:underline underline-offset-4"
+                  className="text-emerald-800 dark:text-emerald-400 hover:underline underline-offset-4"
                 >
                   Compare workflows by hospitality format →
                 </Link>
-                <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">|</span>
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">|</span>
                 <Link
                   to="/integrations"
-                  className="text-stone-700 dark:text-stone-300 hover:underline underline-offset-4"
+                  className="text-slate-700 dark:text-slate-300 hover:underline underline-offset-4"
                 >
                   Check printer &amp; UPI hardware support →
                 </Link>
@@ -1159,9 +1097,9 @@ export function LandingPageView() {
       </section>
 
       {/* 7. Proof-Adjacent Operator Spotlight */}
-      <section className="bg-[#F8F7F4] dark:bg-[#0F1419] border-b border-stone-200 dark:border-stone-800 py-14 sm:py-16 lg:py-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-6 sm:p-8 lg:p-10 shadow-xs">
+      <section className="bg-[#F8FAFC] dark:bg-[#0F1419] border-b border-slate-200 dark:border-slate-800 py-14 sm:py-16 lg:py-20">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 sm:p-8 lg:p-10 shadow-xs">
             <div className="lg:col-span-5">
               <BrandedImage
                 src={RESTOCRAFT_IMAGES.waiterService}
@@ -1172,41 +1110,41 @@ export function LandingPageView() {
             </div>
 
             <div className="lg:col-span-7 space-y-5">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-amber-800 dark:text-amber-400">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-800 dark:text-emerald-400">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>Verified Floor Coordination</span>
               </div>
 
-              <blockquote className="font-editorial italic text-xl sm:text-2xl text-[#0D1B2A] dark:text-stone-100 leading-snug">
+              <blockquote className="font-editorial italic text-xl sm:text-2xl text-[#0B0F19] dark:text-slate-100 leading-snug">
                 “Moving from paper pass slips to RestoCraft KDS and two-step waiter pickup cut 18 minutes off our weekend table turns across 24 tables.”
               </blockquote>
 
-              <div className="text-xs text-stone-600 dark:text-stone-400">
-                <strong className="text-stone-900 dark:text-stone-100">Rohan Deshmukh</strong> · General Manager, Saffron &amp; Ember (Bengaluru)
+              <div className="text-xs text-slate-600 dark:text-slate-400">
+                <strong className="text-slate-900 dark:text-slate-100">Rohan Deshmukh</strong> · General Manager, Saffron &amp; Ember (Bengaluru)
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 pt-4 border-t border-stone-200/80 dark:border-stone-800">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 pt-4 border-t border-slate-200/80 dark:border-slate-800">
                 <div>
-                  <div className="font-mono-num text-base sm:text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                  <div className="font-mono-num text-base sm:text-xl font-bold text-[#0B0F19] dark:text-slate-100">
                     -18 min
                   </div>
-                  <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400">
+                  <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
                     Avg weekend table turn
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono-num text-base sm:text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                  <div className="font-mono-num text-base sm:text-xl font-bold text-[#0B0F19] dark:text-slate-100">
                     100%
                   </div>
-                  <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400">
+                  <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
                     Two-step pass handoffs
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono-num text-base sm:text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                  <div className="font-mono-num text-base sm:text-xl font-bold text-[#0B0F19] dark:text-slate-100">
                     &lt; 25 min
                   </div>
-                  <div className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400">
+                  <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
                     Branch team onboarding
                   </div>
                 </div>
@@ -1215,14 +1153,14 @@ export function LandingPageView() {
               <div className="pt-1 flex flex-wrap items-center gap-4 text-xs font-semibold">
                 <Link
                   to="/customers"
-                  className="text-amber-800 dark:text-amber-400 hover:underline underline-offset-4"
+                  className="text-emerald-800 dark:text-emerald-400 hover:underline underline-offset-4"
                 >
                   Read Customer Case Studies →
                 </Link>
-                <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">|</span>
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">|</span>
                 <Link
                   to="/security"
-                  className="text-stone-700 dark:text-stone-300 hover:underline underline-offset-4"
+                  className="text-slate-700 dark:text-slate-300 hover:underline underline-offset-4"
                 >
                   Explore Multi-Tenant Security →
                 </Link>
@@ -1233,17 +1171,17 @@ export function LandingPageView() {
       </section>
 
       {/* 8. Launch in 3 Simple Steps */}
-      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-20 sm:py-24 lg:py-28">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+      <section className="bg-white dark:bg-[#0F131A] border-b border-slate-200 dark:border-slate-800 py-20 sm:py-24 lg:py-28">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           <RevealOnScroll>
             <div className="max-w-2xl space-y-3.5">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 Effortless Onboarding
               </div>
-              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight leading-[1.12] text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight leading-[1.12] text-[#0B0F19] dark:text-slate-100">
                 From signup to dinner service in under 30 minutes.
               </h2>
-              <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-[1.7] max-w-xl">
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-[1.7] max-w-xl">
                 No expensive hardware lock-in or week-long setup consultants. Open RestoCraft in any tablet, laptop, or Android phone and run service the same evening.
               </p>
             </div>
@@ -1252,24 +1190,24 @@ export function LandingPageView() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {LAUNCH_STEPS.map((item, idx) => (
               <RevealOnScroll key={item.step} delay={idx * 90}>
-                <div className="h-full rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-7 sm:p-8 flex flex-col justify-between gap-6 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(28,25,23,0.06)] hover:border-amber-300/90 dark:hover:border-amber-700/60 transition-all duration-300">
+                <div className="h-full rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-[#FFFFFF] dark:bg-[#11161F] p-7 sm:p-8 flex flex-col justify-between gap-6 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(28,25,23,0.06)] hover:border-emerald-300/90 dark:hover:border-emerald-700/60 transition-all duration-300">
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono-num text-sm font-bold text-amber-800 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-950/60 px-2.5 py-1 rounded-lg">
+                      <span className="font-mono-num text-sm font-bold text-emerald-800 dark:text-emerald-400 bg-emerald-100/80 dark:bg-emerald-950/60 px-2.5 py-1 rounded-lg">
                         {item.step}
                       </span>
-                      <span className="font-mono-num text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                      <span className="font-mono-num text-[11px] font-medium text-slate-500 dark:text-slate-400">
                         ~{item.duration}
                       </span>
                     </div>
-                    <h3 className="font-display text-xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                    <h3 className="font-display text-xl font-bold text-[#0B0F19] dark:text-slate-100">
                       {item.title}
                     </h3>
-                    <p className="text-sm text-stone-600 dark:text-stone-400 leading-[1.7]">
+                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-[1.7]">
                       {item.description}
                     </p>
                   </div>
-                  <div className="h-1 w-12 rounded-full bg-amber-700/30 dark:bg-amber-500/30" />
+                  <div className="h-1 w-12 rounded-full bg-emerald-700/30 dark:bg-emerald-500/30" />
                 </div>
               </RevealOnScroll>
             ))}
@@ -1278,7 +1216,7 @@ export function LandingPageView() {
       </section>
 
       {/* Dark Editorial Impact Band */}
-      <section className="relative overflow-hidden bg-[#0D1B2A] text-white py-16 sm:py-20 border-b border-stone-800">
+      <section className="relative overflow-hidden bg-[#0B0F19] text-white py-16 sm:py-20 border-b border-slate-800">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[720px] h-[300px] rounded-full opacity-25 blur-3xl"
@@ -1286,7 +1224,7 @@ export function LandingPageView() {
             background: 'radial-gradient(circle, rgba(245,158,11,0.35) 0%, transparent 70%)',
           }}
         />
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <RevealOnScroll>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
               {PLATFORM_IMPACT_METRICS.map((m) => (
@@ -1294,7 +1232,7 @@ export function LandingPageView() {
                   <div className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-white">
                     {m.value}
                   </div>
-                  <div className="text-xs sm:text-sm text-stone-300/90 leading-relaxed max-w-[220px]">
+                  <div className="text-xs sm:text-sm text-slate-300/90 leading-relaxed max-w-[220px]">
                     {m.label}
                   </div>
                 </div>
@@ -1305,17 +1243,17 @@ export function LandingPageView() {
       </section>
 
       {/* Enterprise Reliability & Security Grid */}
-      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-20 sm:py-24 lg:py-28">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+      <section className="bg-white dark:bg-[#0F131A] border-b border-slate-200 dark:border-slate-800 py-20 sm:py-24 lg:py-28">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           <RevealOnScroll>
             <div className="max-w-2xl space-y-3.5">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 Reliability &amp; Security
               </div>
-              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight leading-[1.12] text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight leading-[1.12] text-[#0B0F19] dark:text-slate-100">
                 Built to stay calm during peak Friday night rush.
               </h2>
-              <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-[1.7] max-w-xl">
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-[1.7] max-w-xl">
                 Behind the minimal interface sits serious operational engineering — from role-locked permissions to automatic fake-order screening.
               </p>
             </div>
@@ -1326,14 +1264,14 @@ export function LandingPageView() {
               const Icon = pillar.icon;
               return (
                 <RevealOnScroll key={pillar.title} delay={idx * 60}>
-                  <div className="h-full rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-[#FBF9F5]/70 dark:bg-[#181F26] p-6 sm:p-7 space-y-3.5 hover:bg-white dark:hover:bg-[#1C242C] hover:shadow-[0_8px_24px_rgba(28,25,23,0.05)] transition-all duration-300">
-                    <span className="inline-flex w-10 h-10 rounded-xl bg-amber-100/80 dark:bg-amber-950/60 border border-amber-200/60 dark:border-amber-800/60 text-amber-800 dark:text-amber-400 items-center justify-center">
+                  <div className="h-full rounded-2xl border border-slate-200/85 dark:border-slate-800 bg-[#FFFFFF]/70 dark:bg-[#11161F] p-6 sm:p-7 space-y-3.5 hover:bg-white dark:hover:bg-[#1C242C] hover:shadow-[0_8px_24px_rgba(28,25,23,0.05)] transition-all duration-300">
+                    <span className="inline-flex w-10 h-10 rounded-xl bg-emerald-100/80 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-400 items-center justify-center">
                       <Icon className="w-4.5 h-4.5" />
                     </span>
-                    <h3 className="font-display text-lg font-bold text-[#0D1B2A] dark:text-stone-100">
+                    <h3 className="font-display text-lg font-bold text-[#0B0F19] dark:text-slate-100">
                       {pillar.title}
                     </h3>
-                    <p className="text-sm text-stone-600 dark:text-stone-400 leading-[1.65]">
+                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-[1.65]">
                       {pillar.description}
                     </p>
                   </div>
@@ -1345,13 +1283,13 @@ export function LandingPageView() {
       </section>
 
       {/* 9. Comparison: RestoCraft vs Fragmented Software */}
-      <section className="bg-[#F8F7F4] dark:bg-[#0F1419] border-b border-stone-200 dark:border-stone-800 py-16 sm:py-20 lg:py-24">
+      <section className="bg-[#F8FAFC] dark:bg-[#0F1419] border-b border-slate-200 dark:border-slate-800 py-16 sm:py-20 lg:py-24">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="text-center max-w-2xl mx-auto space-y-3">
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
               Built for Modern Margins
             </div>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
               Why restaurants switch to one unified operating system.
             </h2>
           </div>
@@ -1361,13 +1299,13 @@ export function LandingPageView() {
             {COMPARISON_ROWS.map((row) => (
               <div
                 key={row.feature}
-                className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] p-4 space-y-2.5 shadow-2xs"
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-2.5 shadow-2xs"
               >
-                <div className="text-sm font-semibold text-[#0D1B2A] dark:text-stone-100">
+                <div className="text-sm font-semibold text-[#0B0F19] dark:text-slate-100">
                   {row.feature}
                 </div>
                 <div className="grid grid-cols-1 gap-1.5 text-xs">
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 dark:bg-stone-900/60 text-stone-500 dark:text-stone-400">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400">
                     <span className="font-medium shrink-0">Legacy:</span>
                     <span className="text-right">{row.legacy}</span>
                   </div>
@@ -1384,24 +1322,24 @@ export function LandingPageView() {
           </div>
 
           {/* Desktop 3-Column Comparison Table */}
-          <div className="hidden md:block rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-xs">
-            <div className="grid grid-cols-12 border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 text-xs font-semibold uppercase tracking-wider">
-              <div className="col-span-5 px-5 py-3.5 text-stone-500 dark:text-stone-400">Capability</div>
-              <div className="col-span-3 px-4 py-3.5 text-stone-500 dark:text-stone-400">Legacy / Separate Apps</div>
-              <div className="col-span-4 px-5 py-3.5 text-amber-800 dark:text-amber-400 bg-amber-50/60 dark:bg-amber-950/30">
+          <div className="hidden md:block rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden shadow-xs">
+            <div className="grid grid-cols-12 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-xs font-semibold uppercase tracking-wider">
+              <div className="col-span-5 px-5 py-3.5 text-slate-500 dark:text-slate-400">Capability</div>
+              <div className="col-span-3 px-4 py-3.5 text-slate-500 dark:text-slate-400">Legacy / Separate Apps</div>
+              <div className="col-span-4 px-5 py-3.5 text-emerald-800 dark:text-emerald-400 bg-emerald-50/60 dark:bg-emerald-950/30">
                 RestoCraft
               </div>
             </div>
-            <div className="divide-y divide-stone-100 dark:divide-stone-800/80 text-sm">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
               {COMPARISON_ROWS.map((row) => (
                 <div key={row.feature} className="grid grid-cols-12 items-center">
-                  <div className="col-span-5 px-5 py-4 font-medium text-[#0D1B2A] dark:text-stone-100">
+                  <div className="col-span-5 px-5 py-4 font-medium text-[#0B0F19] dark:text-slate-100">
                     {row.feature}
                   </div>
-                  <div className="col-span-3 px-4 py-4 text-stone-500 dark:text-stone-400">
+                  <div className="col-span-3 px-4 py-4 text-slate-500 dark:text-slate-400">
                     {row.legacy}
                   </div>
-                  <div className="col-span-4 px-5 py-4 font-semibold text-emerald-800 dark:text-emerald-400 bg-amber-50/35 dark:bg-amber-950/15 flex items-center gap-2">
+                  <div className="col-span-4 px-5 py-4 font-semibold text-emerald-800 dark:text-emerald-400 bg-emerald-50/35 dark:bg-emerald-950/15 flex items-center gap-2">
                     <Check className="w-4 h-4 shrink-0" />
                     <span>{row.restocraft}</span>
                   </div>
@@ -1413,20 +1351,20 @@ export function LandingPageView() {
       </section>
 
       {/* 10. Customer Testimonials */}
-      <section className="bg-white dark:bg-[#141A20] border-b border-stone-200 dark:border-stone-800 py-16 sm:py-20 lg:py-24">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+      <section className="bg-white dark:bg-[#0F131A] border-b border-slate-200 dark:border-slate-800 py-16 sm:py-20 lg:py-24">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="max-w-2xl space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 Trusted by Operators
               </div>
-              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
                 Loved by owners, kitchen leads, and floor teams.
               </h2>
             </div>
             <Link
               to="/customers"
-              className="text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+              className="text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               View all customer stories →
             </Link>
@@ -1436,20 +1374,20 @@ export function LandingPageView() {
             {TESTIMONIALS.map((t) => (
               <figure
                 key={t.author}
-                className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-[#FBF9F5] dark:bg-[#181F26] p-7 flex flex-col justify-between gap-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)]"
+                className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-[#FFFFFF] dark:bg-[#11161F] p-7 flex flex-col justify-between gap-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)]"
               >
                 <div className="space-y-4">
                   <div className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-900/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
                     {t.metric}
                   </div>
-                  <blockquote className="text-sm sm:text-[15px] text-stone-700 dark:text-stone-200 leading-relaxed">
+                  <blockquote className="text-sm sm:text-[15px] text-slate-700 dark:text-slate-200 leading-relaxed">
                     &ldquo;{t.quote}&rdquo;
                   </blockquote>
                 </div>
-                <figcaption className="pt-4 border-t border-stone-200/70 dark:border-stone-800">
-                  <div className="text-sm font-bold text-[#0D1B2A] dark:text-stone-100">{t.author}</div>
-                  <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">{t.role}</div>
-                  <div className="text-[11px] text-amber-800 dark:text-amber-400 font-medium mt-1">
+                <figcaption className="pt-4 border-t border-slate-200/70 dark:border-slate-800">
+                  <div className="text-sm font-bold text-[#0B0F19] dark:text-slate-100">{t.author}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t.role}</div>
+                  <div className="text-[11px] text-emerald-800 dark:text-emerald-400 font-medium mt-1">
                     {t.city}
                   </div>
                 </figcaption>
@@ -1462,27 +1400,27 @@ export function LandingPageView() {
       {/* 11. Transparent INR SaaS Pricing (Live PostgreSQL Data with Fallback) */}
       <section
         id="pricing"
-        className="scroll-mt-20 bg-[#F8F7F4] dark:bg-[#0F1419] border-b border-stone-200 dark:border-stone-800 py-16 sm:py-20 lg:py-24"
+        className="scroll-mt-20 bg-[#F8FAFC] dark:bg-[#0F1419] border-b border-slate-200 dark:border-slate-800 py-16 sm:py-20 lg:py-24"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 SaaS Subscription Plans
               </div>
-              <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
                 Straightforward INR pricing as your outlets grow.
               </h2>
             </div>
 
-            <div className="inline-flex items-center p-1 rounded-xl bg-stone-200/80 dark:bg-stone-800 self-start">
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800 self-start">
               <button
                 type="button"
                 onClick={() => setBillingCycle('monthly')}
                 className={`min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   billingCycle === 'monthly'
-                    ? 'bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 shadow-xs'
-                    : 'text-stone-600 dark:text-stone-400'
+                    ? 'bg-white dark:bg-[#11161F] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 Monthly
@@ -1492,8 +1430,8 @@ export function LandingPageView() {
                 onClick={() => setBillingCycle('yearly')}
                 className={`min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   billingCycle === 'yearly'
-                    ? 'bg-white dark:bg-[#181F26] text-stone-900 dark:text-stone-100 shadow-xs'
-                    : 'text-stone-600 dark:text-stone-400'
+                    ? 'bg-white dark:bg-[#11161F] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 Yearly (Save 17%)
@@ -1511,41 +1449,41 @@ export function LandingPageView() {
               return (
                 <div
                   key={p.id}
-                  className={`rounded-2xl border p-6 sm:p-7 flex flex-col justify-between bg-white dark:bg-[#181F26] shadow-[0_1px_3px_rgba(0,0,0,0.03)] ${
+                  className={`rounded-2xl border p-6 sm:p-7 flex flex-col justify-between bg-white dark:bg-[#11161F] shadow-[0_1px_3px_rgba(0,0,0,0.03)] ${
                     isHighlighted
-                      ? 'border-amber-700 dark:border-amber-500 ring-1 ring-amber-700/20'
-                      : 'border-stone-200 dark:border-stone-800'
+                      ? 'border-emerald-700 dark:border-emerald-500 ring-1 ring-emerald-700/20'
+                      : 'border-slate-200 dark:border-slate-800'
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-lg font-bold text-[#0D1B2A] dark:text-stone-100">
+                      <h3 className="text-lg font-bold text-[#0B0F19] dark:text-slate-100">
                         {p.name}
                       </h3>
                       {isHighlighted && (
-                        <span className="text-xs font-semibold text-amber-800 dark:text-amber-400">
+                        <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                           Most Popular
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">{p.tagline}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{p.tagline}</p>
 
-                    <div className="mt-5 pb-5 border-b border-stone-200 dark:border-stone-800">
-                      <span className="font-mono-num text-3xl font-bold text-[#0D1B2A] dark:text-stone-100">
+                    <div className="mt-5 pb-5 border-b border-slate-200 dark:border-slate-800">
+                      <span className="font-mono-num text-3xl font-bold text-[#0B0F19] dark:text-slate-100">
                         ₹{price.toLocaleString('en-IN')}
                       </span>
-                      <span className="text-xs text-stone-500"> / month</span>
+                      <span className="text-xs text-slate-500"> / month</span>
                       {billingCycle === 'yearly' && (
                         <div className="text-xs text-emerald-700 dark:text-emerald-400 mt-1 font-mono-num">
                           Billed ₹{p.yearlyPriceInr.toLocaleString('en-IN')} yearly
                         </div>
                       )}
-                      <div className="text-xs text-stone-500 mt-1 font-mono-num">
+                      <div className="text-xs text-slate-500 mt-1 font-mono-num">
                         Up to {p.maxBranches} {p.maxBranches === 1 ? 'branch' : 'branches'} · {p.maxStaff} staff
                       </div>
                     </div>
 
-                    <ul className="mt-5 space-y-2.5 text-xs text-stone-600 dark:text-stone-300">
+                    <ul className="mt-5 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
                       {(p.featuresJson || []).map((feat) => (
                         <li key={feat} className="flex items-start gap-2">
                           <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -1559,8 +1497,8 @@ export function LandingPageView() {
                     to={`/register?plan=${encodeURIComponent(p.code)}`}
                     className={`mt-6 w-full inline-flex items-center justify-center gap-2 min-h-[44px] py-3 px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
                       isHighlighted
-                        ? 'bg-amber-700 hover:bg-amber-800 text-white'
-                        : 'bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800'
+                        ? 'bg-[#0B0F19] hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 dark:text-[#0B0F19] text-white'
+                        : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     <span>Start with {p.name}</span>
@@ -1571,19 +1509,19 @@ export function LandingPageView() {
             })}
           </div>
 
-          <div className="pt-2 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-500 dark:text-stone-400">
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
             <Link
               to="/pricing"
-              className="font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4"
+              className="font-semibold text-emerald-800 dark:text-emerald-400 hover:underline underline-offset-4"
             >
               View full plan comparison matrix &amp; ROI breakdown →
             </Link>
             <div className="flex flex-wrap items-center gap-4">
-              <Link to="/faq" className="hover:text-stone-900 dark:hover:text-stone-200">
+              <Link to="/faq" className="hover:text-slate-900 dark:hover:text-slate-200">
                 Read FAQ
               </Link>
               <span aria-hidden="true">·</span>
-              <Link to="/contact" className="hover:text-stone-900 dark:hover:text-stone-200">
+              <Link to="/contact" className="hover:text-slate-900 dark:hover:text-slate-200">
                 Talk to Sales
               </Link>
             </div>
@@ -1592,23 +1530,23 @@ export function LandingPageView() {
       </section>
 
       {/* 12. Quick Answers FAQ & Conversion CTA Banner */}
-      <section className="bg-white dark:bg-[#141A20] py-16 sm:py-20 lg:py-24">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+      <section className="bg-white dark:bg-[#0F131A] py-16 sm:py-20 lg:py-24">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             <div className="lg:col-span-5 space-y-4">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-400">
                 Common Questions
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0D1B2A] dark:text-stone-100">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0B0F19] dark:text-slate-100">
                 Clear answers before you launch your outlets.
               </h2>
-              <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                 Explore onboarding timelines, offline fallback protection, thermal printer setup, and staff permission isolation.
               </p>
               <div className="pt-1">
                 <Link
                   to="/faq"
-                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-400 hover:underline underline-offset-4"
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-400 hover:underline underline-offset-4"
                 >
                   <span>Browse all {PLATFORM_FAQ_ITEMS.length} Help Center questions</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -1616,7 +1554,7 @@ export function LandingPageView() {
               </div>
             </div>
 
-            <div className="lg:col-span-7 bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl divide-y divide-stone-100 dark:divide-stone-800 overflow-hidden shadow-xs">
+            <div className="lg:col-span-7 bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden shadow-xs">
               {homeFaqs.map((item, idx) => {
                 const isOpen = openFaqIndex === idx;
                 return (
@@ -1626,19 +1564,19 @@ export function LandingPageView() {
                       onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
                       aria-expanded={isOpen}
                       data-testid={`home-faq-toggle-${idx}`}
-                      className="w-full min-h-[54px] px-5 sm:px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-stone-50/70 dark:hover:bg-stone-800/40 transition-colors"
+                      className="w-full min-h-[54px] px-5 sm:px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                     >
-                      <span className="text-sm font-semibold text-[#0D1B2A] dark:text-stone-100 leading-snug">
+                      <span className="text-sm font-semibold text-[#0B0F19] dark:text-slate-100 leading-snug">
                         {item.question}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-stone-400 shrink-0 transition-transform duration-200 ${
-                          isOpen ? 'rotate-180 text-amber-700 dark:text-amber-400' : ''
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180 text-emerald-700 dark:text-emerald-400' : ''
                         }`}
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-5 sm:px-6 pb-5 pt-0.5 text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                      <div className="px-5 sm:px-6 pb-5 pt-0.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                         {item.answer}
                       </div>
                     )}
@@ -1649,29 +1587,29 @@ export function LandingPageView() {
           </div>
 
           {/* Closing Conversion Banner */}
-          <div className="rounded-2xl bg-[#0D1B2A] dark:bg-[#161E27] border border-stone-800 px-6 py-8 sm:px-10 sm:py-12 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="rounded-2xl bg-[#0B0F19] dark:bg-[#161E27] border border-slate-800 px-6 py-8 sm:px-10 sm:py-12 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="space-y-2.5 max-w-2xl">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-400">
                 Ready for Dinner Rush
               </div>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
                 Bring QR menus, GST POS, KDS, and branch P&amp;L under one roof today.
               </h2>
-              <p className="text-sm text-stone-300 leading-relaxed">
+              <p className="text-sm text-slate-300 leading-relaxed">
                 Go live in under 30 minutes with printable table standees, custom restaurant URLs, and role-isolated logins for your whole floor and kitchen team.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 shrink-0">
               <Link
                 to="/register"
-                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 <span>Register Your Restaurant</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 to="/contact"
-                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 rounded-xl border border-stone-600 bg-white/5 hover:bg-white/10 text-stone-100 text-sm font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-3 rounded-xl border border-slate-600 bg-white/5 hover:bg-white/10 text-slate-100 text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 <span>Book a Live Walkthrough</span>
               </Link>

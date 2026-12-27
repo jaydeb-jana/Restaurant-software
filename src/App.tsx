@@ -71,6 +71,9 @@ const SettingsStorefrontView = lazy(() =>
 const PlanView = lazy(() =>
   import('./views/PlanView').then((m) => ({ default: m.PlanView }))
 );
+const BillingHistoryView = lazy(() =>
+  import('./views/BillingHistoryView').then((m) => ({ default: m.BillingHistoryView }))
+);
 const AdminConsoleShell = lazy(() =>
   import('./views/AdminConsoleShell').then((m) => ({ default: m.AdminConsoleShell }))
 );
@@ -1000,6 +1003,13 @@ function AuthenticatedWorkspace() {
           element={guardRoute(
             '/plan',
             <PlanView tenant={tenant} plan={plan} plans={plans} />
+          )}
+        />
+        <Route
+          path="/plan/history"
+          element={guardRoute(
+            '/plan/history',
+            <BillingHistoryView />
           )}
         />
         <Route path="*" element={<Navigate to={defaultRoute} replace />} />

@@ -1,17 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
-  CheckCircle2,
   Clock,
   Copy,
   CreditCard,
+  History,
   ImagePlus,
   QrCode,
   ShieldCheck,
   Sparkles,
   Trash2,
-  XCircle,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
@@ -80,18 +80,6 @@ function resizeScreenshotToDataUrl(file: File, maxSize = 1000): Promise<string> 
   });
 }
 
-function formatDateTime(iso: string): string {
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return '—';
-  return dt.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 export function PlanView({
   tenant,
   plan,
@@ -112,7 +100,6 @@ export function PlanView({
   const [requestNote, setRequestNote] = useState('');
   const [formError, setFormError] = useState('');
   const [copiedUpi, setCopiedUpi] = useState(false);
-  const [previewScreenshot, setPreviewScreenshot] = useState<string | null>(null);
 
   const { data: requestsData } = useQuery<PlanRequestsResponse>({
     queryKey: ['plan-requests', tenant?.id],
@@ -224,35 +211,50 @@ export function PlanView({
         title="Plan & Billing"
         description="View your active restaurant subscription, pay via UPI QR, and submit upgrade requests."
         actions={
-          <div
-            role="group"
-            aria-label="Billing cycle"
-            className="inline-flex p-1 rounded-xl bg-stone-200/75 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800"
-          >
-            <button
-              type="button"
-              data-testid="plan-billing-monthly"
-              onClick={() => setBillingCycle('monthly')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                billingCycle === 'monthly'
-                  ? 'bg-amber-700 text-white shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
-              }`}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Link
+              to="/plan/history"
+              data-testid="billing-history-btn"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shadow-[0_1px_2px_rgba(28,25,23,0.04)]"
             >
-              Monthly
-            </button>
-            <button
-              type="button"
-              data-testid="plan-billing-yearly"
-              onClick={() => setBillingCycle('yearly')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                billingCycle === 'yearly'
-                  ? 'bg-amber-700 text-white shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
-              }`}
+              <History className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+              <span>Billing History</span>
+              {requests.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-[10px] font-mono-num text-stone-600 dark:text-stone-300">
+                  {requests.length}
+                </span>
+              )}
+            </Link>
+            <div
+              role="group"
+              aria-label="Billing cycle"
+              className="inline-flex p-1 rounded-xl bg-stone-200/75 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800"
             >
-              Yearly
-            </button>
+              <button
+                type="button"
+                data-testid="plan-billing-monthly"
+                onClick={() => setBillingCycle('monthly')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  billingCycle === 'monthly'
+                    ? 'bg-amber-700 text-white shadow-xs'
+                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                }`}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                data-testid="plan-billing-yearly"
+                onClick={() => setBillingCycle('yearly')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  billingCycle === 'yearly'
+                    ? 'bg-amber-700 text-white shadow-xs'
+                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                }`}
+              >
+                Yearly
+              </button>
+            </div>
           </div>
         }
       />
@@ -461,84 +463,6 @@ export function PlanView({
         </div>
       )}
 
-      {/* Plan Payment Requests History */}
-      {requests.length > 0 && (
-        <section className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                Plan Requests ({requests.length})
-              </h3>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                Track verification status of your UPI payment submissions.
-              </p>
-            </div>
-          </div>
-          <div className="divide-y divide-stone-100 dark:divide-stone-800">
-            {requests.map((req) => (
-              <div
-                key={req.id}
-                className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  {req.screenshotUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewScreenshot(req.screenshotUrl)}
-                      className="w-11 h-11 rounded-lg overflow-hidden border border-stone-200 dark:border-stone-700 shrink-0 hover:opacity-85 transition-opacity"
-                      title="View uploaded screenshot"
-                    >
-                      <img
-                        src={req.screenshotUrl}
-                        alt="Payment screenshot"
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  )}
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                        {req.planName}
-                      </span>
-                      <span className="text-xs font-mono-num font-semibold text-amber-700 dark:text-amber-400">
-                        ₹{req.amountInr.toLocaleString('en-IN')}
-                      </span>
-                      <span className="text-[11px] text-stone-500 capitalize">
-                        · {req.billingCycle} ({req.durationDays}d)
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-num">
-                      {formatDateTime(req.createdAt)}
-                      {req.utrNumber ? ` · UTR: ${req.utrNumber}` : ''}
-                      {req.adminNote ? ` · Note: ${req.adminNote}` : ''}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="shrink-0">
-                  {req.status === 'pending' ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs font-semibold">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>Pending</span>
-                    </span>
-                  ) : req.status === 'approved' ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Approved</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 text-xs font-semibold">
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Rejected</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* UPI QR Payment & Screenshot Upload Modal */}
       <ModalDialog
         open={Boolean(selectedPlan)}
@@ -734,22 +658,6 @@ export function PlanView({
               </div>
             </div>
           </form>
-        )}
-      </ModalDialog>
-
-      {/* Screenshot Preview Modal */}
-      <ModalDialog
-        open={Boolean(previewScreenshot)}
-        onClose={() => setPreviewScreenshot(null)}
-        title="Payment Screenshot"
-        maxWidth="max-w-md"
-      >
-        {previewScreenshot && (
-          <img
-            src={previewScreenshot}
-            alt="Submitted payment screenshot"
-            className="w-full rounded-xl border border-stone-200 dark:border-stone-700 object-contain max-h-[70vh]"
-          />
         )}
       </ModalDialog>
     </div>

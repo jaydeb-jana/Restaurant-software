@@ -1262,6 +1262,121 @@ superAdminRouter.delete(
   }
 );
 
+// Delete the current active plan; immediately promotes the next queued plan if one exists
+superAdminRouter.delete(
+  '/super-admin/tenants/:id/plans/active',
+  async (req: AuthedRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid shop ID.' });
+      }
+
+      const [existing] = await db.select().from(tenants).where(eq(tenants.id, id)).limit(1);
+      if (!existing) {
+        return res.status(404).json({ error: 'Shop not found.' });
+      }
+
+      const existingSocial = (existing.socialLinksJson || {}) as Record<string, any>;
+      const existingQueue: any[] = Array.isArray(existingSocial.queuedPlans)
+        ? [...existingSocial.queuedPlans]
+        : [];
+
+      if (existingQueue.length > 0) {
+        const [nextPlan, ...rest] = existingQueue;
+        const nowMs = Date.now();
+        const nextDurMs = Math.max(1, Number(nextPlan.durationDays) || 30) * 86_400_000;
+        const nextRenewsAtMs = nowMs + nextDurMs;
+
+        let cursorMs = nextRenewsAtMs;
+        const recalculated = rest.map((item) => {
+          const durMs = Math.max(1, Number(item.durationDays) || 30) * 86_400_000;
+          const updatedItem = {
+            ...item,
+            startsAt: new Date(cursorMs).toISOString(),
+            endsAt: new Date(cursorMs + durMs).toISOString(),
+          };
+          cursorMs += durMs;
+          return updatedItem;
+        });
+
+        const override =
+          existing.planSyncEnabled === false
+            ? existing.customPlansJson?.[String(nextPlan.planId)] || null
+            : null;
+
+        const [updated] = await db
+          .update(tenants)
+          .set({
+            status: 'active',
+            planId: Number(nextPlan.planId),
+            billingCycle: nextPlan.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+            trialEndsAt: null,
+            subscriptionRenewsAt: new Date(nextRenewsAtMs),
+            customPlanJson: override,
+            socialLinksJson: {
+              ...existingSocial,
+              queuedPlans: recalculated,
+            } as any,
+          })
+          .where(eq(tenants.id, id))
+          .returning();
+
+        void recordAuditLog({
+          tenantId: id,
+          actorEmail: req.auth!.email,
+          actorRole: 'super_admin',
+          action: 'TENANT_ACTIVE_PLAN_DELETED_PROMOTED',
+          entityType: 'tenant',
+          entityId: id,
+          details: `Deleted active plan on ${existing.name} and immediately activated queued plan ${nextPlan.planName} (${nextPlan.billingCycle}, ${nextPlan.durationDays} days)`,
+        }).catch((err) => console.error('Active plan promote audit log failed:', err));
+
+        return res.json({
+          ok: true,
+          promotedPlan: nextPlan,
+          tenant: updated,
+          queuedPlans: recalculated,
+        });
+      }
+
+      // No queued plans → clear active plan to No Plan
+      const [updated] = await db
+        .update(tenants)
+        .set({
+          status: 'trial',
+          planId: null,
+          billingCycle: 'monthly',
+          trialEndsAt: null,
+          subscriptionRenewsAt: null,
+          customPlanJson: null,
+        })
+        .where(eq(tenants.id, id))
+        .returning();
+
+      void recordAuditLog({
+        tenantId: id,
+        actorEmail: req.auth!.email,
+        actorRole: 'super_admin',
+        action: 'TENANT_ACTIVE_PLAN_DELETED',
+        entityType: 'tenant',
+        entityId: id,
+        details: `Deleted active plan on ${existing.name} (no queued plan available)`,
+      }).catch((err) => console.error('Active plan delete audit log failed:', err));
+
+      return res.json({
+        ok: true,
+        promotedPlan: null,
+        tenant: updated,
+        queuedPlans: [],
+      });
+    } catch (error) {
+      console.error('Delete active plan failed:', error);
+      return res.status(500).json({ error: 'Failed to delete active plan.' });
+    }
+  }
+);
+
 superAdminRouter.delete('/super-admin/tenants/:id', async (req: AuthedRequest, res) => {
   try {
     const id = Number(req.params.id);

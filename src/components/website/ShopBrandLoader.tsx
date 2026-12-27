@@ -31,7 +31,18 @@ export function saveCachedShopBrand(slug: string, brand: CachedShopBrand): void 
 }
 
 export function getCachedShopBrand(slug: string): CachedShopBrand | null {
-  if (!slug || typeof window === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
+  const boot = (window as unknown as {
+    __SHOP_BRAND_BOOT__?: { slug?: string; name?: string; logoUrl?: string; brandColor?: string };
+  }).__SHOP_BRAND_BOOT__;
+  if (boot?.name && (!slug || !boot.slug || boot.slug.toLowerCase() === slug.toLowerCase())) {
+    return {
+      name: boot.name,
+      logoUrl: boot.logoUrl || '',
+      brandColor: boot.brandColor || '#B45309',
+    };
+  }
+  if (!slug) return null;
   try {
     const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${slug.toLowerCase()}`);
     if (!raw) return null;

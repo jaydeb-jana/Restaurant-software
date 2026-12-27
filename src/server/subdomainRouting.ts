@@ -12,6 +12,7 @@ import {
   type SubdomainBootstrapPayload,
   type SubdomainDomainConfig,
 } from '../lib/subdomain.ts';
+import { injectShopBrandSplashHtml } from './shopSplashHtml.ts';
 
 export function getServerDomainConfig(): SubdomainDomainConfig {
   return buildDomainConfig({
@@ -191,6 +192,15 @@ export function injectSubdomainHtmlBootstrap(
     updated = updated.replace('</head>', `  ${bootstrapScript}\n  </head>`);
   } else {
     updated = `${bootstrapScript}${updated}`;
+  }
+
+  if (payload.found && payload.shop) {
+    updated = injectShopBrandSplashHtml(updated, {
+      slug: payload.shop.subdomain,
+      name: payload.shop.displayName,
+      logoUrl: payload.shop.logoUrl,
+      brandColor: payload.shop.accentColor,
+    });
   }
 
   return updated;

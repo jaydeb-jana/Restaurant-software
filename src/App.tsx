@@ -1127,6 +1127,16 @@ function WorkspaceRouter() {
   }, [setFirebaseUser, setAuthReady]);
 
   if (!authReady) {
+    const isShopRoute =
+      /^\/(?:shop|site|qr)\//i.test(location.pathname) ||
+      Boolean((window as unknown as { __SHOP_BRAND_BOOT__?: unknown }).__SHOP_BRAND_BOOT__);
+    if (isShopRoute) {
+      return (
+        <ShopBrandLoader
+          slug={location.pathname.match(/^\/(?:shop|site)\/([^/]+)/i)?.[1] || ''}
+        />
+      );
+    }
     return <RestoCraftLoadingScreen message="Loading..." />;
   }
 

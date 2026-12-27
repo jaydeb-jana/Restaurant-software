@@ -3,6 +3,7 @@ import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { branches, customerFeedback, menuItems, tenants } from '../db/schema.ts';
 import { escapeHtmlAttr } from '../lib/subdomain.ts';
+import { injectShopBrandSplashHtml } from './shopSplashHtml.ts';
 import {
   buildRestaurantJsonLd,
   buildRestaurantSeoMeta,
@@ -290,6 +291,13 @@ export function injectRestaurantWebsiteSeoHtml(
   if (updated.includes('</head>')) {
     updated = updated.replace('</head>', `${injectedBlock}</head>`);
   }
+
+  updated = injectShopBrandSplashHtml(updated, {
+    slug: snapshot.restaurant.slug,
+    name: snapshot.restaurant.name,
+    logoUrl: snapshot.restaurant.logoUrl,
+    brandColor: snapshot.restaurant.brandColor,
+  });
 
   return updated;
 }

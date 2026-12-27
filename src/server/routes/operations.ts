@@ -26,6 +26,7 @@ import {
   qrScans,
 } from '../../db/schema.ts';
 import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { enforcePlanFeature, enforcePlanLimit } from '../planLimits.ts';
 import {
   AuthedRequest,
   requireAnyPermission,
@@ -200,6 +201,23 @@ async function placeValidatedOrder(params: {
 
   const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
   if (!tenant) throw new Error('Restaurant tenant not found.');
+
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+  const monthlyOrderCountRows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(and(eq(orders.tenantId, tenantId), gte(orders.createdAt, monthStart)));
+  const orderLimitCheck = await enforcePlanLimit({
+    tenantId,
+    limitKey: 'maxOrdersPerMonth',
+    currentCount: monthlyOrderCountRows[0]?.count ?? 0,
+    resourceLabel: 'orders per month',
+  });
+  if (!orderLimitCheck.ok) {
+    throw new Error(orderLimitCheck.error);
+  }
 
   const [branch] = await db
     .select()
@@ -4829,6 +4847,24 @@ operationsRouter.post('/tables', requirePermission('tables:manage'), async (req:
       .toString(36)
       .slice(2, 6)
       .toUpperCase()}`;
+
+    const tableFeatureCheck = await enforcePlanFeature(tenantId, 'tablesFloorPlan');
+    if (!tableFeatureCheck.ok) {
+      return res.status(tableFeatureCheck.status).json({ error: tableFeatureCheck.error });
+    }
+    const existingTableCountRows = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(diningTables)
+      .where(eq(diningTables.tenantId, tenantId));
+    const tableLimitCheck = await enforcePlanLimit({
+      tenantId,
+      limitKey: 'maxTables',
+      currentCount: existingTableCountRows[0]?.count ?? 0,
+      resourceLabel: 'dining tables',
+    });
+    if (!tableLimitCheck.ok) {
+      return res.status(tableLimitCheck.status).json({ error: tableLimitCheck.error });
+    }
 
     const [created] = await db
       .insert(diningTables)

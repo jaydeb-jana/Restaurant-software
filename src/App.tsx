@@ -114,6 +114,11 @@ import {
   type PlatformFeatureFlags,
 } from './lib/platform-settings';
 import {
+  getPlanFeatureLabel,
+  getRequiredPlanFeatureForRoute,
+  hasPlanFeature,
+} from './lib/plan-features';
+import {
   MaintenanceNoticeScreen,
   ModuleDisabledNoticeScreen,
 } from './components/ui/PlatformNotices';
@@ -772,6 +777,17 @@ function AuthenticatedWorkspace() {
         );
       }
     }
+    const reqPlanFeature = getRequiredPlanFeatureForRoute(path);
+    if (reqPlanFeature && bootstrap?.plan && !hasPlanFeature(bootstrap.plan, reqPlanFeature)) {
+      return (
+        <ModuleDisabledNoticeScreen
+          moduleName={getPlanFeatureLabel(reqPlanFeature)}
+          description={`${getPlanFeatureLabel(reqPlanFeature)} is not included in your ${bootstrap.plan.name} plan. Upgrade your plan or contact your platform admin to enable this module.`}
+          backTo="/plan"
+          backLabel="View Plan & Upgrade"
+        />
+      );
+    }
     return element;
   };
 
@@ -798,6 +814,7 @@ function AuthenticatedWorkspace() {
     <AppShell
       authContext={bootstrap?.auth}
       tenant={tenant}
+      plan={bootstrap?.plan}
       branches={branches}
       unreadCount={unreadCount}
       platformFlags={platformFlags}

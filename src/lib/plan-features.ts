@@ -523,3 +523,70 @@ export function resolveEffectiveTenantPlan<T extends CatalogPlanLike>(
     planSyncEnabled: true,
   };
 }
+
+export interface EffectiveAllPlanLimits extends PlanLimits {
+  maxBranches: number;
+  maxStaff: number;
+  maxOrdersPerMonth: number;
+}
+
+export function getEffectivePlanLimits(
+  plan?: Partial<CatalogPlanLike> | null
+): EffectiveAllPlanLimits {
+  const extra = normalizePlanLimits(plan?.limitsJson);
+  const cleanCore = (val: unknown, fallback: number) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    if (n <= -1) return -1;
+    return Math.max(1, Math.round(n));
+  };
+  return {
+    maxBranches: cleanCore(plan?.maxBranches, 1),
+    maxStaff: cleanCore(plan?.maxStaff, 12),
+    maxOrdersPerMonth: cleanCore(plan?.maxOrdersPerMonth, 2500),
+    ...extra,
+  };
+}
+
+export function hasPlanFeature(
+  plan: { featureKeysJson?: string[] | null; featuresJson?: string[] | null } | null | undefined,
+  featureKey: string
+): boolean {
+  if (!plan) return true;
+  if (!PLAN_FEATURE_KEY_SET.has(featureKey)) return true;
+
+  const explicitKeys = Array.isArray(plan.featureKeysJson)
+    ? plan.featureKeysJson.filter((k) => PLAN_FEATURE_KEY_SET.has(k))
+    : [];
+  if (explicitKeys.length > 0) {
+    return explicitKeys.includes(featureKey);
+  }
+
+  const rawFeatures = Array.isArray(plan.featuresJson) ? plan.featuresJson : [];
+  if (rawFeatures.length === 0) {
+    return false;
+  }
+  if (rawFeatures.some((line) => /^everything in /i.test(line.trim()))) {
+    return true;
+  }
+
+  const { featureKeys } = resolvePlanFeatureSelection(plan);
+  return featureKeys.includes(featureKey);
+}
+
+const ROUTE_TO_PLAN_FEATURE: Record<string, string> = {
+  '/pos': 'posBilling',
+  '/orders': 'liveOrders',
+  '/kds': 'kitchenDisplay',
+  '/waiter': 'waiterService',
+  '/tables': 'tablesFloorPlan',
+  '/menu': 'menuCatalog',
+  '/crm': 'crmCustomers',
+  '/analytics': 'analyticsReports',
+  '/ai-advisor': 'aiAdvisor',
+  '/website': 'restaurantWebsite',
+};
+
+export function getRequiredPlanFeatureForRoute(pathname: string): string | null {
+  return ROUTE_TO_PLAN_FEATURE[pathname] || null;
+}

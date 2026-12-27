@@ -4,6 +4,7 @@ import { Check, CreditCard, ShieldCheck, Sparkles } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
 import { PageHeader, EmptyState } from '../components/ui/Primitives';
+import { formatPlanLimit, getEffectivePlanLimits } from '../lib/plan-features';
 import type { SubscriptionPlan, Tenant } from '../types/restaurant';
 
 export function PlanView({
@@ -114,7 +115,23 @@ export function PlanView({
                 Monthly Order Limit
               </div>
               <div className="text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5">
-                {plan.maxOrdersPerMonth.toLocaleString('en-IN')} orders
+                {formatPlanLimit(getEffectivePlanLimits(plan).maxOrdersPerMonth)} orders
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                Branches / Staff / Tables
+              </div>
+              <div className="text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5">
+                {formatPlanLimit(getEffectivePlanLimits(plan).maxBranches)} / {formatPlanLimit(getEffectivePlanLimits(plan).maxStaff)} / {formatPlanLimit(getEffectivePlanLimits(plan).maxTables)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                Menu / CRM / WA / Gallery
+              </div>
+              <div className="text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5">
+                {formatPlanLimit(getEffectivePlanLimits(plan).maxMenuItems)} / {formatPlanLimit(getEffectivePlanLimits(plan).maxCustomers)} / {formatPlanLimit(getEffectivePlanLimits(plan).maxWhatsAppAccounts)} / {formatPlanLimit(getEffectivePlanLimits(plan).maxGalleryPhotos)}
               </div>
             </div>
             <div>

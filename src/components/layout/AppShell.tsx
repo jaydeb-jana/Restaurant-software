@@ -46,7 +46,8 @@ import {
   getRequiredPlatformFlagForRoute,
   type PlatformFeatureFlags,
 } from '../../lib/platform-settings';
-import type { Branch, Tenant } from '../../types/restaurant';
+import { getRequiredPlanFeatureForRoute, hasPlanFeature } from '../../lib/plan-features';
+import type { Branch, SubscriptionPlan, Tenant } from '../../types/restaurant';
 
 interface NavGroup {
   label: string;
@@ -105,6 +106,7 @@ export interface ActiveAuthSummary {
 export function AppShell({
   authContext,
   tenant,
+  plan,
   branches,
   unreadCount,
   platformFlags,
@@ -112,6 +114,7 @@ export function AppShell({
 }: {
   authContext?: ActiveAuthSummary;
   tenant?: Tenant;
+  plan?: SubscriptionPlan;
   branches: Branch[];
   unreadCount: number;
   platformFlags?: PlatformFeatureFlags;
@@ -154,9 +157,15 @@ export function AppShell({
   );
 
   const isPlatformModuleAllowed = (to: string) => {
-    if (!platformFlags) return true;
-    const reqKey = getRequiredPlatformFlagForRoute(to);
-    return reqKey ? platformFlags[reqKey] !== false : true;
+    if (platformFlags) {
+      const reqKey = getRequiredPlatformFlagForRoute(to);
+      if (reqKey && platformFlags[reqKey] === false) return false;
+    }
+    if (plan) {
+      const reqPlanFeature = getRequiredPlanFeatureForRoute(to);
+      if (reqPlanFeature && !hasPlanFeature(plan, reqPlanFeature)) return false;
+    }
+    return true;
   };
 
   const visibleNavGroups = NAV_GROUPS.map((group) => {

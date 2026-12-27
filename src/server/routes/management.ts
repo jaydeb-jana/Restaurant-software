@@ -42,7 +42,8 @@ import {
 import crypto from 'crypto';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { fireAutoBroadcastForTenant } from '../autoBroadcastService.ts';
-import { resolveEffectiveTenantPlan } from '../../lib/plan-features.ts';
+import { getEffectivePlanLimits, resolveEffectiveTenantPlan } from '../../lib/plan-features.ts';
+import { enforcePlanFeature, enforcePlanLimit, getTenantEffectivePlan } from '../planLimits.ts';
 import {
   AuthedRequest,
   hashPassword,
@@ -1745,6 +1746,24 @@ managementRouter.post('/menu/items', requirePermission('menu:manage'), async (re
       normalizedAddons = addonCheck.value;
     }
 
+    const featureCheck = await enforcePlanFeature(tenantId, 'menuCatalog');
+    if (!featureCheck.ok) {
+      return res.status(featureCheck.status).json({ error: featureCheck.error });
+    }
+    const existingMenuCountRows = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(menuItems)
+      .where(eq(menuItems.tenantId, tenantId));
+    const menuLimitCheck = await enforcePlanLimit({
+      tenantId,
+      limitKey: 'maxMenuItems',
+      currentCount: existingMenuCountRows[0]?.count ?? 0,
+      resourceLabel: 'menu items',
+    });
+    if (!menuLimitCheck.ok) {
+      return res.status(menuLimitCheck.status).json({ error: menuLimitCheck.error });
+    }
+
     const [created] = await db
       .insert(menuItems)
       .values({
@@ -3348,6 +3367,24 @@ managementRouter.post('/crm/customers', async (req: AuthedRequest, res) => {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid customer profile.' });
 
+    const featureCheck = await enforcePlanFeature(tenantId, 'crmCustomers');
+    if (!featureCheck.ok) {
+      return res.status(featureCheck.status).json({ error: featureCheck.error });
+    }
+    const existingCustomerCountRows = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(customers)
+      .where(eq(customers.tenantId, tenantId));
+    const customerLimitCheck = await enforcePlanLimit({
+      tenantId,
+      limitKey: 'maxCustomers',
+      currentCount: existingCustomerCountRows[0]?.count ?? 0,
+      resourceLabel: 'CRM customers',
+    });
+    if (!customerLimitCheck.ok) {
+      return res.status(customerLimitCheck.status).json({ error: customerLimitCheck.error });
+    }
+
     const [created] = await db
       .insert(customers)
       .values({ tenantId, ...parsed.data })
@@ -3982,18 +4019,8 @@ managementRouter.get('/team', requirePermission('team:manage'), async (req: Auth
       db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1),
     ]);
 
-    const currentTenant = tenantRows[0];
-    let maxStaff = 25;
-    if (currentTenant?.planId) {
-      const [planRow] = await db
-        .select()
-        .from(subscriptionPlans)
-        .where(eq(subscriptionPlans.id, currentTenant.planId))
-        .limit(1);
-      if (planRow?.maxStaff) {
-        maxStaff = planRow.maxStaff;
-      }
-    }
+    const effectivePlan = await getTenantEffectivePlan(tenantId);
+    const maxStaff = effectivePlan ? getEffectivePlanLimits(effectivePlan).maxStaff : 25;
 
     const now = Date.now();
     const activePendingInvites = inviteRows
@@ -4092,19 +4119,16 @@ managementRouter.post('/team/invites', requirePermission('team:manage'), async (
       });
     }
 
-    if (currentTenant?.planId) {
-      const [planRow] = await db
-        .select()
-        .from(subscriptionPlans)
-        .where(eq(subscriptionPlans.id, currentTenant.planId))
-        .limit(1);
-      const occupiedSeats =
-        tenantMembers.filter((m) => m.role !== 'customer').length + activePendingInvites.length;
-      if (planRow && occupiedSeats >= planRow.maxStaff) {
-        return res.status(403).json({
-          error: `Your ${planRow.name} plan supports up to ${planRow.maxStaff} team seats. Upgrade your plan to invite more.`,
-        });
-      }
+    const occupiedSeats =
+      tenantMembers.filter((m) => m.role !== 'customer').length + activePendingInvites.length;
+    const staffLimitCheck = await enforcePlanLimit({
+      tenantId,
+      limitKey: 'maxStaff',
+      currentCount: occupiedSeats,
+      resourceLabel: 'team seats',
+    });
+    if (!staffLimitCheck.ok) {
+      return res.status(staffLimitCheck.status).json({ error: staffLimitCheck.error });
     }
 
     const token = crypto.randomBytes(24).toString('base64url');
@@ -4678,17 +4702,15 @@ managementRouter.post('/branches', requireRoles(['owner']), async (req: AuthedRe
     if (!parsed.success) return res.status(400).json({ error: 'Invalid branch details.' });
 
     // Enforce Subscription Plan Branch Limits
-    const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
-    const [catalogPlan] = tenant?.planId
-      ? await db.select().from(subscriptionPlans).where(eq(subscriptionPlans.id, tenant.planId))
-      : [];
-    const plan = resolveEffectiveTenantPlan(tenant, catalogPlan);
     const existingBranches = await db.select().from(branches).where(eq(branches.tenantId, tenantId));
-
-    if (plan && existingBranches.length >= plan.maxBranches) {
-      return res.status(403).json({
-        error: `Branch limit reached (${plan.maxBranches} branches on ${plan.name}). Upgrade subscription plan to add more outlets.`,
-      });
+    const branchLimitCheck = await enforcePlanLimit({
+      tenantId,
+      limitKey: 'maxBranches',
+      currentCount: existingBranches.length,
+      resourceLabel: 'branches',
+    });
+    if (!branchLimitCheck.ok) {
+      return res.status(branchLimitCheck.status).json({ error: branchLimitCheck.error });
     }
 
     const slug = parsed.data.name
@@ -4760,7 +4782,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
             category: z.string().trim().max(40).optional().default('Ambience'),
           })
         )
-        .max(24, 'You can upload up to 24 gallery photos.')
+        .max(500, 'You can upload up to 500 gallery photos.')
         .optional(),
       seo: z
         .object({
@@ -4864,6 +4886,18 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       }
 
       if (websiteGallery !== undefined) {
+        if (websiteGallery.length > 0) {
+          const galleryLimitCheck = await enforcePlanLimit({
+            tenantId,
+            limitKey: 'maxGalleryPhotos',
+            currentCount: 0,
+            incomingCount: websiteGallery.length,
+            resourceLabel: 'gallery photos',
+          });
+          if (!galleryLimitCheck.ok) {
+            return res.status(galleryLimitCheck.status).json({ error: galleryLimitCheck.error });
+          }
+        }
         currentSocial.websiteGallery = websiteGallery.map((img) => ({
           id: img.id,
           url: img.url,

@@ -8,6 +8,30 @@ import {
   whatsflowSendMediaRequest,
 } from '../whatsflowPro.ts';
 import type { AuthedRequest } from '../../middleware/auth.ts';
+import { enforcePlanFeature, enforcePlanLimit } from '../planLimits.ts';
+
+async function checkWhatsAppLinkPlan(tenantId?: number) {
+  if (!tenantId) return { ok: true as const };
+  const featureCheck = await enforcePlanFeature(tenantId, 'whatsappBot');
+  if (!featureCheck.ok) return featureCheck;
+
+  const linked = await whatsflowJsonRequest<{ accounts?: unknown[]; data?: unknown[] }>(
+    '/api/whatsapp/linked'
+  );
+  const linkedList = Array.isArray(linked.data?.accounts)
+    ? linked.data.accounts
+    : Array.isArray(linked.data?.data)
+      ? linked.data.data
+      : Array.isArray(linked.data)
+        ? linked.data
+        : [];
+  return enforcePlanLimit({
+    tenantId,
+    limitKey: 'maxWhatsAppAccounts',
+    currentCount: linkedList.length,
+    resourceLabel: 'WhatsApp numbers',
+  });
+}
 
 export const whatsflowRouter = Router();
 
@@ -91,7 +115,7 @@ whatsflowRouter.get('/linked', async (req, res) => {
 });
 
 // 2. Link a new WhatsApp account via QR Code
-whatsflowRouter.post('/link/qr', async (req, res) => {
+whatsflowRouter.post('/link/qr', async (req: AuthedRequest, res) => {
   const schema = z.object({
     sessionId: z.string().trim().max(64).optional(),
     forceFresh: z.boolean().optional(),
@@ -99,6 +123,10 @@ whatsflowRouter.post('/link/qr', async (req, res) => {
   const parsed = schema.safeParse(req.body || {});
   if (!parsed.success) {
     return res.status(400).json({ success: false, error: 'Invalid QR link payload.' });
+  }
+  const planCheck = await checkWhatsAppLinkPlan(req.auth?.tenantId);
+  if (!planCheck.ok) {
+    return res.status(planCheck.status).json({ success: false, error: planCheck.error });
   }
   const result = await whatsflowJsonRequest('/api/whatsapp/link/qr', {
     method: 'POST',
@@ -122,7 +150,7 @@ whatsflowRouter.get('/qr/:sessionId', async (req, res) => {
 });
 
 // 3. Link via 8-digit Phone Number Pairing Code
-whatsflowRouter.post('/link/phone', async (req, res) => {
+whatsflowRouter.post('/link/phone', async (req: AuthedRequest, res) => {
   const schema = z.object({
     phoneNumber: z.string().trim().min(6, 'Enter a valid phone number with country code.').max(24),
     countryCode: z.string().trim().max(6).optional(),
@@ -134,6 +162,10 @@ whatsflowRouter.post('/link/phone', async (req, res) => {
       success: false,
       error: parsed.error.issues[0]?.message || 'Invalid phone pairing payload.',
     });
+  }
+  const planCheck = await checkWhatsAppLinkPlan(req.auth?.tenantId);
+  if (!planCheck.ok) {
+    return res.status(planCheck.status).json({ success: false, error: planCheck.error });
   }
   const result = await whatsflowJsonRequest('/api/whatsapp/link/phone', {
     method: 'POST',

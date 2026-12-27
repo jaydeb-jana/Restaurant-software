@@ -314,7 +314,7 @@ export function AppShell({
     <div className="min-h-screen flex bg-[#F8F7F4] dark:bg-[#0F1419] text-stone-900 dark:text-stone-100">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-[#181F26] border-r border-stone-200/80 dark:border-stone-800/80 sticky top-0 h-screen transition-all duration-200 no-print ${
+        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-[#181F26] border-r border-stone-200/80 dark:border-stone-800/80 sticky top-0 z-30 h-screen transition-all duration-200 no-print ${
           sidebarCollapsed ? 'w-[72px]' : 'w-[252px]'
         }`}
       >

@@ -223,10 +223,11 @@ export function extractSubdomainFromHost(
   }
 
   // Local development wildcard testing: <shopname>.localhost (e.g. chai-house.localhost:3000)
+  // Ignore Tauri's internal desktop host (tauri.localhost).
   if (hostname.endsWith('.localhost')) {
     const label = hostname.slice(0, -'.localhost'.length);
     if (!label || label.includes('.')) return null;
-    if (label === 'www') return null;
+    if (label === 'www' || label === 'tauri') return null;
     if (!DNS_LABEL_REGEX.test(label)) return null;
     return label;
   }

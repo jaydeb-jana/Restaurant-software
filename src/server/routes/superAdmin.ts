@@ -41,6 +41,12 @@ import { getSystemHealthSnapshot } from '../systemMetrics.ts';
 import { getPlatformSettings } from '../platformSettingsStore.ts';
 import { normalizePlatformFeatureFlags } from '../../lib/platform-settings.ts';
 import { resolveEffectiveTenantPlan } from '../../lib/plan-features.ts';
+import {
+  ensurePlanRequestsTable,
+  mapPlanRequestRow,
+  resolvePlatformUpiConfig,
+  savePlatformUpiConfig,
+} from '../planRequests.ts';
 import { isValidDishImageUrl } from '../../lib/restaurant-engine.ts';
 import { findDuplicatePhoneAccount } from '../lib/phoneUniqueness.ts';
 import {
@@ -1386,6 +1392,282 @@ superAdminRouter.delete(
     } catch (error) {
       console.error('Delete active plan failed:', error);
       return res.status(500).json({ error: 'Failed to delete active plan.' });
+    }
+  }
+);
+
+// ---------- SUPER ADMIN PLAN UPGRADE REQUESTS & UPI CONFIG ----------
+
+superAdminRouter.get('/super-admin/plan-requests', async (_req: AuthedRequest, res) => {
+  try {
+    await ensurePlanRequestsTable();
+    const [upi, result] = await Promise.all([
+      resolvePlatformUpiConfig(),
+      db.execute(sql`
+        SELECT * FROM plan_upgrade_requests
+        ORDER BY
+          CASE WHEN status = 'pending' THEN 0 ELSE 1 END,
+          created_at DESC
+        LIMIT 100
+      `),
+    ]);
+
+    const rawRows = Array.isArray((result as any)?.rows)
+      ? (result as any).rows
+      : Array.isArray(result)
+      ? result
+      : [];
+    const requests = rawRows.map(mapPlanRequestRow);
+    const pendingCount = requests.filter((r) => r.status === 'pending').length;
+
+    return res.json({
+      upiId: upi.upiId,
+      payeeName: upi.payeeName,
+      pendingCount,
+      requests,
+    });
+  } catch (error) {
+    console.error('Load super-admin plan requests failed:', error);
+    return res.status(500).json({ error: 'Failed to load plan requests.' });
+  }
+});
+
+superAdminRouter.patch('/super-admin/plan-upi', async (req: AuthedRequest, res) => {
+  try {
+    const schema = z.object({
+      upiId: z
+        .string()
+        .trim()
+        .min(3, 'Enter a valid UPI ID.')
+        .max(120)
+        .regex(/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/, 'Enter a valid UPI ID (e.g. name@okaxis).'),
+      payeeName: z.string().trim().min(2, 'Enter a payee name.').max(100).default('RestoCraft'),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid UPI settings.',
+      });
+    }
+
+    const saved = await savePlatformUpiConfig(parsed.data);
+
+    void recordAuditLog({
+      tenantId: req.auth!.homeTenantId || 1,
+      actorEmail: req.auth!.email,
+      actorRole: 'super_admin',
+      action: 'PLATFORM_UPI_UPDATED',
+      entityType: 'platform_upi_config',
+      entityId: '1',
+      details: `Updated platform UPI ID to ${saved.upiId} (${saved.payeeName})`,
+    }).catch(() => {});
+
+    return res.json({ ok: true, ...saved });
+  } catch (error) {
+    console.error('Save platform UPI failed:', error);
+    return res.status(500).json({ error: 'Failed to save UPI settings.' });
+  }
+});
+
+superAdminRouter.post(
+  '/super-admin/plan-requests/:id/approve',
+  async (req: AuthedRequest, res) => {
+    try {
+      await ensurePlanRequestsTable();
+      const requestId = Number(req.params.id);
+      if (!Number.isInteger(requestId) || requestId <= 0) {
+        return res.status(400).json({ error: 'Invalid request ID.' });
+      }
+      const adminNote = String(req.body?.adminNote || '').trim().slice(0, 240);
+
+      const reqResult = await db.execute(
+        sql`SELECT * FROM plan_upgrade_requests WHERE id = ${requestId} LIMIT 1`
+      );
+      const reqRows = Array.isArray((reqResult as any)?.rows)
+        ? (reqResult as any).rows
+        : Array.isArray(reqResult)
+        ? reqResult
+        : [];
+      if (!reqRows[0]) {
+        return res.status(404).json({ error: 'Plan request not found.' });
+      }
+
+      const planReq = mapPlanRequestRow(reqRows[0]);
+      if (planReq.status !== 'pending') {
+        return res.status(409).json({
+          error: `This request is already ${planReq.status}.`,
+        });
+      }
+
+      const [[tenantRow], [catalogPlan]] = await Promise.all([
+        db.select().from(tenants).where(eq(tenants.id, planReq.tenantId)).limit(1),
+        db
+          .select()
+          .from(subscriptionPlans)
+          .where(eq(subscriptionPlans.id, planReq.planId))
+          .limit(1),
+      ]);
+
+      if (!tenantRow || !catalogPlan) {
+        return res.status(404).json({ error: 'Shop or plan no longer exists.' });
+      }
+
+      const nowMs = Date.now();
+      const durationDays = Math.max(1, Number(planReq.durationDays) || (planReq.billingCycle === 'yearly' ? 365 : 30));
+      const durationMs = durationDays * 86_400_000;
+      const hasActiveUnexpiredPlan =
+        tenantRow.status === 'active' &&
+        Boolean(tenantRow.planId) &&
+        (!tenantRow.subscriptionRenewsAt ||
+          new Date(tenantRow.subscriptionRenewsAt).getTime() > nowMs);
+
+      const override =
+        tenantRow.planSyncEnabled === false
+          ? tenantRow.customPlansJson?.[String(catalogPlan.id)]
+          : undefined;
+      let mode: 'activated' | 'queued' = 'activated';
+
+      if (!hasActiveUnexpiredPlan) {
+        await db
+          .update(tenants)
+          .set({
+            status: 'active',
+            planId: catalogPlan.id,
+            billingCycle: planReq.billingCycle,
+            trialEndsAt: null,
+            subscriptionRenewsAt: new Date(nowMs + durationMs),
+            customPlanJson: override || null,
+          })
+          .where(eq(tenants.id, tenantRow.id));
+      } else {
+        mode = 'queued';
+        const existingSocial = (tenantRow.socialLinksJson || {}) as Record<string, any>;
+        const existingQueue: any[] = Array.isArray(existingSocial.queuedPlans)
+          ? [...existingSocial.queuedPlans]
+          : [];
+        let startAnchorMs = tenantRow.subscriptionRenewsAt
+          ? Math.max(nowMs, new Date(tenantRow.subscriptionRenewsAt).getTime())
+          : nowMs;
+        if (existingQueue.length > 0) {
+          const lastEndsMs = new Date(existingQueue[existingQueue.length - 1].endsAt).getTime();
+          if (Number.isFinite(lastEndsMs) && lastEndsMs > startAnchorMs) {
+            startAnchorMs = lastEndsMs;
+          }
+        }
+        const queuedPlan = {
+          id: `qp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          planId: catalogPlan.id,
+          planName: override?.name || catalogPlan.name,
+          billingCycle: planReq.billingCycle,
+          durationDays,
+          priceInr: planReq.amountInr,
+          startsAt: new Date(startAnchorMs).toISOString(),
+          endsAt: new Date(startAnchorMs + durationMs).toISOString(),
+          addedAt: new Date(nowMs).toISOString(),
+          addedByEmail: req.auth!.email,
+          note: planReq.utrNumber ? `UPI UTR: ${planReq.utrNumber}` : 'Approved from UPI request',
+        };
+        await db
+          .update(tenants)
+          .set({
+            socialLinksJson: {
+              ...existingSocial,
+              queuedPlans: [...existingQueue, queuedPlan],
+            } as any,
+          })
+          .where(eq(tenants.id, tenantRow.id));
+      }
+
+      await db.execute(sql`
+        UPDATE plan_upgrade_requests
+        SET status = 'approved',
+            admin_note = ${adminNote},
+            reviewed_at = NOW()
+        WHERE id = ${requestId}
+      `);
+
+      emitTenantEvent(tenantRow.id, 'tenant:settings_updated', {
+        type: mode === 'queued' ? 'plan_request_approved_queued' : 'plan_request_approved',
+        requestId,
+        planId: catalogPlan.id,
+      });
+
+      void recordAuditLog({
+        tenantId: tenantRow.id,
+        actorEmail: req.auth!.email,
+        actorRole: 'super_admin',
+        action: 'PLAN_REQUEST_APPROVED',
+        entityType: 'plan_upgrade_request',
+        entityId: String(requestId),
+        details: `Approved ${planReq.planName} (${planReq.billingCycle}, ₹${planReq.amountInr}) for ${tenantRow.name} — ${mode}`,
+      }).catch(() => {});
+
+      return res.json({ ok: true, mode });
+    } catch (error) {
+      console.error('Approve plan request failed:', error);
+      return res.status(500).json({ error: 'Failed to approve plan request.' });
+    }
+  }
+);
+
+superAdminRouter.post(
+  '/super-admin/plan-requests/:id/reject',
+  async (req: AuthedRequest, res) => {
+    try {
+      await ensurePlanRequestsTable();
+      const requestId = Number(req.params.id);
+      if (!Number.isInteger(requestId) || requestId <= 0) {
+        return res.status(400).json({ error: 'Invalid request ID.' });
+      }
+      const adminNote = String(req.body?.adminNote || '').trim().slice(0, 240);
+
+      const reqResult = await db.execute(
+        sql`SELECT * FROM plan_upgrade_requests WHERE id = ${requestId} LIMIT 1`
+      );
+      const reqRows = Array.isArray((reqResult as any)?.rows)
+        ? (reqResult as any).rows
+        : Array.isArray(reqResult)
+        ? reqResult
+        : [];
+      if (!reqRows[0]) {
+        return res.status(404).json({ error: 'Plan request not found.' });
+      }
+
+      const planReq = mapPlanRequestRow(reqRows[0]);
+      if (planReq.status !== 'pending') {
+        return res.status(409).json({
+          error: `This request is already ${planReq.status}.`,
+        });
+      }
+
+      await db.execute(sql`
+        UPDATE plan_upgrade_requests
+        SET status = 'rejected',
+            admin_note = ${adminNote},
+            reviewed_at = NOW()
+        WHERE id = ${requestId}
+      `);
+
+      emitTenantEvent(planReq.tenantId, 'tenant:settings_updated', {
+        type: 'plan_request_rejected',
+        requestId,
+      });
+
+      void recordAuditLog({
+        tenantId: planReq.tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: 'super_admin',
+        action: 'PLAN_REQUEST_REJECTED',
+        entityType: 'plan_upgrade_request',
+        entityId: String(requestId),
+        details: `Rejected ${planReq.planName} (${planReq.billingCycle}, ₹${planReq.amountInr}) for ${planReq.tenantName}${adminNote ? ` · ${adminNote}` : ''}`,
+      }).catch(() => {});
+
+      return res.json({ ok: true });
+    } catch (error) {
+      console.error('Reject plan request failed:', error);
+      return res.status(500).json({ error: 'Failed to reject plan request.' });
     }
   }
 );

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
+  Clock,
   Infinity as InfinityIcon,
   Layers,
   ListChecks,
@@ -26,12 +27,23 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { ModalDialog } from '../ui/Primitives';
 import { AdminToggleSwitch, formatInr, type AdminPlanRow } from './adminTypes';
+import {
+  AdminPlanRequestsPanel,
+  type AdminPlanRequestsResponse,
+} from './AdminPlanRequestsPanel';
 
 type PlanModalTab = 'details' | 'limits' | 'features';
 
 export function AdminPlansTab({ plans }: { plans: AdminPlanRow[] }) {
   const queryClient = useQueryClient();
   const { addToast } = useAppStore();
+
+  const [sectionTab, setSectionTab] = useState<'plans' | 'requests'>('plans');
+  const { data: requestsMeta } = useQuery<AdminPlanRequestsResponse>({
+    queryKey: ['super-admin-plan-requests'],
+    queryFn: () => apiFetch('/api/super-admin/plan-requests'),
+  });
+  const pendingRequestsCount = requestsMeta?.pendingCount ?? 0;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalTab, setModalTab] = useState<PlanModalTab>('details');
@@ -209,21 +221,68 @@ export function AdminPlansTab({ plans }: { plans: AdminPlanRow[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Configure pricing, usage limits, and exact website features included in each plan.
-        </p>
-        <button
-          type="button"
-          onClick={openNew}
-          className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer self-start sm:self-auto"
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Plans sections"
+          className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 self-start"
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>New Plan</span>
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sectionTab === 'plans'}
+            onClick={() => setSectionTab('plans')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              sectionTab === 'plans'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Plans ({plans.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sectionTab === 'requests'}
+            onClick={() => setSectionTab('requests')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              sectionTab === 'requests'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Requests &amp; UPI</span>
+            {pendingRequestsCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold font-mono-num leading-none">
+                {pendingRequestsCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {sectionTab === 'plans' && (
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>New Plan</span>
+          </button>
+        )}
       </div>
 
-      {/* Responsive Clean Plan Cards */}
+      {sectionTab === 'requests' ? (
+        <AdminPlanRequestsPanel />
+      ) : (
+        <>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Configure pricing, usage limits, and exact website features included in each plan.
+          </p>
+
+          {/* Responsive Clean Plan Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {plans.map((p) => {
           const resolved = resolvePlanFeatureSelection(p);
@@ -354,6 +413,8 @@ export function AdminPlansTab({ plans }: { plans: AdminPlanRow[] }) {
           );
         })}
       </div>
+        </>
+      )}
 
       {/* Rich Multi-Section Create / Edit Plan Modal */}
       <ModalDialog

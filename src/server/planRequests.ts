@@ -28,6 +28,14 @@ export async function ensurePlanRequestsTable(): Promise<void> {
       reviewed_at TIMESTAMP
     )
   `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS platform_upi_config (
+      id INTEGER PRIMARY KEY,
+      upi_id TEXT NOT NULL DEFAULT 'restocraft@upi',
+      payee_name TEXT NOT NULL DEFAULT 'RestoCraft',
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    )
+  `);
   ensured = true;
 }
 
@@ -35,11 +43,47 @@ export async function resolvePlatformUpiConfig(): Promise<{
   upiId: string;
   payeeName: string;
 }> {
+  await ensurePlanRequestsTable();
   const settings = await getPlatformSettings();
+  const fallbackPayee = String(settings.brandName || 'RestoCraft').trim() || 'RestoCraft';
   const envUpi = String(process.env.PLATFORM_UPI_ID || process.env.UPI_ID || '').trim();
-  const upiId = envUpi || 'restocraft@upi';
-  const payeeName = String(settings.brandName || 'RestoCraft').trim() || 'RestoCraft';
-  return { upiId, payeeName };
+  try {
+    const res = await db.execute(
+      sql`SELECT upi_id, payee_name FROM platform_upi_config WHERE id = 1 LIMIT 1`
+    );
+    const rows = Array.isArray((res as any)?.rows)
+      ? (res as any).rows
+      : Array.isArray(res)
+      ? res
+      : [];
+    if (rows[0]?.upi_id) {
+      return {
+        upiId: String(rows[0].upi_id).trim(),
+        payeeName: String(rows[0].payee_name || fallbackPayee).trim() || fallbackPayee,
+      };
+    }
+  } catch {
+    // fallback below
+  }
+  return { upiId: envUpi || 'restocraft@upi', payeeName: fallbackPayee };
+}
+
+export async function savePlatformUpiConfig(params: {
+  upiId: string;
+  payeeName: string;
+}): Promise<{ upiId: string; payeeName: string }> {
+  await ensurePlanRequestsTable();
+  const cleanUpi = params.upiId.trim().toLowerCase();
+  const cleanPayee = params.payeeName.trim() || 'RestoCraft';
+  await db.execute(sql`
+    INSERT INTO platform_upi_config (id, upi_id, payee_name, updated_at)
+    VALUES (1, ${cleanUpi}, ${cleanPayee}, NOW())
+    ON CONFLICT (id) DO UPDATE
+      SET upi_id = EXCLUDED.upi_id,
+          payee_name = EXCLUDED.payee_name,
+          updated_at = NOW()
+  `);
+  return { upiId: cleanUpi, payeeName: cleanPayee };
 }
 
 export function buildUpiPayUri(params: {

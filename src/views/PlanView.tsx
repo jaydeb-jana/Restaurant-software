@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowUpRight,
   Check,
   ChevronDown,
   Clock,
@@ -506,8 +507,12 @@ export function PlanView({
                     </>
                   ) : (
                     <>
-                      <QrCode className="w-3.5 h-3.5" />
-                      <span>Switch to {p.name}</span>
+                      <span>
+                        {plan && p.monthlyPriceInr > plan.monthlyPriceInr
+                          ? `Upgrade to ${p.name}`
+                          : `Choose ${p.name}`}
+                      </span>
+                      <ArrowUpRight className="w-4 h-4" />
                     </>
                   )}
                 </button>

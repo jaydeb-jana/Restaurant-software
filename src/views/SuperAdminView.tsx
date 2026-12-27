@@ -92,8 +92,7 @@ export function SuperAdminView({
   const { summary, tenants, plans, tickets, auditLogs, settings } = data;
   const totalInboxCount = summary.openSupportTickets;
 
-  // Exclude Super Admin's own home workspace from customer shop metrics & listings
-  const customerTenants = tenants.filter((t) => t.id !== homeTenantId);
+  const customerTenants = tenants;
   const customerActiveCount = customerTenants.filter((t) => t.status === 'active').length;
   const customerSuspendedCount = customerTenants.filter(
     (t) => t.status === 'suspended' || t.status === 'expired'

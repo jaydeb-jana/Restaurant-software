@@ -115,11 +115,7 @@ export function AdminShopsTab({
     setPlanTarget(t);
   }
 
-  // Exclude the Super Admin's own home workspace from the Shops directory
-  const visibleTenants = useMemo(
-    () => tenants.filter((t) => t.id !== homeTenantId),
-    [tenants, homeTenantId]
-  );
+  const visibleTenants = tenants;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

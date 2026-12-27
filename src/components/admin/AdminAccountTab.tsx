@@ -17,6 +17,7 @@ import {
 import { apiFetch } from '../../lib/api';
 import { useAppStore } from '../../store/useAppStore';
 import { SkeletonStudioForm } from '../ui/Skeletons';
+import { InlineForgotPassword } from '../auth/InlineForgotPassword';
 import {
   capitalize,
   formatAuditAction,
@@ -46,6 +47,7 @@ export function AdminAccountTab() {
   const [showPasswords, setShowPasswords] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
+  const [forgotMode, setForgotMode] = useState(false);
 
   useEffect(() => {
     if (!data?.admin) return;
@@ -475,70 +477,103 @@ export function AdminAccountTab() {
           <div className="space-y-3.5">
             {admin.hasPassword && (
               <div>
-                <label
-                  htmlFor="admin-current-pw"
-                  className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
-                >
-                  Current Password
-                </label>
-                <input
-                  id="admin-current-pw"
-                  type={showPasswords ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-slate-100/20"
-                />
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label
+                    htmlFor="admin-current-pw"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300"
+                  >
+                    Current Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasswordError('');
+                      setPasswordSuccess('');
+                      setForgotMode((prev) => !prev);
+                    }}
+                    className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200 hover:underline"
+                  >
+                    {forgotMode ? 'Use current password' : 'Forgot password?'}
+                  </button>
+                </div>
+                {!forgotMode && (
+                  <input
+                    id="admin-current-pw"
+                    type={showPasswords ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter current password"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-slate-100/20"
+                  />
+                )}
               </div>
             )}
 
-            <div>
-              <label
-                htmlFor="admin-new-pw"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
-              >
-                New Password
-              </label>
-              <input
-                id="admin-new-pw"
-                type={showPasswords ? 'text' : 'password'}
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-slate-100/20"
+            {forgotMode ? (
+              <InlineForgotPassword
+                identifier={admin.email || admin.phone || ''}
+                accent="slate"
+                onCancel={() => setForgotMode(false)}
+                onSuccess={() => {
+                  setForgotMode(false);
+                  setCurrentPassword('');
+                  setNewPassword('');
+                  setConfirmPassword('');
+                  setPasswordSuccess('Password reset successfully.');
+                  queryClient.invalidateQueries({ queryKey: ['super-admin-account'] });
+                }}
               />
-            </div>
+            ) : (
+              <>
+                <div>
+                  <label
+                    htmlFor="admin-new-pw"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+                  >
+                    New Password
+                  </label>
+                  <input
+                    id="admin-new-pw"
+                    type={showPasswords ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Minimum 8 characters"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-slate-100/20"
+                  />
+                </div>
 
-            <div>
-              <label
-                htmlFor="admin-confirm-pw"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
-              >
-                Confirm New Password
-              </label>
-              <input
-                id="admin-confirm-pw"
-                type={showPasswords ? 'text' : 'password'}
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter new password"
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-slate-100/20"
-              />
-            </div>
-          </div>
+                <div>
+                  <label
+                    htmlFor="admin-confirm-pw"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+                  >
+                    Confirm New Password
+                  </label>
+                  <input
+                    id="admin-confirm-pw"
+                    type={showPasswords ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-slate-100/20"
+                  />
+                </div>
 
-          <div className="pt-2 flex items-center justify-end">
-            <button
-              type="submit"
-              disabled={passwordMutation.isPending || !newPassword || !confirmPassword}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>{passwordMutation.isPending ? 'Updating...' : 'Update Password'}</span>
-            </button>
+                <div className="pt-2 flex items-center justify-end">
+                  <button
+                    type="submit"
+                    disabled={passwordMutation.isPending || !newPassword || !confirmPassword}
+                    className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>{passwordMutation.isPending ? 'Updating...' : 'Update Password'}</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </form>
       </div>

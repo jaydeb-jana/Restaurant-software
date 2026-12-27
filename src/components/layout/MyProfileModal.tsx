@@ -14,6 +14,7 @@ import { apiFetch } from '../../lib/api';
 import { getRoleMeta } from '../../lib/team-roles';
 import { useAppStore } from '../../store/useAppStore';
 import { ModalDialog, SkeletonBlock } from '../ui/Primitives';
+import { InlineForgotPassword } from '../auth/InlineForgotPassword';
 
 interface SelfProfile {
   id: number;
@@ -75,6 +76,7 @@ export function MyProfileModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<'profile' | 'password'>('profile');
+  const [forgotMode, setForgotMode] = useState(false);
 
   // Profile fields
   const [fullName, setFullName] = useState('');
@@ -387,6 +389,19 @@ export function MyProfileModal({
               </button>
             </div>
           </form>
+        ) : forgotMode ? (
+          <InlineForgotPassword
+            identifier={profile?.email || firebaseUser?.email || profile?.phone || ''}
+            accent="amber"
+            onCancel={() => setForgotMode(false)}
+            onSuccess={() => {
+              setForgotMode(false);
+              setCurrentPassword('');
+              setNewPassword('');
+              setConfirmPassword('');
+              queryClient.invalidateQueries({ queryKey: ['my-profile'] });
+            }}
+          />
         ) : (
           <form
             onSubmit={(e) => {
@@ -417,9 +432,21 @@ export function MyProfileModal({
             <div className="space-y-3">
               {profile?.hasPassword && (
                 <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1">
-                    Current Password
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                      Current Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasswordError('');
+                        setForgotMode(true);
+                      }}
+                      className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-400 hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
                   <div className="relative">
                     <input
                       type={showCurrent ? 'text' : 'password'}

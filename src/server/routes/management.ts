@@ -36,9 +36,10 @@ import {
   customerComplaints,
   customerWalletTransactions,
   customerDeviceRestrictions,
+  customerQrScans,
 } from '../../db/schema.ts';
 import crypto from 'crypto';
-import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { fireAutoBroadcastForTenant } from '../autoBroadcastService.ts';
 import {
   AuthedRequest,
@@ -47,6 +48,7 @@ import {
   requirePermission,
   requireRoles,
 } from '../../middleware/auth.ts';
+import { ensureCustomerQrScansTable } from '../customerAccess.ts';
 import { findDuplicatePhoneAccount } from '../lib/phoneUniqueness.ts';
 import {
   calculateRecipeFoodCostPercent,
@@ -2484,6 +2486,109 @@ const readOnlyCustomerDetailsGuard = (_req: AuthedRequest, res: import('express'
       'Customer personal details are read-only for restaurant owners. Only wallet balance can be updated.',
   });
 };
+
+// GET /api/crm/customers/:id/qr-scans — full date-grouped QR scan history per customer & device
+managementRouter.get(
+  '/crm/customers/:id/qr-scans',
+  requireAnyPermission(['crm:manage', 'analytics:view']),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const customerId = Number(req.params.id);
+      if (!Number.isFinite(customerId) || customerId <= 0) {
+        return res.status(400).json({ error: 'Invalid customer ID.' });
+      }
+
+      const [cust] = await db
+        .select({
+          id: customers.id,
+          lastDeviceId: customers.lastDeviceId,
+        })
+        .from(customers)
+        .where(and(eq(customers.id, customerId), eq(customers.tenantId, tenantId)))
+        .limit(1);
+
+      if (!cust) {
+        return res.status(404).json({ error: 'Customer not found.' });
+      }
+
+      await ensureCustomerQrScansTable();
+
+      const devId = (cust.lastDeviceId || '').trim();
+      const rows = await db
+        .select()
+        .from(customerQrScans)
+        .where(
+          and(
+            eq(customerQrScans.tenantId, tenantId),
+            devId
+              ? sql`(${customerQrScans.customerId} = ${customerId} OR ${customerQrScans.deviceId} = ${devId})`
+              : eq(customerQrScans.customerId, customerId)
+          )
+        )
+        .orderBy(desc(customerQrScans.createdAt))
+        .limit(200);
+
+      const tableCounts = new Map<
+        string,
+        { tableLabel: string; zoneName: string; qrMode: string; count: number; lastScannedAt: string }
+      >();
+      const deviceCounts = new Map<
+        string,
+        { deviceId: string; deviceName: string; count: number; lastScannedAt: string }
+      >();
+
+      for (const r of rows) {
+        const createdIso = new Date(r.createdAt).toISOString();
+        const tKey = `${r.tableLabel || 'Area'}::${r.zoneName || ''}`;
+        const tPrev = tableCounts.get(tKey) || {
+          tableLabel: r.tableLabel || 'Area QR',
+          zoneName: r.zoneName || '',
+          qrMode: r.qrMode || 'table',
+          count: 0,
+          lastScannedAt: createdIso,
+        };
+        tPrev.count += 1;
+        if (createdIso > tPrev.lastScannedAt) tPrev.lastScannedAt = createdIso;
+        tableCounts.set(tKey, tPrev);
+
+        const dKey = r.deviceId || r.deviceName || 'unknown';
+        const dPrev = deviceCounts.get(dKey) || {
+          deviceId: r.deviceId || '',
+          deviceName: r.deviceName || 'Unknown Device',
+          count: 0,
+          lastScannedAt: createdIso,
+        };
+        dPrev.count += 1;
+        if (createdIso > dPrev.lastScannedAt) dPrev.lastScannedAt = createdIso;
+        deviceCounts.set(dKey, dPrev);
+      }
+
+      res.json({
+        totalScans: rows.length,
+        uniqueTablesCount: tableCounts.size,
+        uniqueDevicesCount: deviceCounts.size,
+        tableStats: Array.from(tableCounts.values()).sort((a, b) => b.count - a.count),
+        deviceStats: Array.from(deviceCounts.values()).sort((a, b) => b.count - a.count),
+        scans: rows.map((r) => ({
+          id: r.id,
+          qrToken: r.qrToken,
+          qrMode: r.qrMode,
+          tableId: r.tableId,
+          tableLabel: r.tableLabel,
+          zoneName: r.zoneName,
+          deviceId: r.deviceId,
+          deviceName: r.deviceName,
+          ipAddress: r.ipAddress,
+          createdAt: new Date(r.createdAt).toISOString(),
+        })),
+      });
+    } catch (error) {
+      console.error('Failed to load customer QR scans:', error);
+      res.status(500).json({ error: 'Failed to load QR scan history.' });
+    }
+  }
+);
 
 managementRouter.patch('/crm/customers/:id', readOnlyCustomerDetailsGuard);
 managementRouter.put('/crm/customers/:id', readOnlyCustomerDetailsGuard);

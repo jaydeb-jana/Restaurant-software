@@ -1,8 +1,139 @@
 import type { Request } from 'express';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { customerDeviceRestrictions, customers } from '../db/schema.ts';
+import { customerDeviceRestrictions, customerQrScans, customers } from '../db/schema.ts';
 import { extractRequestAuditMeta } from './auditLog.ts';
+
+let qrScansTableReady: Promise<void> | null = null;
+
+export async function ensureCustomerQrScansTable(): Promise<void> {
+  if (!qrScansTableReady) {
+    qrScansTableReady = db
+      .execute(sql`
+        CREATE TABLE IF NOT EXISTS customer_qr_scans (
+          id SERIAL PRIMARY KEY,
+          tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+          branch_id INTEGER REFERENCES branches(id) ON DELETE SET NULL,
+          customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+          qr_token TEXT NOT NULL,
+          qr_mode TEXT NOT NULL DEFAULT 'table',
+          table_id INTEGER REFERENCES dining_tables(id) ON DELETE SET NULL,
+          table_label TEXT NOT NULL DEFAULT '',
+          zone_name TEXT NOT NULL DEFAULT '',
+          device_id TEXT NOT NULL DEFAULT '',
+          device_name TEXT NOT NULL DEFAULT '',
+          ip_address TEXT NOT NULL DEFAULT '',
+          user_agent TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+      `)
+      .then(() =>
+        db.execute(sql`
+          CREATE INDEX IF NOT EXISTS idx_customer_qr_scans_tenant_cust
+          ON customer_qr_scans (tenant_id, customer_id, created_at DESC);
+        `)
+      )
+      .then(() =>
+        db.execute(sql`
+          CREATE INDEX IF NOT EXISTS idx_customer_qr_scans_tenant_device
+          ON customer_qr_scans (tenant_id, device_id, created_at DESC);
+        `)
+      )
+      .then(() => undefined)
+      .catch((err) => {
+        qrScansTableReady = null;
+        console.warn('ensureCustomerQrScansTable skipped:', err);
+      });
+  }
+  await qrScansTableReady;
+}
+
+/**
+ * Logs every real QR scan event (table/area QR, device model/browser, device ID, IP, timestamp).
+ * Automatically associates the scan with a known customer if their deviceId matches.
+ */
+export async function recordCustomerQrScan(params: {
+  tenantId: number;
+  branchId?: number | null;
+  qrToken: string;
+  qrMode: 'table' | 'zone';
+  tableId?: number | null;
+  tableLabel?: string;
+  zoneName?: string;
+  customerId?: number | null;
+  req: Request;
+}): Promise<void> {
+  try {
+    await ensureCustomerQrScansTable();
+    const deviceId = extractClientDeviceId(params.req);
+    const auditMeta = extractRequestAuditMeta(params.req);
+    const deviceName = (auditMeta.deviceInfo?.model && auditMeta.deviceInfo?.browser
+      ? `${auditMeta.deviceInfo.model} · ${auditMeta.deviceInfo.browser}`
+      : auditMeta.deviceLabel || auditMeta.deviceInfo?.model || ''
+    ).slice(0, 120);
+    const ipAddress = (auditMeta.ipAddress || '').slice(0, 80);
+    const userAgent = String(params.req.headers['user-agent'] || '').slice(0, 280);
+
+    let resolvedCustomerId = params.customerId || null;
+    if (!resolvedCustomerId && deviceId) {
+      const [matched] = await db
+        .select({ id: customers.id })
+        .from(customers)
+        .where(
+          and(
+            eq(customers.tenantId, params.tenantId),
+            eq(customers.lastDeviceId, deviceId)
+          )
+        )
+        .limit(1);
+      if (matched) resolvedCustomerId = matched.id;
+    }
+
+    await db.insert(customerQrScans).values({
+      tenantId: params.tenantId,
+      branchId: params.branchId || null,
+      customerId: resolvedCustomerId,
+      qrToken: String(params.qrToken || '').slice(0, 120),
+      qrMode: params.qrMode === 'zone' ? 'zone' : 'table',
+      tableId: params.tableId || null,
+      tableLabel: String(params.tableLabel || '').slice(0, 60),
+      zoneName: String(params.zoneName || '').slice(0, 80),
+      deviceId,
+      deviceName,
+      ipAddress,
+      userAgent,
+    });
+  } catch (err) {
+    console.warn('recordCustomerQrScan skipped:', err);
+  }
+}
+
+/**
+ * Links any previously anonymous QR scans from the same deviceId to this signed-in customer.
+ */
+export async function attributeRecentDeviceScansToCustomer(
+  tenantId: number,
+  customerId: number,
+  req: Request
+): Promise<void> {
+  try {
+    const deviceId = extractClientDeviceId(req);
+    if (!deviceId) return;
+    await ensureCustomerQrScansTable();
+    await db
+      .update(customerQrScans)
+      .set({ customerId })
+      .where(
+        and(
+          eq(customerQrScans.tenantId, tenantId),
+          eq(customerQrScans.deviceId, deviceId),
+          isNull(customerQrScans.customerId)
+        )
+      );
+  } catch (err) {
+    console.warn('attributeRecentDeviceScansToCustomer skipped:', err);
+  }
+}
 
 export type CustomerBlockScope = 'account' | 'device' | 'both';
 

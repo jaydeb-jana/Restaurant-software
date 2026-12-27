@@ -55,9 +55,11 @@ import {
 } from '../../lib/qr-area-helpers.ts';
 import { normalizeTableShapeSpec } from '../../lib/table-geometry.ts';
 import {
+  attributeRecentDeviceScansToCustomer,
   checkCustomerRestriction,
   extractClientDeviceId,
   recordCustomerDeviceTouch,
+  recordCustomerQrScan,
 } from '../customerAccess.ts';
 import {
   createNotification,
@@ -925,6 +927,18 @@ operationsRouter.get('/qr/:token', async (req, res) => {
         };
       });
 
+    // Record every real QR scan asynchronously (non-blocking) with device, table, area & IP
+    void recordCustomerQrScan({
+      tenantId: tenant.id,
+      branchId: branch.id,
+      qrToken: req.params.token,
+      qrMode: target.kind === 'zone' ? 'zone' : 'table',
+      tableId: target.table?.id || null,
+      tableLabel: target.table?.tableNumber || '',
+      zoneName: target.zone?.name || target.table?.zone || '',
+      req,
+    });
+
     res.json({
       qrMode: target.kind,
       tenant: {
@@ -1073,6 +1087,7 @@ operationsRouter.get('/qr/:token/customer-history', async (req, res) => {
     }
 
     const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+    void attributeRecentDeviceScansToCustomer(target.tenantId, customerRecord.id, req);
 
     const [customerOrders, complaintRows, walletRows] = await Promise.all([
       db
@@ -1168,6 +1183,7 @@ operationsRouter.patch('/qr/:token/customer-profile', async (req, res) => {
     }
 
     const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+    void attributeRecentDeviceScansToCustomer(target.tenantId, customerRecord.id, req);
     const restriction = await checkCustomerRestriction({
       tenantId: target.tenantId,
       customerId: customerRecord.id,
@@ -1250,6 +1266,7 @@ operationsRouter.get('/qr/:token/complaints', async (req, res) => {
     }
 
     const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+    void attributeRecentDeviceScansToCustomer(target.tenantId, customerRecord.id, req);
     const rows = await db
       .select()
       .from(customerComplaints)
@@ -1296,6 +1313,7 @@ operationsRouter.post('/qr/:token/complaints', async (req, res) => {
     }
 
     const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+    void attributeRecentDeviceScansToCustomer(target.tenantId, customerRecord.id, req);
     const restriction = await checkCustomerRestriction({
       tenantId: target.tenantId,
       customerId: customerRecord.id,
@@ -1550,6 +1568,7 @@ operationsRouter.post('/qr/:token/order', async (req: AuthedRequest, res) => {
     }
 
     const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+    void attributeRecentDeviceScansToCustomer(target.tenantId, customerRecord.id, req);
     const currentWalletInr = roundInr(Math.max(0, Number(customerRecord.walletBalanceInr || 0)));
 
     if (

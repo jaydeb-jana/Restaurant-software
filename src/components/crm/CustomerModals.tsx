@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -12,6 +12,7 @@ import {
   IndianRupee,
   Lock,
   MessageSquareWarning,
+  QrCode,
   ReceiptText,
   ShieldAlert,
   ShieldCheck,
@@ -1553,7 +1554,64 @@ export function ComplaintControlModal({
 /* -------------------------------------------------------------------------- */
 /* 4. PER-USER ACTIVITY MODAL (Everything This Specific User Has Done)        */
 /* -------------------------------------------------------------------------- */
-type UserActivityTab = 'orders' | 'complaints' | 'wallet' | 'feedback';
+type UserActivityTab = 'orders' | 'qr_scans' | 'complaints' | 'wallet' | 'feedback';
+
+interface CustomerQrScanItem {
+  id: number;
+  qrToken: string;
+  qrMode: string;
+  tableId: number | null;
+  tableLabel: string;
+  zoneName: string;
+  deviceId: string;
+  deviceName: string;
+  ipAddress: string;
+  createdAt: string;
+}
+
+interface CustomerQrScansResponse {
+  totalScans: number;
+  uniqueTablesCount: number;
+  uniqueDevicesCount: number;
+  tableStats: Array<{
+    tableLabel: string;
+    zoneName: string;
+    qrMode: string;
+    count: number;
+    lastScannedAt: string;
+  }>;
+  deviceStats: Array<{
+    deviceId: string;
+    deviceName: string;
+    count: number;
+    lastScannedAt: string;
+  }>;
+  scans: CustomerQrScanItem[];
+}
+
+function formatDateHeading(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString('en-IN', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+function formatTimeOnly(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
 
 function formatTableLabelSafe(tableLabel: string, zoneName: string): string {
   const formattedTable = tableLabel
@@ -1582,6 +1640,29 @@ export function UserActivityModal({
   onClose: () => void;
 }) {
   const [section, setSection] = useState<UserActivityTab>('orders');
+
+  const qrScansQuery = useQuery<CustomerQrScansResponse>({
+    queryKey: ['crm-customer-qr-scans', customer?.id],
+    queryFn: () => apiFetch(`/api/crm/customers/${customer!.id}/qr-scans`),
+    enabled: Boolean(customer?.id),
+  });
+
+  const userQrScans = qrScansQuery.data?.scans || [];
+  const totalQrScans = qrScansQuery.data?.totalScans ?? 0;
+
+  const groupedScansByDate = React.useMemo(() => {
+    const groups = new Map<string, { heading: string; items: CustomerQrScanItem[] }>();
+    for (const scan of userQrScans) {
+      const dateKey = String(scan.createdAt || '').slice(0, 10) || 'unknown';
+      const existing = groups.get(dateKey) || {
+        heading: formatDateHeading(scan.createdAt),
+        items: [],
+      };
+      existing.items.push(scan);
+      groups.set(dateKey, existing);
+    }
+    return Array.from(groups.entries());
+  }, [userQrScans]);
 
   const userOrders = customer
     ? orders.filter((o) => matchesSelectedCustomer(o, customer))
@@ -1619,6 +1700,12 @@ export function UserActivityModal({
       label: 'Orders',
       count: userOrders.length,
       icon: <ReceiptText className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'qr_scans',
+      label: 'QR Scans',
+      count: totalQrScans,
+      icon: <QrCode className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'complaints',
@@ -1682,8 +1769,8 @@ export function UserActivityModal({
             </div>
           </div>
 
-          {/* 2x2 Mobile / 4-col Desktop Activity Section Selector (Zero Cutoff) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {/* 2x2 Mobile / 5-col Desktop Activity Section Selector */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {sectionTabs.map((t) => {
               const active = section === t.id;
               return (
@@ -1764,6 +1851,143 @@ export function UserActivityModal({
                     </div>
                   </div>
                 ))
+              ))}
+
+            {section === 'qr_scans' &&
+              (qrScansQuery.isLoading ? (
+                <div className="py-10 text-center text-xs text-stone-500">
+                  Loading QR scan history...
+                </div>
+              ) : userQrScans.length === 0 ? (
+                <div className="py-10 text-center space-y-1.5">
+                  <QrCode className="w-7 h-7 text-stone-300 dark:text-stone-600 mx-auto" />
+                  <p className="text-sm font-medium text-stone-600 dark:text-stone-300">
+                    No QR scans recorded yet
+                  </p>
+                  <p className="text-xs text-stone-400">
+                    Every future QR scan from {customer.fullName}&apos;s device will appear here grouped by date.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Summary KPI Strip */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 px-3 py-2 text-center">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Total Scans
+                      </div>
+                      <div className="font-mono-num text-base font-bold text-stone-900 dark:text-stone-100 mt-0.5">
+                        {qrScansQuery.data?.totalScans || 0}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 px-3 py-2 text-center">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Tables Visited
+                      </div>
+                      <div className="font-mono-num text-base font-bold text-amber-800 dark:text-amber-400 mt-0.5">
+                        {qrScansQuery.data?.uniqueTablesCount || 0}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 px-3 py-2 text-center">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Devices
+                      </div>
+                      <div className="font-mono-num text-base font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                        {qrScansQuery.data?.uniqueDevicesCount || 0}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Table & Device Count Pills */}
+                  {((qrScansQuery.data?.tableStats?.length || 0) > 0 ||
+                    (qrScansQuery.data?.deviceStats?.length || 0) > 0) && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(qrScansQuery.data?.tableStats || []).slice(0, 6).map((ts, idx) => (
+                        <span
+                          key={`tbl-${idx}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 text-[11px] font-semibold text-amber-900 dark:text-amber-300"
+                        >
+                          <QrCode className="w-3 h-3 shrink-0" />
+                          <span>
+                            {formatTableLabelSafe(ts.tableLabel, ts.zoneName) || 'Area QR'}
+                          </span>
+                          <span className="font-mono-num opacity-75">×{ts.count}</span>
+                        </span>
+                      ))}
+                      {(qrScansQuery.data?.deviceStats || []).slice(0, 4).map((ds, idx) => (
+                        <span
+                          key={`dev-${idx}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-[11px] font-medium text-stone-700 dark:text-stone-200"
+                        >
+                          <Smartphone className="w-3 h-3 shrink-0 text-stone-500" />
+                          <span className="truncate max-w-[160px]">{ds.deviceName}</span>
+                          <span className="font-mono-num opacity-75">×{ds.count}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Date-Grouped Scan Timeline */}
+                  <div className="space-y-4">
+                    {groupedScansByDate.map(([dateKey, group]) => (
+                      <div key={dateKey} className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 pb-1 border-b border-stone-200/70 dark:border-stone-800">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                            {group.heading}
+                          </span>
+                          <span className="font-mono-num text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
+                            {group.items.length} {group.items.length === 1 ? 'scan' : 'scans'}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {group.items.map((scan) => (
+                            <div
+                              key={scan.id}
+                              className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] px-3.5 py-2.5 flex items-start justify-between gap-3 text-xs"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-semibold text-stone-900 dark:text-stone-100">
+                                    {formatTableLabelSafe(scan.tableLabel, scan.zoneName) ||
+                                      'Area QR'}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${
+                                      scan.qrMode === 'zone'
+                                        ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    {scan.qrMode === 'zone' ? 'Area QR' : 'Table QR'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 flex-wrap text-[11px] text-stone-500 dark:text-stone-400">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Smartphone className="w-3 h-3 shrink-0" />
+                                    {scan.deviceName || 'Unknown device'}
+                                  </span>
+                                  {scan.deviceId && (
+                                    <span className="font-mono-num text-[10px] text-stone-400">
+                                      ID: {scan.deviceId.slice(0, 10)}…
+                                    </span>
+                                  )}
+                                  {scan.ipAddress && (
+                                    <span className="font-mono-num text-[10px] text-stone-400">
+                                      · {scan.ipAddress}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="font-mono-num text-[11px] font-semibold text-stone-500 dark:text-stone-400 shrink-0 whitespace-nowrap">
+                                {formatTimeOnly(scan.createdAt)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               ))}
 
             {section === 'complaints' &&

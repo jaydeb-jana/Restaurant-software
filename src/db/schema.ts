@@ -1130,3 +1130,22 @@ export const customerDeviceRestrictions = pgTable('customer_device_restrictions'
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+export const customerQrScans = pgTable('customer_qr_scans', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id')
+    .references(() => tenants.id, { onDelete: 'cascade' })
+    .notNull(),
+  branchId: integer('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+  customerId: integer('customer_id').references(() => customers.id, { onDelete: 'set null' }),
+  qrToken: text('qr_token').notNull(),
+  qrMode: text('qr_mode').notNull().default('table'), // table | zone
+  tableId: integer('table_id').references(() => diningTables.id, { onDelete: 'set null' }),
+  tableLabel: text('table_label').notNull().default(''),
+  zoneName: text('zone_name').notNull().default(''),
+  deviceId: text('device_id').notNull().default(''),
+  deviceName: text('device_name').notNull().default(''),
+  ipAddress: text('ip_address').notNull().default(''),
+  userAgent: text('user_agent').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

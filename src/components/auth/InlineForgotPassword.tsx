@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, MessageCircle } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 
 interface InlineForgotPasswordProps {
@@ -74,7 +74,7 @@ export function InlineForgotPassword({
         otpData.maskedPhone || lookupData.profile?.maskedPhone || lookupData.profile?.maskedEmail || identifier
       );
       setStep('otp');
-      addToast({ type: 'success', title: 'Verification code sent' });
+      addToast({ type: 'success', title: 'WhatsApp OTP sent' });
     } catch {
       setError('Network error. Please try again.');
     } finally {
@@ -171,16 +171,17 @@ export function InlineForgotPassword({
 
       {step === 'confirm' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 p-3.5 flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-white dark:bg-stone-800 border border-stone-200/80 dark:border-stone-700 flex items-center justify-center shrink-0 text-stone-600 dark:text-stone-300">
-              <Mail className="w-4 h-4" />
+          <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-3.5 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <MessageCircle className="w-4.5 h-4.5" />
             </div>
             <div className="min-w-0">
               <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-                Reset via Verification Code
+                Reset via WhatsApp OTP
               </div>
-              <p className="text-[11.5px] text-stone-500 dark:text-stone-400 mt-0.5 leading-snug break-all">
-                We’ll verify your identity for <strong className="text-stone-700 dark:text-stone-200">{identifier}</strong> without needing your current password.
+              <p className="text-[11.5px] text-stone-600 dark:text-stone-400 mt-0.5 leading-snug break-all">
+                We’ll send a 6-digit OTP on WhatsApp for{' '}
+                <strong className="text-stone-800 dark:text-stone-200">{identifier}</strong> without needing your current password.
               </p>
             </div>
           </div>
@@ -197,10 +198,10 @@ export function InlineForgotPassword({
               type="button"
               disabled={busy}
               onClick={() => void handleSendOtp()}
-              className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-semibold disabled:opacity-60 ${primaryBtn}`}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-60 transition-colors"
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{busy ? 'Sending...' : 'Send Verification Code'}</span>
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>{busy ? 'Sending...' : 'Send WhatsApp OTP'}</span>
             </button>
           </div>
         </div>
@@ -208,9 +209,9 @@ export function InlineForgotPassword({
 
       {step === 'otp' && (
         <form onSubmit={handleVerifyOtp} className="space-y-4">
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
-              Enter the 6-digit verification code sent for{' '}
+              Enter the 6-digit <strong className="text-emerald-700 dark:text-emerald-400">WhatsApp OTP</strong> sent to{' '}
               <span className="font-semibold font-mono-num">{maskedTarget}</span>.
             </p>
             <input
@@ -232,7 +233,7 @@ export function InlineForgotPassword({
               disabled={busy}
               className="h-9 px-3.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800"
             >
-              Resend Code
+              Resend OTP
             </button>
             <button
               type="submit"
@@ -240,7 +241,7 @@ export function InlineForgotPassword({
               className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-semibold disabled:opacity-60 ${primaryBtn}`}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{busy ? 'Verifying...' : 'Verify Code'}</span>
+              <span>{busy ? 'Verifying...' : 'Verify OTP'}</span>
             </button>
           </div>
         </form>

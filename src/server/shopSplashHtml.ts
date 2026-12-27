@@ -95,7 +95,7 @@ export function injectShopBrandSplashHtml(html: string, brand: ShopBootBrand): s
   }
 
   updated = updated.replace(
-    /<div id="root">[\s\S]*?<\/div>\s*(?=<script\s+type="module")/i,
+    /<div id="root">[\s\S]*?(?=<script\s+type="module")/i,
     `<div id="root">\n      ${splashHtml}\n    </div>\n    `
   );
 

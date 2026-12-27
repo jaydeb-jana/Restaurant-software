@@ -460,10 +460,18 @@ function AuthenticatedWorkspace() {
         }
         qc.invalidateQueries({ queryKey: ['bootstrap'] });
         qc.invalidateQueries({ queryKey: ['dashboard'] });
+        qc.invalidateQueries({ queryKey: ['analytics'] });
+        qc.invalidateQueries({ queryKey: ['payment-gateways'] });
+        qc.invalidateQueries({ queryKey: ['whatsapp'] });
+        qc.invalidateQueries({ queryKey: ['whatsflow'] });
+        qc.invalidateQueries({ queryKey: ['shop-subdomains'] });
+        qc.invalidateQueries({ queryKey: ['team-members'] });
         invalidateOrders();
         invalidateTables();
         invalidateMenu();
         invalidateCrm();
+        invalidateInventory();
+        invalidateFinance();
         invalidateNotifications();
       }
     };

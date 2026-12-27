@@ -1926,7 +1926,7 @@ managementRouter.delete('/menu/categories/:id', requirePermission('menu:manage')
   }
 });
 
-managementRouter.post('/menu/items/:id/recipes', requireRoles(['manager', 'chef']), async (req: AuthedRequest, res) => {
+managementRouter.post('/menu/items/:id/recipes', requireAnyPermission(['menu:manage', 'kitchen:cook']), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const menuItemId = Number(req.params.id);
@@ -2007,7 +2007,7 @@ managementRouter.get('/inventory', async (req: AuthedRequest, res) => {
 
 managementRouter.post(
   '/inventory/items',
-  requireRoles(['manager', 'inventory_manager']),
+  requireAnyPermission(['menu:manage', 'kitchen:cook']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2066,7 +2066,7 @@ managementRouter.post(
 // Auditable Stock Adjustment / Purchase Receive / Wastage
 managementRouter.post(
   '/inventory/items/:id/adjust',
-  requireRoles(['manager', 'inventory_manager', 'chef']),
+  requireAnyPermission(['menu:manage', 'kitchen:cook']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2150,7 +2150,7 @@ managementRouter.post(
 
 managementRouter.post(
   '/inventory/purchase-orders/:id/receive',
-  requireRoles(['manager', 'inventory_manager']),
+  requireAnyPermission(['menu:manage', 'kitchen:cook']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2201,7 +2201,7 @@ managementRouter.post(
   }
 );
 
-managementRouter.post('/inventory/suppliers', requireRoles(['manager', 'inventory_manager']), async (req: AuthedRequest, res) => {
+managementRouter.post('/inventory/suppliers', requireAnyPermission(['menu:manage', 'kitchen:cook']), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -2332,7 +2332,7 @@ managementRouter.get('/expenses', async (req: AuthedRequest, res) => {
 
 managementRouter.post(
   '/expenses',
-  requireRoles(['manager', 'accountant', 'cashier']),
+  requireAnyPermission(['payments:collect', 'payments:refund', 'analytics:view']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2368,7 +2368,7 @@ managementRouter.post(
 
 managementRouter.patch(
   '/expenses/:id',
-  requireRoles(['manager', 'accountant', 'cashier']),
+  requireAnyPermission(['payments:collect', 'payments:refund', 'analytics:view']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2422,7 +2422,7 @@ managementRouter.patch(
 
 managementRouter.delete(
   '/expenses/:id',
-  requireRoles(['manager', 'accountant']),
+  requireAnyPermission(['payments:refund', 'analytics:view']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2449,7 +2449,7 @@ managementRouter.delete(
 
 managementRouter.post(
   '/financials/expenses',
-  requireRoles(['manager', 'accountant', 'cashier']),
+  requireAnyPermission(['payments:collect', 'payments:refund', 'analytics:view']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2477,7 +2477,7 @@ managementRouter.post(
 
 managementRouter.post(
   '/financials/cash-register/close',
-  requireRoles(['manager', 'cashier', 'accountant']),
+  requireAnyPermission(['payments:collect', 'payments:refund']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2510,7 +2510,7 @@ managementRouter.post(
 
 managementRouter.post(
   '/financials/cash-register/open',
-  requireRoles(['manager', 'cashier']),
+  requireAnyPermission(['payments:collect', 'payments:refund']),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2849,7 +2849,7 @@ managementRouter.get('/crm', async (req: AuthedRequest, res) => {
 
 managementRouter.patch(
   '/crm/complaints/:id',
-  requireRoles(['owner', 'manager']),
+  requirePermission('crm:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -2917,7 +2917,7 @@ managementRouter.patch(
 
 managementRouter.get(
   '/crm/customers/:id/details',
-  requireRoles(['owner', 'manager', 'cashier']),
+  requirePermission('crm:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -3186,7 +3186,7 @@ managementRouter.post('/crm/customers', async (req: AuthedRequest, res) => {
 
 managementRouter.post(
   '/crm/customers/:id/wallet',
-  requireRoles(['owner', 'manager', 'cashier']),
+  requirePermission('crm:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -3293,7 +3293,7 @@ managementRouter.post(
 
 managementRouter.patch(
   '/crm/customers/:id/rank',
-  requireRoles(['owner', 'manager']),
+  requirePermission('crm:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -3377,7 +3377,7 @@ managementRouter.patch(
 
 managementRouter.patch(
   '/crm/customers/:id/access',
-  requireRoles(['owner', 'manager']),
+  requirePermission('crm:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -3551,7 +3551,7 @@ managementRouter.patch(
   }
 );
 
-managementRouter.post('/crm/coupons', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.post('/crm/coupons', requirePermission('crm:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -3659,7 +3659,7 @@ managementRouter.post('/crm/coupons', requireRoles(['manager']), async (req: Aut
   }
 });
 
-managementRouter.patch('/crm/coupons/:id/toggle', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.patch('/crm/coupons/:id/toggle', requirePermission('crm:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const id = Number(req.params.id);
@@ -3869,7 +3869,7 @@ managementRouter.post('/team/invites', requirePermission('team:manage'), async (
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Enter role, valid email, and phone number.' });
     }
 
-    const assignableIds = getAssignableRoles(actor.role).map((r) => r.id);
+    const assignableIds = getAssignableRoles(actor.role, actor.permissions).map((r) => r.id);
     if (!assignableIds.includes(parsed.data.role)) {
       return res.status(403).json({
         error: 'Only the restaurant owner can invite a Manager. Owner role cannot be invited.',
@@ -4012,7 +4012,7 @@ managementRouter.delete('/team/invites/:id', requirePermission('team:manage'), a
       return res.status(404).json({ error: 'Invitation not found.' });
     }
 
-    if (actor.role === 'manager' && existing.role === 'manager') {
+    if (actor.role !== 'owner' && actor.role !== 'super_admin' && existing.role === 'manager') {
       return res.status(403).json({ error: 'Only the restaurant owner can revoke a manager invitation.' });
     }
 
@@ -4089,6 +4089,7 @@ managementRouter.patch('/team/:id', requirePermission('team:manage'), async (req
     const guardrail = validateTeamUpdateGuardrails({
       actorUserId: actor.userId,
       actorRole: actor.role,
+      actorPermissions: actor.permissions,
       targetUserId: target.id,
       targetCurrentRole: target.role,
       targetCurrentStatus: target.status,
@@ -4212,6 +4213,7 @@ managementRouter.delete('/team/:id', requirePermission('team:manage'), async (re
     const check = canEditOrRemoveTarget({
       actorUserId: actor.userId,
       actorRole: actor.role,
+      actorPermissions: actor.permissions,
       targetUserId: target.id,
       targetRole: target.role,
       action: 'delete',
@@ -4245,7 +4247,7 @@ managementRouter.delete('/team/:id', requirePermission('team:manage'), async (re
   }
 });
 
-managementRouter.post('/staff/members', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.post('/staff/members', requirePermission('team:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -4296,7 +4298,7 @@ managementRouter.post('/staff/members', requireRoles(['manager']), async (req: A
   }
 });
 
-managementRouter.patch('/staff/members/:id', requireRoles(['manager']), async (req: AuthedRequest, res) => {
+managementRouter.patch('/staff/members/:id', requirePermission('team:manage'), async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const id = Number(req.params.id);

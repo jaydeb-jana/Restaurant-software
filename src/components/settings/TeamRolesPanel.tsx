@@ -315,7 +315,10 @@ export function TeamRolesPanel({
   const maxStaff = data?.maxStaff ?? 25;
   const currentUserId = data?.currentUserId ?? -1;
   const currentUserRole = data?.currentUserRole || fallbackUserRole || 'staff';
-  const assignableRoles = useMemo(() => getAssignableRoles(currentUserRole), [currentUserRole]);
+  const assignableRoles = useMemo(
+    () => getAssignableRoles(currentUserRole, data?.currentUserPermissions),
+    [currentUserRole, data?.currentUserPermissions]
+  );
   const actorAllowedSet = useMemo(() => {
     const lower = currentUserRole.trim().toLowerCase();
     if (lower === 'owner' || lower === 'super_admin') {
@@ -645,6 +648,7 @@ export function TeamRolesPanel({
               const canEdit = canEditOrRemoveTarget({
                 actorUserId: currentUserId,
                 actorRole: currentUserRole,
+                actorPermissions: data?.currentUserPermissions,
                 targetUserId: member.id,
                 targetRole: member.role,
                 action: 'edit',
@@ -653,6 +657,7 @@ export function TeamRolesPanel({
               const canDelete = canEditOrRemoveTarget({
                 actorUserId: currentUserId,
                 actorRole: currentUserRole,
+                actorPermissions: data?.currentUserPermissions,
                 targetUserId: member.id,
                 targetRole: member.role,
                 action: 'delete',

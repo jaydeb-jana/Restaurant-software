@@ -5,7 +5,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { shopSubdomains } from '../../db/schema.ts';
 import {
-  requireRoles,
+  requirePermission,
   resolveOptionalSession,
   type AuthedRequest,
 } from '../../middleware/auth.ts';
@@ -293,7 +293,7 @@ publicShopSubdomainsRouter.post('/public/shops', async (req, res) => {
 // 6. Authenticated Workspace Endpoints: List & Update Tenant's Own Shop Subdomains
 workspaceShopSubdomainsRouter.get(
   '/shops/mine',
-  requireRoles(['owner', 'manager']),
+  requirePermission('website:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const tenantId = req.auth!.tenantId;
@@ -328,7 +328,7 @@ workspaceShopSubdomainsRouter.get(
 
 workspaceShopSubdomainsRouter.patch(
   '/shops/:id',
-  requireRoles(['owner', 'manager']),
+  requirePermission('website:manage'),
   async (req: AuthedRequest, res) => {
     try {
       const shopId = Number(req.params.id);

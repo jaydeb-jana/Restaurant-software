@@ -315,3 +315,140 @@ test('summarizePermissionChange accurately reports unchanged, added, removed, sw
   assert.equal(roleUpgraded.roleChanged, true);
   assert.equal(roleUpgraded.title, 'Role updated to Manager');
 });
+
+test('delegated team:manage permission works safely for non-manager staff without allowing owner/manager escalation', () => {
+  const delegatedPerms = serializeCustomPermissions(['team:manage']);
+  const revokedPerms = serializeCustomPermissions(['tables:clean']);
+
+  // Staff with team:manage can assign cashier/chef/waiter/staff, never owner or manager
+  assert.deepEqual(
+    getAssignableRoles('staff', delegatedPerms).map((r) => r.id),
+    ['cashier', 'chef', 'waiter', 'staff']
+  );
+  assert.deepEqual(getAssignableRoles('staff', revokedPerms), []);
+
+  // Can edit/delete peer staff, waiter, chef, cashier
+  assert.equal(
+    canEditOrRemoveTarget({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: delegatedPerms,
+      targetUserId: 51,
+      targetRole: 'waiter',
+      action: 'edit',
+    }).allowed,
+    true
+  );
+  assert.equal(
+    canEditOrRemoveTarget({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: delegatedPerms,
+      targetUserId: 51,
+      targetRole: 'waiter',
+      action: 'delete',
+    }).allowed,
+    true
+  );
+
+  // Cannot edit/delete owner or manager even with team:manage
+  assert.equal(
+    canEditOrRemoveTarget({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: delegatedPerms,
+      targetUserId: 10,
+      targetRole: 'owner',
+      action: 'edit',
+    }).allowed,
+    false
+  );
+  assert.equal(
+    canEditOrRemoveTarget({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: delegatedPerms,
+      targetUserId: 20,
+      targetRole: 'manager',
+      action: 'edit',
+    }).allowed,
+    false
+  );
+
+  // Cannot promote anyone to manager or owner
+  assert.equal(
+    validateTeamUpdateGuardrails({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: delegatedPerms,
+      targetUserId: 51,
+      targetCurrentRole: 'waiter',
+      targetCurrentStatus: 'active',
+      nextRole: 'manager',
+      activeOwnerCount: 1,
+    }).ok,
+    false
+  );
+
+  // Can promote waiter to cashier
+  assert.equal(
+    validateTeamUpdateGuardrails({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: delegatedPerms,
+      targetUserId: 51,
+      targetCurrentRole: 'waiter',
+      targetCurrentStatus: 'active',
+      nextRole: 'cashier',
+      activeOwnerCount: 1,
+    }).ok,
+    true
+  );
+
+  // Once revoked, blocked immediately
+  assert.equal(
+    canEditOrRemoveTarget({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: revokedPerms,
+      targetUserId: 51,
+      targetRole: 'waiter',
+      action: 'edit',
+    }).allowed,
+    false
+  );
+});
+
+test('granting and revoking every module permission dynamically updates route access', () => {
+  const routesByPermission: Array<[string, string[]]> = [
+    ['analytics:view', ['/', '/dashboard', '/analytics', '/ai-advisor']],
+    ['menu:manage', ['/menu']],
+    ['menu:availability', ['/menu']],
+    ['kitchen:cook', ['/kds']],
+    ['waiter:serve', ['/waiter', '/tables']],
+    ['tables:clean', ['/waiter', '/tables']],
+    ['guest:calls', ['/waiter', '/tables']],
+    ['tables:view', ['/tables']],
+    ['tables:manage', ['/tables']],
+    ['orders:place', ['/pos', '/orders', '/tables']],
+    ['orders:accept', ['/pos', '/orders', '/tables']],
+    ['orders:cancel', ['/orders']],
+    ['payments:collect', ['/pos', '/orders']],
+    ['payments:refund', ['/orders']],
+    ['crm:manage', ['/crm']],
+    ['whatsapp:manage', ['/whatsapp', '/integrations']],
+    ['website:manage', ['/website']],
+    ['team:manage', ['/settings', '/settings/team']],
+  ];
+
+  const none = serializeCustomPermissions([]);
+  for (const [perm, routes] of routesByPermission) {
+    const granted = serializeCustomPermissions([perm]);
+    for (const route of routes) {
+      assert.equal(canAccessRoute('staff', route, none), false, `expected ${route} blocked without ${perm}`);
+      assert.equal(canAccessRoute('staff', route, granted), true, `expected ${route} allowed with ${perm}`);
+    }
+    // Owner-only /plan must remain strictly blocked for staff even with any permission
+    assert.equal(canAccessRoute('staff', '/plan', granted), false);
+  }
+});

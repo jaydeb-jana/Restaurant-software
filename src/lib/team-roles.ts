@@ -524,14 +524,21 @@ export function getDefaultRouteForRole(
 
 /**
  * Only one Owner exists per restaurant and cannot be added or assigned via Team & Roles.
- * Owners can invite/assign Manager, Cashier, Chef, Waiter, Staff; Managers can invite/assign Cashier, Chef, Waiter, Staff.
+ * Owners can invite/assign Manager, Cashier, Chef, Waiter, Staff; Managers (and staff explicitly granted
+ * `team:manage`) can invite/assign Cashier, Chef, Waiter, Staff.
  */
-export function getAssignableRoles(actorRole: string | undefined | null): TeamRoleMeta[] {
+export function getAssignableRoles(
+  actorRole: string | undefined | null,
+  actorPermissions?: string[] | null
+): TeamRoleMeta[] {
   const normalized = (actorRole || '').trim().toLowerCase();
   if (normalized === 'super_admin' || normalized === 'owner') {
     return TEAM_ROLES.filter((r) => r.id !== 'owner');
   }
   if (normalized === 'manager') {
+    return TEAM_ROLES.filter((r) => r.id !== 'owner' && r.id !== 'manager');
+  }
+  if (Array.isArray(actorPermissions) && userHasPermission(normalized, actorPermissions, 'team:manage')) {
     return TEAM_ROLES.filter((r) => r.id !== 'owner' && r.id !== 'manager');
   }
   return [];
@@ -549,6 +556,7 @@ export function canManageTeam(
 export function canEditOrRemoveTarget(params: {
   actorUserId: number;
   actorRole: string;
+  actorPermissions?: string[] | null;
   targetUserId: number;
   targetRole: string;
   action: 'edit' | 'delete';
@@ -556,8 +564,14 @@ export function canEditOrRemoveTarget(params: {
   const actorNorm = params.actorRole.trim().toLowerCase();
   const targetNorm = params.targetRole.trim().toLowerCase();
 
-  if (actorNorm !== 'super_admin' && actorNorm !== 'owner' && actorNorm !== 'manager') {
-    return { allowed: false, reason: 'Only owners and managers can manage team members.' };
+  const isPrivilegedRole =
+    actorNorm === 'super_admin' || actorNorm === 'owner' || actorNorm === 'manager';
+  const hasDelegatedTeamManage =
+    Array.isArray(params.actorPermissions) &&
+    userHasPermission(actorNorm, params.actorPermissions, 'team:manage');
+
+  if (!isPrivilegedRole && !hasDelegatedTeamManage) {
+    return { allowed: false, reason: 'Only owners, managers, or staff with team management access can manage team members.' };
   }
 
   // Strictly protect the single Owner account from being edited or removed in Team & Roles
@@ -572,8 +586,8 @@ export function canEditOrRemoveTarget(params: {
     return { allowed: false, reason: 'You cannot remove your own account.' };
   }
 
-  // Managers cannot edit or remove peer managers
-  if (actorNorm === 'manager' && targetNorm === 'manager') {
+  // Non-owners (managers or delegated team:manage staff) cannot edit or remove managers
+  if (actorNorm !== 'super_admin' && actorNorm !== 'owner' && targetNorm === 'manager') {
     return { allowed: false, reason: 'Only the restaurant owner can manage managers.' };
   }
 
@@ -583,6 +597,7 @@ export function canEditOrRemoveTarget(params: {
 export function validateTeamUpdateGuardrails(params: {
   actorUserId: number;
   actorRole: string;
+  actorPermissions?: string[] | null;
   targetUserId: number;
   targetCurrentRole: string;
   targetCurrentStatus: string;
@@ -593,6 +608,7 @@ export function validateTeamUpdateGuardrails(params: {
   const baseCheck = canEditOrRemoveTarget({
     actorUserId: params.actorUserId,
     actorRole: params.actorRole,
+    actorPermissions: params.actorPermissions,
     targetUserId: params.targetUserId,
     targetRole: params.targetCurrentRole,
     action: 'edit',
@@ -613,7 +629,7 @@ export function validateTeamUpdateGuardrails(params: {
     if (params.nextRole === 'owner') {
       return { ok: false, error: 'Only one restaurant owner is allowed per workspace.' };
     }
-    const assignable = getAssignableRoles(params.actorRole).map((r) => r.id);
+    const assignable = getAssignableRoles(params.actorRole, params.actorPermissions).map((r) => r.id);
     if (!assignable.includes(params.nextRole as TeamRoleId)) {
       return { ok: false, error: 'You do not have permission to assign this role.' };
     }

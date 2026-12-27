@@ -34,11 +34,38 @@ export async function apiFetch<T = unknown>(
     }
   }
 
-  const res = await fetch(url, {
-    credentials: 'include',
-    ...options,
-    headers,
-  });
+  const method = (options.method || 'GET').toUpperCase();
+  const isSafeRetryable = method === 'GET' || method === 'HEAD';
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      credentials: 'include',
+      ...options,
+      headers,
+    });
+  } catch (err) {
+    if (isSafeRetryable) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      try {
+        res = await fetch(url, {
+          credentials: 'include',
+          ...options,
+          headers,
+        });
+      } catch {
+        throw new Error(
+          'Unable to reach the server. It may be restarting — please check your connection and try again.'
+        );
+      }
+    } else if (err instanceof TypeError) {
+      throw new Error(
+        'Unable to reach the server. It may be restarting — please wait a second and try again.'
+      );
+    } else {
+      throw err;
+    }
+  }
 
   if (!res.ok) {
     if (typeof window !== 'undefined' && url.startsWith('/api/')) {

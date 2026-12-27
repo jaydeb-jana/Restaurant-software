@@ -82,6 +82,7 @@ import { getPlatformSettings } from '../platformSettingsStore.ts';
 import {
   buildUpiPayUri,
   ensurePlanRequestsTable,
+  expireStalePendingPlanRequests,
   mapPlanRequestRow,
   resolvePlatformUpiConfig,
 } from '../planRequests.ts';
@@ -367,7 +368,7 @@ managementRouter.post('/me/password', async (req: AuthedRequest, res) => {
 
 managementRouter.get('/plan/requests', async (req: AuthedRequest, res) => {
   try {
-    await ensurePlanRequestsTable();
+    await expireStalePendingPlanRequests();
     const tenantId = req.auth!.tenantId;
     const [upi, result] = await Promise.all([
       resolvePlatformUpiConfig(),
@@ -454,7 +455,7 @@ managementRouter.get('/plan/upi-qr', async (req: AuthedRequest, res) => {
 
 managementRouter.post('/plan/requests', async (req: AuthedRequest, res) => {
   try {
-    await ensurePlanRequestsTable();
+    await expireStalePendingPlanRequests();
     const auth = req.auth!;
     const lowerRole = (auth.role || '').trim().toLowerCase();
     if (lowerRole !== 'owner' && lowerRole !== 'super_admin') {

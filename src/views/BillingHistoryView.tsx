@@ -50,6 +50,16 @@ function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
+function formatPendingExpiryHint(createdAtIso: string): string {
+  const createdMs = new Date(createdAtIso).getTime();
+  if (!Number.isFinite(createdMs)) return '';
+  const expiresMs = createdMs + 7 * 86_400_000;
+  const remainingMs = expiresMs - Date.now();
+  if (remainingMs <= 0) return 'Auto-rejecting soon';
+  const daysLeft = Math.ceil(remainingMs / 86_400_000);
+  return daysLeft <= 1 ? 'Auto-rejects within 24h' : `Auto-rejects in ${daysLeft}d`;
+}
+
 function StatusBadge({ status }: { status: PlanRequestItem['status'] }) {
   if (status === 'pending') {
     return (
@@ -265,11 +275,15 @@ export function BillingHistoryView() {
                       <div className="font-mono-num text-stone-700 dark:text-stone-300">
                         {formatDateTime(req.createdAt)}
                       </div>
-                      {req.reviewedAt && (
+                      {req.reviewedAt ? (
                         <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5">
                           Reviewed {formatDateTime(req.reviewedAt)}
                         </div>
-                      )}
+                      ) : req.status === 'pending' ? (
+                        <div className="text-[11px] text-amber-700/85 dark:text-amber-400/85 mt-0.5">
+                          {formatPendingExpiryHint(req.createdAt)}
+                        </div>
+                      ) : null}
                     </td>
 
                     <td className="py-3.5 px-4 align-middle max-w-[260px]">

@@ -43,6 +43,7 @@ import { normalizePlatformFeatureFlags } from '../../lib/platform-settings.ts';
 import { resolveEffectiveTenantPlan } from '../../lib/plan-features.ts';
 import {
   ensurePlanRequestsTable,
+  expireStalePendingPlanRequests,
   mapPlanRequestRow,
   resolvePlatformUpiConfig,
   savePlatformUpiConfig,
@@ -1400,7 +1401,7 @@ superAdminRouter.delete(
 
 superAdminRouter.get('/super-admin/plan-requests', async (_req: AuthedRequest, res) => {
   try {
-    await ensurePlanRequestsTable();
+    await expireStalePendingPlanRequests();
     const [upi, result] = await Promise.all([
       resolvePlatformUpiConfig(),
       db.execute(sql`
@@ -1474,7 +1475,7 @@ superAdminRouter.post(
   '/super-admin/plan-requests/:id/approve',
   async (req: AuthedRequest, res) => {
     try {
-      await ensurePlanRequestsTable();
+      await expireStalePendingPlanRequests();
       const requestId = Number(req.params.id);
       if (!Number.isInteger(requestId) || requestId <= 0) {
         return res.status(400).json({ error: 'Invalid request ID.' });
@@ -1615,7 +1616,7 @@ superAdminRouter.post(
   '/super-admin/plan-requests/:id/reject',
   async (req: AuthedRequest, res) => {
     try {
-      await ensurePlanRequestsTable();
+      await expireStalePendingPlanRequests();
       const requestId = Number(req.params.id);
       if (!Number.isInteger(requestId) || requestId <= 0) {
         return res.status(400).json({ error: 'Invalid request ID.' });

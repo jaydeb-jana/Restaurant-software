@@ -152,3 +152,24 @@ export function mapPlanRequestRow(row: any): PlanUpgradeRequestRow {
     reviewedAt: row.reviewed_at ? new Date(row.reviewed_at).toISOString() : null,
   };
 }
+
+export const PENDING_PLAN_REQUEST_TTL_DAYS = 7;
+
+/**
+ * Automatically rejects any pending plan payment request older than 7 days.
+ */
+export async function expireStalePendingPlanRequests(): Promise<void> {
+  await ensurePlanRequestsTable();
+  await db.execute(sql`
+    UPDATE plan_upgrade_requests
+    SET status = 'rejected',
+        admin_note = CASE
+          WHEN COALESCE(TRIM(admin_note), '') = ''
+          THEN 'Automatically rejected after 7 days without verification.'
+          ELSE admin_note
+        END,
+        reviewed_at = NOW()
+    WHERE status = 'pending'
+      AND created_at <= NOW() - INTERVAL '7 days'
+  `);
+}

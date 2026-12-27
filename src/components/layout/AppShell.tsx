@@ -359,22 +359,20 @@ export function AppShell({
                 </div>
               </div>
             </button>
-            <div className="flex flex-col gap-1.5 pt-2 border-t border-stone-200/70 dark:border-stone-800/80">
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  data-testid="desktop-role-badge"
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-semibold shrink-0 ${roleMeta.badgeClass}`}
-                >
-                  <Shield className="w-3 h-3 shrink-0" />
-                  <span>{activeRoleLabel}</span>
-                </span>
-              </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-200/70 dark:border-stone-800/80">
+              <span
+                data-testid="desktop-role-badge"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-semibold shrink-0 ${roleMeta.badgeClass}`}
+              >
+                <Shield className="w-3 h-3 shrink-0" />
+                <span>{activeRoleLabel}</span>
+              </span>
               <span
                 data-testid="desktop-sidebar-business-name"
-                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300 leading-snug min-w-0"
+                className="inline-flex items-center justify-end gap-1 text-[10.5px] font-medium text-amber-800 dark:text-amber-300 min-w-0 flex-1"
                 title={businessName}
               >
-                <Store className="w-3.5 h-3.5 shrink-0 text-amber-700/80 dark:text-amber-400/80" />
+                <Store className="w-3 h-3 shrink-0 text-amber-700/80 dark:text-amber-400/80" />
                 <span className="truncate">{businessName}</span>
               </span>
             </div>

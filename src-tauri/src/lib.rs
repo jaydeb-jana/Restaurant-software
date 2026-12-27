@@ -144,6 +144,11 @@ fn close_splashscreen(app: tauri::AppHandle) {
     focus_main_window(&app);
 }
 
+#[tauri::command]
+fn exit_desktop_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -171,7 +176,8 @@ pub fn run() {
             get_desktop_info,
             request_window_attention,
             list_system_printers,
-            close_splashscreen
+            close_splashscreen,
+            exit_desktop_app
         ])
         .setup(|app| {
             let show_item = MenuItem::with_id(app, "show", "Open RestoCraft", true, None::<&str>)?;

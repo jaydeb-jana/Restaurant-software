@@ -178,11 +178,16 @@ export function DesktopTitlebar() {
 
   const executeClose = async () => {
     try {
-      const { getCurrentWindow } = await import('@tauri-apps/api/window');
       allowCloseOnceRef.current = true;
-      await getCurrentWindow().close();
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('exit_desktop_app');
     } catch {
-      allowCloseOnceRef.current = false;
+      try {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        await getCurrentWindow().destroy();
+      } catch {
+        allowCloseOnceRef.current = false;
+      }
     }
   };
 

@@ -1,0 +1,110 @@
+import { sql } from 'drizzle-orm';
+import { db } from '../db/index.ts';
+import { getPlatformSettings } from './platformSettingsStore.ts';
+
+let ensured = false;
+
+export async function ensurePlanRequestsTable(): Promise<void> {
+  if (ensured) return;
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS plan_upgrade_requests (
+      id SERIAL PRIMARY KEY,
+      tenant_id INTEGER NOT NULL,
+      tenant_name TEXT NOT NULL DEFAULT '',
+      requested_by_user_id INTEGER,
+      requested_by_email TEXT NOT NULL DEFAULT '',
+      plan_id INTEGER NOT NULL,
+      plan_name TEXT NOT NULL DEFAULT '',
+      billing_cycle TEXT NOT NULL DEFAULT 'monthly',
+      amount_inr INTEGER NOT NULL DEFAULT 0,
+      duration_days INTEGER NOT NULL DEFAULT 30,
+      upi_id TEXT NOT NULL DEFAULT '',
+      screenshot_url TEXT NOT NULL,
+      utr_number TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      admin_note TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      reviewed_at TIMESTAMP
+    )
+  `);
+  ensured = true;
+}
+
+export async function resolvePlatformUpiConfig(): Promise<{
+  upiId: string;
+  payeeName: string;
+}> {
+  const settings = await getPlatformSettings();
+  const envUpi = String(process.env.PLATFORM_UPI_ID || process.env.UPI_ID || '').trim();
+  const upiId = envUpi || 'restocraft@upi';
+  const payeeName = String(settings.brandName || 'RestoCraft').trim() || 'RestoCraft';
+  return { upiId, payeeName };
+}
+
+export function buildUpiPayUri(params: {
+  upiId: string;
+  payeeName: string;
+  amountInr: number;
+  note?: string;
+}): string {
+  const qs = new URLSearchParams({
+    pa: params.upiId,
+    pn: params.payeeName,
+    am: String(Math.max(1, Math.round(params.amountInr))),
+    cu: 'INR',
+  });
+  if (params.note) {
+    qs.set('tn', params.note.slice(0, 60));
+  }
+  return `upi://pay?${qs.toString()}`;
+}
+
+export interface PlanUpgradeRequestRow {
+  id: number;
+  tenantId: number;
+  tenantName: string;
+  requestedByUserId: number | null;
+  requestedByEmail: string;
+  planId: number;
+  planName: string;
+  billingCycle: 'monthly' | 'yearly';
+  amountInr: number;
+  durationDays: number;
+  upiId: string;
+  screenshotUrl: string;
+  utrNumber: string;
+  note: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote: string;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export function mapPlanRequestRow(row: any): PlanUpgradeRequestRow {
+  return {
+    id: Number(row.id),
+    tenantId: Number(row.tenant_id),
+    tenantName: String(row.tenant_name || ''),
+    requestedByUserId: row.requested_by_user_id ? Number(row.requested_by_user_id) : null,
+    requestedByEmail: String(row.requested_by_email || ''),
+    planId: Number(row.plan_id),
+    planName: String(row.plan_name || ''),
+    billingCycle: row.billing_cycle === 'yearly' ? 'yearly' : 'monthly',
+    amountInr: Number(row.amount_inr || 0),
+    durationDays: Number(row.duration_days || 30),
+    upiId: String(row.upi_id || ''),
+    screenshotUrl: String(row.screenshot_url || ''),
+    utrNumber: String(row.utr_number || ''),
+    note: String(row.note || ''),
+    status:
+      row.status === 'approved'
+        ? 'approved'
+        : row.status === 'rejected'
+        ? 'rejected'
+        : 'pending',
+    adminNote: String(row.admin_note || ''),
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+    reviewedAt: row.reviewed_at ? new Date(row.reviewed_at).toISOString() : null,
+  };
+}

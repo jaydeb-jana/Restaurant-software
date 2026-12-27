@@ -79,6 +79,12 @@ import {
 import { createNotification, recordAuditLog } from '../automation.ts';
 import { emitTenantEvent } from '../realtime.ts';
 import { getPlatformSettings } from '../platformSettingsStore.ts';
+import {
+  buildUpiPayUri,
+  ensurePlanRequestsTable,
+  mapPlanRequestRow,
+  resolvePlatformUpiConfig,
+} from '../planRequests.ts';
 import { computeWalletAdjustment } from '../../lib/qr-customer-auth.ts';
 import { summarizeCustomerDirectory } from '../../lib/customer-directory.ts';
 import QRCode from 'qrcode';
@@ -354,6 +360,239 @@ managementRouter.post('/me/password', async (req: AuthedRequest, res) => {
   } catch (error) {
     console.error('Self password change failed:', error);
     res.status(500).json({ error: 'Failed to update password.' });
+  }
+});
+
+// ---------- PLAN UPGRADE REQUESTS (UPI QR + SCREENSHOT -> PENDING) ----------
+
+managementRouter.get('/plan/requests', async (req: AuthedRequest, res) => {
+  try {
+    await ensurePlanRequestsTable();
+    const tenantId = req.auth!.tenantId;
+    const [upi, result] = await Promise.all([
+      resolvePlatformUpiConfig(),
+      db.execute(
+        sql`SELECT * FROM plan_upgrade_requests WHERE tenant_id = ${tenantId} ORDER BY created_at DESC LIMIT 25`
+      ),
+    ]);
+
+    const rows = Array.isArray((result as any)?.rows)
+      ? (result as any).rows
+      : Array.isArray(result)
+      ? result
+      : [];
+
+    res.json({
+      upiId: upi.upiId,
+      payeeName: upi.payeeName,
+      requests: rows.map(mapPlanRequestRow),
+    });
+  } catch (error) {
+    console.error('Load plan requests failed:', error);
+    res.status(500).json({ error: 'Failed to load plan requests.' });
+  }
+});
+
+managementRouter.get('/plan/upi-qr', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const planId = Number(req.query.planId);
+    const billingCycle = req.query.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    if (!Number.isInteger(planId) || planId <= 0) {
+      return res.status(400).json({ error: 'Invalid plan ID.' });
+    }
+
+    const [[tenantRow], [catalogPlan], upi] = await Promise.all([
+      db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1),
+      db.select().from(subscriptionPlans).where(eq(subscriptionPlans.id, planId)).limit(1),
+      resolvePlatformUpiConfig(),
+    ]);
+    if (!catalogPlan) {
+      return res.status(404).json({ error: 'Plan not found.' });
+    }
+
+    const override =
+      tenantRow && tenantRow.planSyncEnabled === false
+        ? tenantRow.customPlansJson?.[String(catalogPlan.id)]
+        : undefined;
+    const planName = override?.name || catalogPlan.name;
+    const amountInr =
+      billingCycle === 'yearly'
+        ? override?.yearlyPriceInr ?? catalogPlan.yearlyPriceInr
+        : override?.monthlyPriceInr ?? catalogPlan.monthlyPriceInr;
+
+    const upiUri = buildUpiPayUri({
+      upiId: upi.upiId,
+      payeeName: upi.payeeName,
+      amountInr,
+      note: `${planName} ${billingCycle} plan`,
+    });
+
+    const qrCodeDataUrl = await QRCode.toDataURL(upiUri, {
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      width: 320,
+      color: { dark: '#1c1917', light: '#ffffff' },
+    });
+
+    res.json({
+      planId: catalogPlan.id,
+      planName,
+      billingCycle,
+      amountInr,
+      durationDays: billingCycle === 'yearly' ? 365 : 30,
+      upiId: upi.upiId,
+      payeeName: upi.payeeName,
+      upiUri,
+      qrCodeDataUrl,
+    });
+  } catch (error) {
+    console.error('Generate plan UPI QR failed:', error);
+    res.status(500).json({ error: 'Failed to generate UPI QR code.' });
+  }
+});
+
+managementRouter.post('/plan/requests', async (req: AuthedRequest, res) => {
+  try {
+    await ensurePlanRequestsTable();
+    const auth = req.auth!;
+    const lowerRole = (auth.role || '').trim().toLowerCase();
+    if (lowerRole !== 'owner' && lowerRole !== 'super_admin') {
+      return res.status(403).json({
+        error: 'Only the restaurant owner can submit a plan payment request.',
+      });
+    }
+
+    const schema = z.object({
+      planId: z.coerce.number().int().positive('Select a valid plan.'),
+      billingCycle: z.enum(['monthly', 'yearly']),
+      screenshotUrl: z
+        .string()
+        .trim()
+        .min(10, 'Upload your payment screenshot before submitting.')
+        .max(2_500_000, 'Payment screenshot is too large.')
+        .refine(
+          (val) => isValidDishImageUrl(val),
+          'Payment screenshot must be a valid PNG, JPG, or WEBP image.'
+        ),
+      utrNumber: z.string().trim().max(80).optional().default(''),
+      note: z.string().trim().max(240).optional().default(''),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid plan request details.',
+      });
+    }
+
+    const [[tenantRow], [catalogPlan], upi, dupResult] = await Promise.all([
+      db.select().from(tenants).where(eq(tenants.id, auth.tenantId)).limit(1),
+      db
+        .select()
+        .from(subscriptionPlans)
+        .where(eq(subscriptionPlans.id, parsed.data.planId))
+        .limit(1),
+      resolvePlatformUpiConfig(),
+      db.execute(sql`
+        SELECT id FROM plan_upgrade_requests
+        WHERE tenant_id = ${auth.tenantId}
+          AND plan_id = ${parsed.data.planId}
+          AND billing_cycle = ${parsed.data.billingCycle}
+          AND status = 'pending'
+        LIMIT 1
+      `),
+    ]);
+
+    if (!tenantRow || !catalogPlan) {
+      return res.status(404).json({ error: 'Selected plan or shop not found.' });
+    }
+
+    const dupRows = Array.isArray((dupResult as any)?.rows)
+      ? (dupResult as any).rows
+      : Array.isArray(dupResult)
+      ? dupResult
+      : [];
+    if (dupRows.length > 0) {
+      return res.status(409).json({
+        error: 'You already have a pending request for this plan. Please wait for approval.',
+      });
+    }
+
+    const override =
+      tenantRow.planSyncEnabled === false
+        ? tenantRow.customPlansJson?.[String(catalogPlan.id)]
+        : undefined;
+    const planName = override?.name || catalogPlan.name;
+    const amountInr =
+      parsed.data.billingCycle === 'yearly'
+        ? override?.yearlyPriceInr ?? catalogPlan.yearlyPriceInr
+        : override?.monthlyPriceInr ?? catalogPlan.monthlyPriceInr;
+    const durationDays = parsed.data.billingCycle === 'yearly' ? 365 : 30;
+
+    const insertedResult = await db.execute(sql`
+      INSERT INTO plan_upgrade_requests (
+        tenant_id,
+        tenant_name,
+        requested_by_user_id,
+        requested_by_email,
+        plan_id,
+        plan_name,
+        billing_cycle,
+        amount_inr,
+        duration_days,
+        upi_id,
+        screenshot_url,
+        utr_number,
+        note,
+        status
+      ) VALUES (
+        ${auth.tenantId},
+        ${tenantRow.name || ''},
+        ${auth.userId},
+        ${auth.email || ''},
+        ${catalogPlan.id},
+        ${planName},
+        ${parsed.data.billingCycle},
+        ${amountInr},
+        ${durationDays},
+        ${upi.upiId},
+        ${parsed.data.screenshotUrl},
+        ${parsed.data.utrNumber},
+        ${parsed.data.note},
+        'pending'
+      )
+      RETURNING *
+    `);
+
+    const insertedRows = Array.isArray((insertedResult as any)?.rows)
+      ? (insertedResult as any).rows
+      : Array.isArray(insertedResult)
+      ? insertedResult
+      : [];
+    const created = insertedRows[0] ? mapPlanRequestRow(insertedRows[0]) : null;
+
+    void recordAuditLog({
+      tenantId: auth.tenantId,
+      actorUserId: auth.userId,
+      actorName: auth.fullName,
+      actorEmail: auth.email,
+      actorRole: auth.role,
+      action: 'plan.request_submitted',
+      entityType: 'plan_upgrade_request',
+      entityId: String(created?.id || ''),
+      details: `Submitted pending ${planName} (${parsed.data.billingCycle}, ₹${amountInr}) request with UPI payment screenshot`,
+    }).catch(() => {});
+
+    emitTenantEvent(auth.tenantId, 'tenant:settings_updated', {
+      type: 'plan_request_created',
+      requestId: created?.id,
+    });
+
+    res.status(201).json({ ok: true, request: created });
+  } catch (error) {
+    console.error('Submit plan request failed:', error);
+    res.status(500).json({ error: 'Failed to submit plan request.' });
   }
 });
 

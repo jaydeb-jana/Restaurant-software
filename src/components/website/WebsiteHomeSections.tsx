@@ -34,7 +34,7 @@ export function WebsiteHomeExperiencePillars({ site }: { site: PublicRestaurantS
       data-testid="website-home-pillars"
       className="border-b border-stone-200/80 bg-[#FAF8F4]"
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24 space-y-12">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-24 space-y-8 sm:space-y-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-end">
           <div className="lg:col-span-7 space-y-2.5">
             <div className="font-editorial italic text-sm text-stone-500">
@@ -81,7 +81,7 @@ export function WebsiteHomeMenuChapters({ site }: { site: PublicRestaurantSitePa
   return (
     <section
       data-testid="website-home-chapters"
-      className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-20 lg:pb-28 space-y-10"
+      className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-14 sm:pb-20 lg:pb-28 space-y-8 sm:space-y-10"
     >
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-stone-200/90 pb-6">
         <div className="space-y-2">
@@ -103,14 +103,19 @@ export function WebsiteHomeMenuChapters({ site }: { site: PublicRestaurantSitePa
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 lg:gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 lg:gap-6">
         {chapters.map((chapter, idx) => (
           <Link
             key={chapter.id}
             data-testid={`website-home-chapter-${chapter.id}`}
             to={`${buildRestaurantWebsitePath(restaurant.slug, 'menu')}?category=${chapter.id}`}
-            className="group bg-white rounded-2xl border border-stone-200/80 p-6 flex flex-col justify-between gap-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-[0_16px_32px_-22px_rgba(20,18,16,0.2)]"
+            className="group relative overflow-hidden bg-white rounded-2xl border border-stone-200/80 p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-[0_18px_36px_-22px_rgba(20,18,16,0.22)]"
           >
+            <span
+              aria-hidden="true"
+              className="absolute inset-x-0 top-0 h-[2px] opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+              style={{ backgroundColor: sanitizeBrandHex(restaurant.brandColor) }}
+            />
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-xs text-stone-400 font-mono-num">
                 <span>{String(idx + 1).padStart(2, '0')}.</span>

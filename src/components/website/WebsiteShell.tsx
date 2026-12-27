@@ -191,10 +191,15 @@ export function WebsiteShell({ site, activePage, children }: WebsiteShellProps) 
             <Link
               to={buildRestaurantWebsitePath(restaurant.slug, primaryCtaPage)}
               data-testid="website-header-cta"
-              className="hidden lg:inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-transform duration-200 hover:opacity-92 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-stone-900"
-              style={{ backgroundColor: accent, color: accentText }}
+              className="hidden lg:inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4.5 py-2 rounded-xl text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all duration-200 hover:-translate-y-[1px] hover:brightness-105 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-stone-900"
+              style={{
+                backgroundColor: accent,
+                color: accentText,
+                boxShadow: `0 6px 18px -6px ${accent}80`,
+              }}
             >
-              {primaryCtaLabel}
+              <span>{primaryCtaLabel}</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             </Link>
 
             <button
@@ -415,7 +420,7 @@ export function WebsiteShell({ site, activePage, children }: WebsiteShellProps) 
         {/* Subtle brand accent hairline */}
         <div className="h-[2px] w-full opacity-80" style={{ backgroundColor: accent }} />
 
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
+        <div className={`max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 sm:pt-16 lg:py-20 ${activePage === 'home' ? 'pb-28 md:pb-16 lg:pb-20' : 'pb-14 sm:pb-16 lg:pb-20'}`}>
           <div className="grid grid-cols-1 md:grid-cols-12 gap-12 pb-14 border-b border-stone-800/80">
             {/* Brand Signature */}
             <div className="md:col-span-5 space-y-5">
@@ -547,6 +552,45 @@ export function WebsiteShell({ site, activePage, children }: WebsiteShellProps) 
           </div>
         </div>
       </footer>
+
+      {/* Sticky Mobile Quick-Action Bar (appears cleanly once scrolled past hero) */}
+      {activePage === 'home' && scrolled && !mobileMenuOpen && (
+        <div
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 px-3 pt-2.5 bg-[#FAF8F4]/95 backdrop-blur-md border-t border-stone-200/90 shadow-[0_-10px_30px_-14px_rgba(20,18,16,0.18)]"
+          style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}
+        >
+          <div className="flex items-center gap-2 max-w-md mx-auto">
+            <Link
+              to={buildRestaurantWebsitePath(restaurant.slug, 'menu')}
+              className="flex-1 inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl text-xs font-bold tracking-tight transition-transform active:scale-[0.98] shadow-sm"
+              style={{ backgroundColor: accent, color: accentText }}
+            >
+              <span>Order Menu</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+            </Link>
+            {telHref && (
+              <a
+                href={telHref}
+                aria-label={`Call ${restaurant.name}`}
+                className="w-11 h-11 rounded-xl border border-stone-200 bg-white text-stone-800 inline-flex items-center justify-center shrink-0 active:scale-[0.97]"
+              >
+                <Phone className="w-4 h-4" />
+              </a>
+            )}
+            {whatsappUrl && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`WhatsApp ${restaurant.name}`}
+                className="w-11 h-11 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 inline-flex items-center justify-center shrink-0 active:scale-[0.97]"
+              >
+                <MessageCircle className="w-4 h-4" />
+              </a>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

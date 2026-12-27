@@ -139,7 +139,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
               <SiteHeroReveal delay={0.05}>
                 <h1
                   data-testid="website-hero-title"
-                  className="font-editorial text-[2.5rem] sm:text-5xl lg:text-[4rem] font-semibold tracking-tight leading-[1.05] text-stone-950"
+                  className="font-editorial text-[2.35rem] sm:text-5xl lg:text-[3.75rem] xl:text-[4.15rem] font-semibold tracking-tight leading-[1.05] text-stone-950 text-balance"
                 >
                   {restaurant.name}
                 </h1>
@@ -151,22 +151,22 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                 </p>
               </SiteHeroReveal>
 
-              {/* Action Stack: Heavily highlighted Digital QR Menu on top, sleek matched-width Explore Full Menu below */}
+              {/* Action Stack: Primary Order CTA + sleek secondary button side-by-side on tablet/desktop */}
               <SiteHeroReveal delay={0.16}>
-                <div className="flex flex-col w-full sm:w-fit gap-2.5 pt-1">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
                   {restaurant.primaryQrToken ? (
                     <>
                       <Link
                         to={buildRestaurantWebsitePath(restaurant.slug, 'menu')}
                         data-testid="website-hero-qr-btn"
-                        className="site-cta-shimmer group relative overflow-hidden w-full sm:min-w-[290px] min-h-[56px] px-7 sm:px-8 py-3.5 rounded-2xl text-[15px] sm:text-base font-bold tracking-tight inline-flex items-center justify-center gap-3 ring-1 ring-inset ring-white/25 transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-stone-900"
+                        className="site-cta-shimmer group relative overflow-hidden w-full sm:w-auto min-h-[52px] px-6 sm:px-7 py-3 rounded-2xl text-[15px] font-bold tracking-tight inline-flex items-center justify-center gap-2.5 ring-1 ring-inset ring-white/25 transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-stone-900"
                         style={{
                           backgroundColor: accent,
                           color: accentText,
                           boxShadow: `0 16px 34px -10px ${accent}99, 0 4px 12px -2px rgba(20,18,16,0.18)`,
                         }}
                       >
-                        <QrCode className="w-5 h-5 shrink-0" />
+                        <QrCode className="w-4.5 h-4.5 shrink-0" />
                         <span>Order Online · Menu</span>
                         <ArrowRight className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
                       </Link>
@@ -174,9 +174,9 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                       <Link
                         to={buildRestaurantWebsitePath(restaurant.slug, 'menu')}
                         data-testid="website-hero-menu-btn"
-                        className="group w-full sm:min-w-[290px] min-h-[42px] px-5 py-2 rounded-xl bg-stone-900/[0.045] hover:bg-stone-900 border border-stone-900/12 hover:border-stone-900 text-stone-800 hover:text-white text-[13px] font-semibold tracking-wide inline-flex items-center justify-center gap-2 transition-all duration-200 hover:-translate-y-[1px] active:scale-[0.99] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-stone-900"
+                        className="group w-full sm:w-auto min-h-[52px] px-5 py-3 rounded-2xl bg-white hover:bg-stone-900 border border-stone-200/90 hover:border-stone-900 text-stone-800 hover:text-white text-sm font-semibold tracking-wide inline-flex items-center justify-center gap-2 shadow-[0_2px_10px_-4px_rgba(20,18,16,0.08)] transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-stone-900"
                       >
-                        <BookOpen className="w-3.5 h-3.5 shrink-0 text-stone-500 group-hover:text-stone-300 transition-colors" />
+                        <BookOpen className="w-4 h-4 shrink-0 text-stone-500 group-hover:text-stone-300 transition-colors" />
                         <span>Explore Full Menu</span>
                         <ArrowRight className="w-3.5 h-3.5 shrink-0 text-stone-400 group-hover:text-white transition-all duration-200 group-hover:translate-x-0.5" />
                       </Link>
@@ -186,7 +186,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                       <Link
                         to={buildRestaurantWebsitePath(restaurant.slug, 'menu')}
                         data-testid="website-hero-menu-btn"
-                        className="site-cta-shimmer group relative overflow-hidden w-full sm:min-w-[290px] min-h-[56px] px-7 sm:px-8 py-3.5 rounded-2xl text-[15px] sm:text-base font-bold tracking-tight inline-flex items-center justify-center gap-2.5 ring-1 ring-inset ring-white/25 transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 whitespace-nowrap"
+                        className="site-cta-shimmer group relative overflow-hidden w-full sm:w-auto min-h-[52px] px-6 sm:px-7 py-3 rounded-2xl text-[15px] font-bold tracking-tight inline-flex items-center justify-center gap-2.5 ring-1 ring-inset ring-white/25 transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 whitespace-nowrap"
                         style={{
                           backgroundColor: accent,
                           color: accentText,
@@ -200,7 +200,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                       <Link
                         to={buildRestaurantWebsitePath(restaurant.slug, 'contact')}
                         data-testid="website-hero-secondary-btn"
-                        className="group w-full sm:min-w-[290px] min-h-[42px] px-5 py-2 rounded-xl bg-stone-900/[0.045] hover:bg-stone-900 border border-stone-900/12 hover:border-stone-900 text-stone-800 hover:text-white text-[13px] font-semibold tracking-wide inline-flex items-center justify-center gap-2 transition-all duration-200 hover:-translate-y-[1px] whitespace-nowrap"
+                        className="group w-full sm:w-auto min-h-[52px] px-5 py-3 rounded-2xl bg-white hover:bg-stone-900 border border-stone-200/90 hover:border-stone-900 text-stone-800 hover:text-white text-sm font-semibold tracking-wide inline-flex items-center justify-center gap-2 shadow-[0_2px_10px_-4px_rgba(20,18,16,0.08)] transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap"
                       >
                         <span>Contact &amp; Directions</span>
                         <ArrowRight className="w-3.5 h-3.5 shrink-0 text-stone-400 group-hover:text-white transition-all duration-200 group-hover:translate-x-0.5" />
@@ -259,20 +259,32 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
             {/* Right Column: Bright, Framed Editorial Hospitality Photograph + Live Details Strip */}
             <SiteHeroFrame className="lg:col-span-6" delay={0.12}>
               <div className="rounded-2xl sm:rounded-3xl overflow-hidden bg-white border border-stone-200/80 shadow-[0_28px_60px_-28px_rgba(20,18,16,0.22)]">
-                <div className="w-full overflow-hidden bg-[#F3EFE8] flex items-center justify-center">
+                <div className="relative w-full aspect-[4/3] sm:aspect-[16/11] lg:aspect-[5/4] overflow-hidden bg-[#ECE7DE]">
                   {!heroError ? (
                     <img
                       src={heroSrc}
                       alt={`${restaurant.name} signature culinary spread`}
                       referrerPolicy="no-referrer"
                       onError={() => setHeroError(true)}
-                      className="w-full h-auto max-h-[540px] object-contain block"
+                      className="w-full h-full object-cover block"
                     />
                   ) : (
                     <div
-                      className="w-full aspect-[16/10]"
+                      className="w-full h-full"
                       style={{ background: `linear-gradient(135deg, ${accent} 0%, #1C1917 85%)` }}
                     />
+                  )}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/35 via-black/10 to-transparent"
+                  />
+                  {stats.totalTables > 0 && (
+                    <div className="absolute top-3.5 left-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/92 backdrop-blur-md border border-white/60 text-[11px] font-semibold text-stone-900 shadow-sm">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span className="font-mono-num">
+                        {stats.availableTablesNow}/{stats.totalTables} tables open
+                      </span>
+                    </div>
                   )}
                 </div>
 
@@ -316,7 +328,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
       </SiteScrollReveal>
 
       {/* Section 3: Signature Selections (Gallery-Grade 3-Column Collection) */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28 space-y-12">
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-28 space-y-8 sm:space-y-12">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 border-b border-stone-200/90 pb-7">
           <div className="space-y-2">
             <div className="font-editorial italic text-sm text-stone-500">From the kitchen</div>
@@ -356,31 +368,36 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                     aria-label={`Inspect ${dish.name}`}
                     className="text-left flex-1 flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-stone-900"
                   >
-                    <div className="aspect-[4/3] w-full overflow-hidden bg-[#ECE7DE]">
+                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#ECE7DE]">
                       <DishThumb item={dish} />
-                    </div>
-                    <div className="p-6 flex-1 w-full flex flex-col justify-between gap-4">
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-stone-500">
-                          <span>{dish.categoryName}</span>
-                          <span aria-hidden="true">·</span>
+                      <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/92 backdrop-blur-sm border text-[10.5px] font-semibold shadow-xs ${
+                            dish.dietaryType === 'veg' || dish.dietaryType === 'vegan'
+                              ? 'border-emerald-200/90 text-emerald-800'
+                              : 'border-red-200/90 text-red-800'
+                          }`}
+                        >
                           <span
-                            className={
+                            className={`w-1.5 h-1.5 rounded-full ${
                               dish.dietaryType === 'veg' || dish.dietaryType === 'vegan'
-                                ? 'text-emerald-700 font-medium'
-                                : 'text-red-700 font-medium'
-                            }
-                          >
-                            {getDietaryLabel(dish.dietaryType)}
-                          </span>
-                          {(topOrderedSet.has(dish.id) || dish.isBestseller) && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-semibold text-stone-900">
-                                {topOrderedSet.has(dish.id) ? 'Most Ordered' : 'House Favorite'}
-                              </span>
-                            </>
-                          )}
+                                ? 'bg-emerald-600'
+                                : 'bg-red-600'
+                            }`}
+                          />
+                          {getDietaryLabel(dish.dietaryType)}
+                        </span>
+                      </div>
+                      {(topOrderedSet.has(dish.id) || dish.isBestseller) && (
+                        <span className="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-stone-950/85 backdrop-blur-sm text-white text-[10px] font-semibold tracking-wide shadow-xs">
+                          {topOrderedSet.has(dish.id) ? 'Most Ordered' : 'House Favorite'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-4 sm:p-6 flex-1 w-full flex flex-col justify-between gap-4">
+                      <div className="space-y-1.5 sm:space-y-2">
+                        <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
+                          {dish.categoryName}
                         </div>
                         <h3 className="font-editorial text-xl font-semibold text-stone-950 leading-snug group-hover:text-stone-700 transition-colors">
                           {dish.name}
@@ -437,7 +454,7 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
 
       {/* Section 5: Craft & Hospitality Split Feature (Warm Limestone Canvas) */}
       <section className="bg-[#F2EDE4] border-y border-stone-200/90">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-28">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-stretch">
             <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
               <div className="space-y-3">
@@ -506,17 +523,17 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
             </div>
 
             {/* Dual Editorial Photography Composition */}
-            <div className="lg:col-span-6 grid grid-cols-12 gap-4 items-center">
-              <div className="col-span-12 sm:col-span-8 rounded-2xl overflow-hidden bg-[#F3EFE8] border border-stone-200/70 flex items-center justify-center">
+            <div className="lg:col-span-6 grid grid-cols-12 gap-3 sm:gap-4 items-stretch">
+              <div className="col-span-12 sm:col-span-8 rounded-2xl overflow-hidden bg-[#ECE7DE] border border-stone-200/70 aspect-[4/3] sm:aspect-auto sm:min-h-[380px]">
                 <img
                   src={heroSrc}
                   alt={`Signature table spread at ${restaurant.name}`}
                   referrerPolicy="no-referrer"
-                  className="w-full h-auto max-h-[460px] object-contain block"
+                  className="w-full h-full object-cover block"
                 />
               </div>
-              <div className="hidden sm:flex col-span-4 flex-col gap-4">
-                <div className="flex-1 rounded-2xl overflow-hidden bg-stone-200">
+              <div className="col-span-12 sm:col-span-4 grid grid-cols-2 sm:flex sm:flex-col gap-3 sm:gap-4">
+                <div className="flex-1 rounded-2xl overflow-hidden bg-stone-200 aspect-[4/3] sm:aspect-auto">
                   <img
                     src={EDITORIAL_CHEF_IMAGE}
                     alt={`Kitchen craft at ${restaurant.name}`}
@@ -524,8 +541,8 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                     className="w-full h-full object-cover"
                   />
                 </div>
-                <div className="rounded-2xl bg-[#141210] text-stone-100 p-5 flex flex-col justify-between">
-                  <div className="font-editorial italic text-base leading-snug text-stone-100">
+                <div className="rounded-2xl bg-[#141210] text-stone-100 p-4 sm:p-5 flex flex-col justify-between">
+                  <div className="font-editorial italic text-sm sm:text-base leading-snug text-stone-100">
                     “Every course cooked fresh the moment it is ordered.”
                   </div>
                   <div className="text-[11px] text-stone-400 mt-3 pt-2.5 border-t border-stone-800">

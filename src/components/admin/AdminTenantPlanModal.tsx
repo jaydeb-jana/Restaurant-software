@@ -920,32 +920,6 @@ export function AdminTenantPlanModal({
                 </div>
               </div>
 
-              {/* Quick Duration Presets */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10.5px] font-medium text-slate-500 mr-1">Quick days:</span>
-                {[30, 90, 180, 365].map((preset) => {
-                  const active = Number(newPlanDays) === preset;
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        setNewPlanDays(String(preset));
-                        if (preset >= 365) setNewPlanCycle('yearly');
-                        else setNewPlanCycle('monthly');
-                      }}
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-mono-num font-semibold border transition-colors ${
-                        active
-                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {preset}d
-                    </button>
-                  );
-                })}
-              </div>
-
               <input
                 type="text"
                 value={newPlanNote}

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RestoCraft</title>
+    <style>
+      @keyframes rcSplashPulse {
+        0% { transform: scale(0.92); opacity: 0.65; }
+        65% { transform: scale(1.28); opacity: 0; }
+        100% { transform: scale(1.28); opacity: 0; }
+      }
+      @keyframes rcSplashReveal {
+        from { opacity: 0; transform: translateY(6px) scale(0.97); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @keyframes rcSplashBar {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(230%); }
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        user-select: none;
+        -webkit-user-select: none;
+        font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+        background: #faf9f7;
+        color: #0d1b2a;
+      }
+      @media (prefers-color-scheme: dark) {
+        html, body {
+          background: #0b0f14;
+          color: #ffffff;
+        }
+      }
+      .splash {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        padding: 28px;
+        background-image:
+          radial-gradient(360px circle at 50% 42%, rgba(234, 88, 12, 0.12), transparent 65%),
+          radial-gradient(rgba(28, 25, 23, 0.05) 1px, transparent 1px);
+        background-size: 100% 100%, 20px 20px;
+        border: 1px solid rgba(214, 211, 209, 0.65);
+        animation: rcSplashReveal 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      @media (prefers-color-scheme: dark) {
+        .splash {
+          background-image:
+            radial-gradient(360px circle at 50% 42%, rgba(249, 115, 22, 0.16), transparent 65%),
+            radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+          border-color: rgba(255, 255, 255, 0.1);
+        }
+      }
+      .mark-wrap {
+        position: relative;
+        width: 78px;
+        height: 78px;
+        margin-bottom: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .ring {
+        position: absolute;
+        inset: -7px;
+        border-radius: 24px;
+        border: 2px solid rgba(234, 88, 12, 0.42);
+        animation: rcSplashPulse 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+      }
+      .tile {
+        position: relative;
+        width: 78px;
+        height: 78px;
+        border-radius: 20px;
+        background: #ffffff;
+        border: 1px solid rgba(231, 229, 228, 0.9);
+        box-shadow: 0 14px 32px -12px rgba(234, 88, 12, 0.28);
+        padding: 10px;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .tile img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        -webkit-user-drag: none;
+      }
+      .word {
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1.1;
+      }
+      .craft {
+        background: linear-gradient(90deg, #ff8a00 0%, #ea580c 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .sub {
+        margin-top: 6px;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #78716c;
+      }
+      .rail {
+        margin-top: 22px;
+        width: 160px;
+        height: 3.5px;
+        border-radius: 9999px;
+        background: rgba(120, 113, 108, 0.18);
+        overflow: hidden;
+        position: relative;
+      }
+      .bar {
+        position: absolute;
+        inset-block: 0;
+        left: 0;
+        width: 45%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #fbbf24 0%, #ea580c 50%, #f59e0b 100%);
+        animation: rcSplashBar 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="splash">
+      <div class="mark-wrap">
+        <span class="ring"></span>
+        <div class="tile">
+          <img src="/assets/aistudio/file_000000001ae48208871448b294b2d1f3_e81cf945.png" alt="RestoCraft" />
+        </div>
+      </div>
+      <div class="word">Resto<span class="craft">Craft</span></div>
+      <div class="sub">Starting Desktop Workspace</div>
+      <div class="rail"><div class="bar"></div></div>
+    </div>
+  </body>
+</html>

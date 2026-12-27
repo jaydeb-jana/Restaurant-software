@@ -7,6 +7,7 @@ import { LogOut, ShieldOff } from 'lucide-react';
 import { auth } from './lib/firebase';
 import { apiFetch } from './lib/api';
 import {
+  closeDesktopSplashscreen,
   getSocketServerUrl,
   isTauriDesktop,
   notifyDesktop,
@@ -1363,6 +1364,14 @@ function DesktopRouteListener() {
 }
 
 export default function App() {
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const timer = window.setTimeout(() => {
+      void closeDesktopSplashscreen();
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <SubdomainHostShell />

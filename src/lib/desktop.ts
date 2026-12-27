@@ -155,11 +155,50 @@ export async function listSystemPrinters(): Promise<SystemPrinterInfo[]> {
   }
 }
 
+let splashClosed = false;
+
+export async function closeDesktopSplashscreen(): Promise<void> {
+  if (splashClosed || !isTauriDesktop()) return;
+  splashClosed = true;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('close_splashscreen');
+  } catch {
+    // ignore if splashscreen already closed
+  }
+}
+
 export function installDesktopRuntime(): void {
   if (runtimeInstalled || typeof window === 'undefined' || !isTauriDesktop()) {
     return;
   }
   runtimeInstalled = true;
+  document.documentElement.classList.add('rc-desktop');
+
+  // Block trackpad / Ctrl+wheel pinch-to-zoom so the UI never zooms like a browser
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  // Disable browser right-click context menu on UI chrome (keep inside text inputs)
+  window.addEventListener('contextmenu', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    e.preventDefault();
+  });
 
   // Transparently route relative /api/* and /socket.io/* calls to the configured backend
   // when running from the packaged tauri://localhost bundle.
@@ -179,11 +218,19 @@ export function installDesktopRuntime(): void {
     };
   }
 
-  // F11 toggles POS fullscreen mode
+  // Native desktop keyboard guards + F11 fullscreen toggle
   window.addEventListener('keydown', (e) => {
     if (e.key === 'F11') {
       e.preventDefault();
       void toggleDesktopFullscreen();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0', 'r', 'R'].includes(e.key)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'F5' || (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) {
+      e.preventDefault();
     }
   });
 

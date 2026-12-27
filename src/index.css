@@ -101,6 +101,32 @@
   border-radius: 9999px;
 }
 
+/* Native Desktop App feel (applied only inside Tauri desktop shell) */
+html.rc-desktop,
+html.rc-desktop body {
+  overscroll-behavior: none;
+  touch-action: pan-x pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+html.rc-desktop input,
+html.rc-desktop textarea,
+html.rc-desktop [contenteditable="true"],
+html.rc-desktop .select-text,
+html.rc-desktop code,
+html.rc-desktop pre {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+html.rc-desktop img,
+html.rc-desktop a {
+  -webkit-user-drag: none;
+}
+
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(120, 113, 108, 0.45);
 }

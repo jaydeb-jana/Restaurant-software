@@ -136,6 +136,14 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
+#[tauri::command]
+fn close_splashscreen(app: tauri::AppHandle) {
+    if let Some(splash) = app.get_webview_window("splashscreen") {
+        let _ = splash.close();
+    }
+    focus_main_window(&app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -163,7 +171,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_desktop_info,
             request_window_attention,
-            list_system_printers
+            list_system_printers,
+            close_splashscreen
         ])
         .setup(|app| {
             let show_item = MenuItem::with_id(app, "show", "Open RestoCraft", true, None::<&str>)?;
@@ -225,7 +234,13 @@ pub fn run() {
                     .build(app)?;
             }
 
-            focus_main_window(app.handle());
+            // Safety fallback: reveal main window after 6s even if frontend hasn't signaled yet
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(6));
+                close_splashscreen(handle);
+            });
+
             Ok(())
         })
         .run(tauri::generate_context!())

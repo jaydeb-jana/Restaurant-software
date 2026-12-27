@@ -26,7 +26,8 @@ test('assignable roles exclude owner and respect owner vs manager hierarchy', ()
   assert.equal(ownerRoles.includes('owner'), false);
 
   const managerRoles = getAssignableRoles('manager').map((r) => r.id);
-  assert.deepEqual(managerRoles, ['cashier', 'chef', 'waiter', 'staff']);
+  assert.deepEqual(managerRoles, ['manager', 'cashier', 'chef', 'waiter', 'staff']);
+  assert.equal(managerRoles.includes('owner'), false);
 
   assert.deepEqual(getAssignableRoles('cashier'), []);
   assert.deepEqual(getAssignableRoles('chef'), []);
@@ -105,8 +106,8 @@ test('single owner account is strictly immutable and cannot be edited, deleted, 
   });
   assert.equal(promoteToOwner.ok, false);
 
-  // Manager cannot promote cashier to manager
-  const escalation = validateTeamUpdateGuardrails({
+  // Manager can promote cashier to manager (only Owner is locked)
+  const managerPromote = validateTeamUpdateGuardrails({
     actorUserId: 20,
     actorRole: 'manager',
     targetUserId: 30,
@@ -115,7 +116,7 @@ test('single owner account is strictly immutable and cannot be edited, deleted, 
     nextRole: 'manager',
     activeOwnerCount: 1,
   });
-  assert.equal(escalation.ok, false);
+  assert.equal(managerPromote.ok, true);
 
   // Owner can promote waiter to manager
   const validPromote = validateTeamUpdateGuardrails({
@@ -316,18 +317,18 @@ test('summarizePermissionChange accurately reports unchanged, added, removed, sw
   assert.equal(roleUpgraded.title, 'Role updated to Manager');
 });
 
-test('delegated team:manage permission works safely for non-manager staff without allowing owner/manager escalation', () => {
+test('delegated team:manage permission can manage every non-owner role while keeping owner strictly locked', () => {
   const delegatedPerms = serializeCustomPermissions(['team:manage']);
   const revokedPerms = serializeCustomPermissions(['tables:clean']);
 
-  // Staff with team:manage can assign cashier/chef/waiter/staff, never owner or manager
+  // Staff with team:manage can assign all non-owner roles, never owner
   assert.deepEqual(
     getAssignableRoles('staff', delegatedPerms).map((r) => r.id),
-    ['cashier', 'chef', 'waiter', 'staff']
+    ['manager', 'cashier', 'chef', 'waiter', 'staff']
   );
   assert.deepEqual(getAssignableRoles('staff', revokedPerms), []);
 
-  // Can edit/delete peer staff, waiter, chef, cashier
+  // Can edit/delete peer staff, waiter, chef, cashier, and manager
   assert.equal(
     canEditOrRemoveTarget({
       actorUserId: 50,
@@ -350,8 +351,30 @@ test('delegated team:manage permission works safely for non-manager staff withou
     }).allowed,
     true
   );
+  assert.equal(
+    canEditOrRemoveTarget({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: delegatedPerms,
+      targetUserId: 20,
+      targetRole: 'manager',
+      action: 'edit',
+    }).allowed,
+    true
+  );
+  assert.equal(
+    canEditOrRemoveTarget({
+      actorUserId: 50,
+      actorRole: 'staff',
+      actorPermissions: delegatedPerms,
+      targetUserId: 20,
+      targetRole: 'manager',
+      action: 'delete',
+    }).allowed,
+    true
+  );
 
-  // Cannot edit/delete owner or manager even with team:manage
+  // Owner remains strictly locked even with team:manage
   assert.equal(
     canEditOrRemoveTarget({
       actorUserId: 50,
@@ -363,19 +386,23 @@ test('delegated team:manage permission works safely for non-manager staff withou
     }).allowed,
     false
   );
+
+  // Cannot promote anyone to owner
   assert.equal(
-    canEditOrRemoveTarget({
+    validateTeamUpdateGuardrails({
       actorUserId: 50,
       actorRole: 'staff',
       actorPermissions: delegatedPerms,
-      targetUserId: 20,
-      targetRole: 'manager',
-      action: 'edit',
-    }).allowed,
+      targetUserId: 51,
+      targetCurrentRole: 'waiter',
+      targetCurrentStatus: 'active',
+      nextRole: 'owner',
+      activeOwnerCount: 1,
+    }).ok,
     false
   );
 
-  // Cannot promote anyone to manager or owner
+  // Can promote waiter to manager or cashier
   assert.equal(
     validateTeamUpdateGuardrails({
       actorUserId: 50,
@@ -385,21 +412,6 @@ test('delegated team:manage permission works safely for non-manager staff withou
       targetCurrentRole: 'waiter',
       targetCurrentStatus: 'active',
       nextRole: 'manager',
-      activeOwnerCount: 1,
-    }).ok,
-    false
-  );
-
-  // Can promote waiter to cashier
-  assert.equal(
-    validateTeamUpdateGuardrails({
-      actorUserId: 50,
-      actorRole: 'staff',
-      actorPermissions: delegatedPerms,
-      targetUserId: 51,
-      targetCurrentRole: 'waiter',
-      targetCurrentStatus: 'active',
-      nextRole: 'cashier',
       activeOwnerCount: 1,
     }).ok,
     true

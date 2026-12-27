@@ -4012,10 +4012,6 @@ managementRouter.delete('/team/invites/:id', requirePermission('team:manage'), a
       return res.status(404).json({ error: 'Invitation not found.' });
     }
 
-    if (actor.role !== 'owner' && actor.role !== 'super_admin' && existing.role === 'manager') {
-      return res.status(403).json({ error: 'Only the restaurant owner can revoke a manager invitation.' });
-    }
-
     await db
       .update(teamInvitations)
       .set({ status: 'revoked' })

@@ -524,22 +524,20 @@ export function getDefaultRouteForRole(
 
 /**
  * Only one Owner exists per restaurant and cannot be added or assigned via Team & Roles.
- * Owners can invite/assign Manager, Cashier, Chef, Waiter, Staff; Managers (and staff explicitly granted
- * `team:manage`) can invite/assign Cashier, Chef, Waiter, Staff.
+ * Owners, Managers, and staff explicitly granted `team:manage` can invite/assign every non-owner role.
  */
 export function getAssignableRoles(
   actorRole: string | undefined | null,
   actorPermissions?: string[] | null
 ): TeamRoleMeta[] {
   const normalized = (actorRole || '').trim().toLowerCase();
-  if (normalized === 'super_admin' || normalized === 'owner') {
+  if (
+    normalized === 'super_admin' ||
+    normalized === 'owner' ||
+    normalized === 'manager' ||
+    (Array.isArray(actorPermissions) && userHasPermission(normalized, actorPermissions, 'team:manage'))
+  ) {
     return TEAM_ROLES.filter((r) => r.id !== 'owner');
-  }
-  if (normalized === 'manager') {
-    return TEAM_ROLES.filter((r) => r.id !== 'owner' && r.id !== 'manager');
-  }
-  if (Array.isArray(actorPermissions) && userHasPermission(normalized, actorPermissions, 'team:manage')) {
-    return TEAM_ROLES.filter((r) => r.id !== 'owner' && r.id !== 'manager');
   }
   return [];
 }
@@ -584,11 +582,6 @@ export function canEditOrRemoveTarget(params: {
 
   if (params.action === 'delete' && params.actorUserId === params.targetUserId) {
     return { allowed: false, reason: 'You cannot remove your own account.' };
-  }
-
-  // Non-owners (managers or delegated team:manage staff) cannot edit or remove managers
-  if (actorNorm !== 'super_admin' && actorNorm !== 'owner' && targetNorm === 'manager') {
-    return { allowed: false, reason: 'Only the restaurant owner can manage managers.' };
   }
 
   return { allowed: true };

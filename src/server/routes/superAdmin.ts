@@ -242,6 +242,9 @@ superAdminRouter.get('/super-admin/overview', async (_req: AuthedRequest, res) =
         isCustomPlan,
         customPlan: t.customPlanJson || null,
         customPlans: t.customPlansJson || {},
+        queuedPlans: Array.isArray((t.socialLinksJson as any)?.queuedPlans)
+          ? (t.socialLinksJson as any).queuedPlans
+          : [],
         billingCycle: t.billingCycle,
         mrrInr,
         branchCount: branchCountByTenant.get(t.id) || 0,
@@ -1033,6 +1036,231 @@ superAdminRouter.patch('/super-admin/tenants/:id', async (req: AuthedRequest, re
     res.status(500).json({ error: 'Failed to update shop.' });
   }
 });
+
+// Assign a New Plan to a shop: activates immediately if no active unexpired plan, otherwise stores in Queue
+superAdminRouter.post('/super-admin/tenants/:id/plans/assign', async (req: AuthedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid shop ID.' });
+    }
+
+    const schema = z.object({
+      planId: z.coerce.number().int().positive('Select a valid plan.'),
+      billingCycle: z.enum(['monthly', 'yearly']),
+      durationDays: z.coerce
+        .number()
+        .int()
+        .min(1, 'Duration must be at least 1 day.')
+        .max(3650, 'Duration cannot exceed 3650 days.'),
+      note: z.string().trim().max(240).optional().default(''),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid plan assignment details.',
+      });
+    }
+
+    const [[existing], [catalogPlan]] = await Promise.all([
+      db.select().from(tenants).where(eq(tenants.id, id)).limit(1),
+      db
+        .select()
+        .from(subscriptionPlans)
+        .where(eq(subscriptionPlans.id, parsed.data.planId))
+        .limit(1),
+    ]);
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Shop not found.' });
+    }
+    if (!catalogPlan) {
+      return res.status(404).json({ error: 'Selected plan not found.' });
+    }
+
+    const override =
+      existing.planSyncEnabled === false
+        ? existing.customPlansJson?.[String(catalogPlan.id)]
+        : undefined;
+    const planName = override?.name || catalogPlan.name;
+    const priceInr =
+      parsed.data.billingCycle === 'yearly'
+        ? override?.yearlyPriceInr ?? catalogPlan.yearlyPriceInr
+        : override?.monthlyPriceInr ?? catalogPlan.monthlyPriceInr;
+
+    const nowMs = Date.now();
+    const durationMs = parsed.data.durationDays * 86_400_000;
+    const hasActiveUnexpiredPlan =
+      existing.status === 'active' &&
+      Boolean(existing.planId) &&
+      (!existing.subscriptionRenewsAt ||
+        new Date(existing.subscriptionRenewsAt).getTime() > nowMs);
+
+    const existingSocial = (existing.socialLinksJson || {}) as Record<string, any>;
+    const existingQueue: any[] = Array.isArray(existingSocial.queuedPlans)
+      ? [...existingSocial.queuedPlans]
+      : [];
+
+    if (!hasActiveUnexpiredPlan) {
+      const renewsAt = new Date(nowMs + durationMs);
+      const [updated] = await db
+        .update(tenants)
+        .set({
+          status: 'active',
+          planId: catalogPlan.id,
+          billingCycle: parsed.data.billingCycle,
+          trialEndsAt: null,
+          subscriptionRenewsAt: renewsAt,
+          customPlanJson:
+            existing.planSyncEnabled === false && override ? override : null,
+        })
+        .where(eq(tenants.id, id))
+        .returning();
+
+      void recordAuditLog({
+        tenantId: id,
+        actorEmail: req.auth!.email,
+        actorRole: 'super_admin',
+        action: 'TENANT_PLAN_ACTIVATED',
+        entityType: 'tenant',
+        entityId: id,
+        details: `Activated ${planName} (${parsed.data.billingCycle}, ${parsed.data.durationDays} days) for ${existing.name}`,
+      }).catch((err) => console.error('Plan activation audit log failed:', err));
+
+      return res.json({
+        mode: 'activated',
+        tenant: updated,
+        queuedPlans: existingQueue,
+      });
+    }
+
+    // Active plan exists → store new plan in Queue right after current/last queued plan
+    let startAnchorMs = existing.subscriptionRenewsAt
+      ? Math.max(nowMs, new Date(existing.subscriptionRenewsAt).getTime())
+      : nowMs;
+    if (existingQueue.length > 0) {
+      const lastEndsMs = new Date(existingQueue[existingQueue.length - 1].endsAt).getTime();
+      if (Number.isFinite(lastEndsMs) && lastEndsMs > startAnchorMs) {
+        startAnchorMs = lastEndsMs;
+      }
+    }
+
+    const queuedPlan = {
+      id: `qp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      planId: catalogPlan.id,
+      planName,
+      billingCycle: parsed.data.billingCycle,
+      durationDays: parsed.data.durationDays,
+      priceInr,
+      startsAt: new Date(startAnchorMs).toISOString(),
+      endsAt: new Date(startAnchorMs + durationMs).toISOString(),
+      addedAt: new Date(nowMs).toISOString(),
+      addedByEmail: req.auth!.email,
+      ...(parsed.data.note ? { note: parsed.data.note } : {}),
+    };
+
+    const nextQueue = [...existingQueue, queuedPlan];
+    const [updated] = await db
+      .update(tenants)
+      .set({
+        socialLinksJson: {
+          ...existingSocial,
+          queuedPlans: nextQueue,
+        } as any,
+      })
+      .where(eq(tenants.id, id))
+      .returning();
+
+    void recordAuditLog({
+      tenantId: id,
+      actorEmail: req.auth!.email,
+      actorRole: 'super_admin',
+      action: 'TENANT_PLAN_QUEUED',
+      entityType: 'tenant',
+      entityId: id,
+      details: `Queued ${planName} (${parsed.data.billingCycle}, ${parsed.data.durationDays} days) for ${existing.name}`,
+    }).catch((err) => console.error('Plan queue audit log failed:', err));
+
+    return res.json({
+      mode: 'queued',
+      queuedPlan,
+      queuedPlans: nextQueue,
+      tenant: updated,
+    });
+  } catch (error) {
+    console.error('Assign/queue tenant plan failed:', error);
+    return res.status(500).json({ error: 'Failed to assign plan.' });
+  }
+});
+
+// Remove a queued plan and recalculate sequential dates for remaining queue items
+superAdminRouter.delete(
+  '/super-admin/tenants/:id/plans/queue/:queueId',
+  async (req: AuthedRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const queueId = String(req.params.queueId || '').trim();
+      if (!Number.isInteger(id) || id <= 0 || !queueId) {
+        return res.status(400).json({ error: 'Invalid request.' });
+      }
+
+      const [existing] = await db.select().from(tenants).where(eq(tenants.id, id)).limit(1);
+      if (!existing) {
+        return res.status(404).json({ error: 'Shop not found.' });
+      }
+
+      const existingSocial = (existing.socialLinksJson || {}) as Record<string, any>;
+      const existingQueue: any[] = Array.isArray(existingSocial.queuedPlans)
+        ? existingSocial.queuedPlans
+        : [];
+      const removed = existingQueue.find((q) => q.id === queueId);
+      if (!removed) {
+        return res.status(404).json({ error: 'Queued plan not found.' });
+      }
+
+      const remaining = existingQueue.filter((q) => q.id !== queueId);
+      let cursorMs = existing.subscriptionRenewsAt
+        ? Math.max(Date.now(), new Date(existing.subscriptionRenewsAt).getTime())
+        : Date.now();
+      const recalculated = remaining.map((item) => {
+        const durMs = Math.max(1, Number(item.durationDays) || 30) * 86_400_000;
+        const nextItem = {
+          ...item,
+          startsAt: new Date(cursorMs).toISOString(),
+          endsAt: new Date(cursorMs + durMs).toISOString(),
+        };
+        cursorMs += durMs;
+        return nextItem;
+      });
+
+      await db
+        .update(tenants)
+        .set({
+          socialLinksJson: {
+            ...existingSocial,
+            queuedPlans: recalculated,
+          } as any,
+        })
+        .where(eq(tenants.id, id));
+
+      void recordAuditLog({
+        tenantId: id,
+        actorEmail: req.auth!.email,
+        actorRole: 'super_admin',
+        action: 'TENANT_PLAN_QUEUE_REMOVED',
+        entityType: 'tenant',
+        entityId: id,
+        details: `Removed queued plan ${removed.planName} (${removed.durationDays} days) from ${existing.name}`,
+      }).catch((err) => console.error('Plan queue remove audit log failed:', err));
+
+      return res.json({ ok: true, queuedPlans: recalculated });
+    } catch (error) {
+      console.error('Remove queued plan failed:', error);
+      return res.status(500).json({ error: 'Failed to remove queued plan.' });
+    }
+  }
+);
 
 superAdminRouter.delete('/super-admin/tenants/:id', async (req: AuthedRequest, res) => {
   try {

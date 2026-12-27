@@ -25,6 +25,20 @@ export interface AdminNoteRow {
   updatedAt: string;
 }
 
+export interface QueuedTenantPlan {
+  id: string;
+  planId: number;
+  planName: string;
+  billingCycle: 'monthly' | 'yearly';
+  durationDays: number;
+  priceInr: number;
+  startsAt: string;
+  endsAt: string;
+  addedAt: string;
+  addedByEmail?: string;
+  note?: string;
+}
+
 export interface AdminTenantRow {
   id: number;
   name: string;
@@ -38,6 +52,7 @@ export interface AdminTenantRow {
   isCustomPlan?: boolean;
   customPlan?: TenantCustomPlan | null;
   customPlans?: Record<string, TenantCustomPlan>;
+  queuedPlans?: QueuedTenantPlan[];
   billingCycle: 'monthly' | 'yearly' | string;
   mrrInr: number;
   branchCount: number;

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
+  adminNotes,
   auditLogs,
   branches,
   broadcastCampaigns,
@@ -32,6 +33,7 @@ import {
   AuthedRequest,
   hashPassword,
   requirePlatformAdmin,
+  verifyPassword,
 } from '../../middleware/auth.ts';
 import { recordAuditLog } from '../automation.ts';
 import { emitGlobalEvent, emitTenantEvent } from '../realtime.ts';
@@ -1130,16 +1132,18 @@ superAdminRouter.patch('/super-admin/users/:id', async (req: AuthedRequest, res)
       }
     }
 
+    if (parsed.data.isPlatformAdmin === true && id !== req.auth!.userId) {
+      return res.status(403).json({
+        error: 'Only one platform administrator account is allowed.',
+      });
+    }
+
     const updateSet: Record<string, unknown> = {};
     if (parsed.data.status !== undefined) updateSet.status = parsed.data.status;
     if (parsed.data.role !== undefined) updateSet.role = parsed.data.role;
-    if (parsed.data.isPlatformAdmin !== undefined) {
+    if (parsed.data.isPlatformAdmin === false) {
       const current = new Set(existing.responsibilitiesJson || []);
-      if (parsed.data.isPlatformAdmin) {
-        current.add('super_admin');
-      } else {
-        current.delete('super_admin');
-      }
+      current.delete('super_admin');
       updateSet.responsibilitiesJson = Array.from(current);
     }
 
@@ -3969,3 +3973,418 @@ superAdminRouter.get(
     }
   }
 );
+
+// ---------- ADMIN ACCOUNT (CURRENT PLATFORM ADMIN PROFILE & SECURITY) ----------
+
+async function buildAdminAccountPayload(userId: number) {
+  const [adminUser] = await db
+    .select({
+      id: users.id,
+      uid: users.uid,
+      email: users.email,
+      passwordHash: users.passwordHash,
+      fullName: users.fullName,
+      phone: users.phone,
+      avatarUrl: users.avatarUrl,
+      tenantId: users.tenantId,
+      role: users.role,
+      jobTitle: users.jobTitle,
+      responsibilitiesJson: users.responsibilitiesJson,
+      status: users.status,
+      shiftSchedule: users.shiftSchedule,
+      joiningDate: users.joiningDate,
+      createdAt: users.createdAt,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!adminUser) return null;
+
+  const recentLogs = await db
+    .select({
+      id: auditLogs.id,
+      action: auditLogs.action,
+      entityType: auditLogs.entityType,
+      details: auditLogs.details,
+      ipAddress: auditLogs.ipAddress,
+      deviceLabel: auditLogs.deviceLabel,
+      createdAt: auditLogs.createdAt,
+    })
+    .from(auditLogs)
+    .where(
+      or(
+        eq(auditLogs.actorUserId, adminUser.id),
+        eq(auditLogs.actorEmail, adminUser.email)
+      )
+    )
+    .orderBy(desc(auditLogs.createdAt))
+    .limit(8);
+
+  return {
+    admin: {
+      id: adminUser.id,
+      uid: adminUser.uid,
+      email: adminUser.email,
+      fullName: adminUser.fullName,
+      phone: adminUser.phone,
+      avatarUrl: adminUser.avatarUrl,
+      tenantId: adminUser.tenantId,
+      role: adminUser.role,
+      jobTitle: adminUser.jobTitle,
+      status: adminUser.status,
+      shiftSchedule: adminUser.shiftSchedule,
+      joiningDate: adminUser.joiningDate,
+      hasPassword: Boolean(adminUser.passwordHash && adminUser.passwordHash.trim().length > 0),
+      authMethod:
+        adminUser.passwordHash && adminUser.passwordHash.trim().length > 0
+          ? 'Email & Password'
+          : 'Google / SSO',
+      createdAt: adminUser.createdAt,
+    },
+    homeTenant: null,
+    platformAdmins: [],
+    recentActivity: recentLogs,
+  };
+}
+
+superAdminRouter.get('/super-admin/account', async (req: AuthedRequest, res) => {
+  try {
+    const payload = await buildAdminAccountPayload(req.auth!.userId);
+    if (!payload) {
+      return res.status(404).json({ error: 'Admin account not found.' });
+    }
+    return res.json(payload);
+  } catch (error) {
+    console.error('Load admin account failed:', error);
+    return res.status(500).json({ error: 'Failed to load admin account details.' });
+  }
+});
+
+superAdminRouter.patch('/super-admin/account', async (req: AuthedRequest, res) => {
+  try {
+    const schema = z.object({
+      fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120).optional(),
+      phone: z.string().trim().max(24).optional(),
+      avatarUrl: z
+        .string()
+        .trim()
+        .max(1_500_000, 'Profile photo is too large. Please choose a smaller image.')
+        .refine(
+          (val) => {
+            if (!val) return true;
+            if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val)) return true;
+            try {
+              const parsedUrl = new URL(val);
+              return parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:';
+            } catch {
+              return false;
+            }
+          },
+          { message: 'Please upload a valid PNG, JPG, or WebP image.' }
+        )
+        .optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid profile update details.',
+      });
+    }
+
+    const updateSet: Record<string, unknown> = {};
+    if (parsed.data.fullName !== undefined) updateSet.fullName = parsed.data.fullName;
+    if (parsed.data.phone !== undefined) updateSet.phone = parsed.data.phone;
+    if (parsed.data.avatarUrl !== undefined) updateSet.avatarUrl = parsed.data.avatarUrl;
+
+    if (Object.keys(updateSet).length === 0) {
+      return res.status(400).json({ error: 'No profile fields provided to update.' });
+    }
+
+    await db
+      .update(users)
+      .set(updateSet)
+      .where(eq(users.id, req.auth!.userId));
+
+    const payload = await buildAdminAccountPayload(req.auth!.userId);
+    if (!payload) {
+      return res.status(404).json({ error: 'Admin account not found.' });
+    }
+
+    void recordAuditLog({
+      tenantId: payload.admin.tenantId,
+      actorEmail: payload.admin.email,
+      actorRole: 'super_admin',
+      action: 'ADMIN_ACCOUNT_UPDATED',
+      entityType: 'user',
+      entityId: payload.admin.id,
+      details: `Updated admin profile (${Object.keys(updateSet).join(', ')})`,
+    }).catch((err) => console.error('Admin account audit log failed:', err));
+
+    return res.json(payload);
+  } catch (error) {
+    console.error('Update admin account failed:', error);
+    return res.status(500).json({ error: 'Failed to update admin profile.' });
+  }
+});
+
+superAdminRouter.patch('/super-admin/account/password', async (req: AuthedRequest, res) => {
+  try {
+    const schema = z.object({
+      currentPassword: z.string().optional(),
+      newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(128),
+      confirmPassword: z.string().min(1, 'Please confirm your new password.'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid password input.',
+      });
+    }
+    if (parsed.data.newPassword !== parsed.data.confirmPassword) {
+      return res.status(400).json({ error: 'New password and confirmation do not match.' });
+    }
+
+    const [existing] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        tenantId: users.tenantId,
+        passwordHash: users.passwordHash,
+      })
+      .from(users)
+      .where(eq(users.id, req.auth!.userId))
+      .limit(1);
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Admin account not found.' });
+    }
+
+    const hasExistingPassword = Boolean(existing.passwordHash && existing.passwordHash.trim().length > 0);
+    if (hasExistingPassword) {
+      const current = parsed.data.currentPassword || '';
+      if (!current || !verifyPassword(current, existing.passwordHash)) {
+        return res.status(400).json({ error: 'Current password is incorrect.' });
+      }
+    }
+
+    await db
+      .update(users)
+      .set({ passwordHash: hashPassword(parsed.data.newPassword) })
+      .where(eq(users.id, existing.id));
+
+    void recordAuditLog({
+      tenantId: existing.tenantId,
+      actorEmail: existing.email,
+      actorRole: 'super_admin',
+      action: 'ADMIN_PASSWORD_CHANGED',
+      entityType: 'user',
+      entityId: existing.id,
+      details: hasExistingPassword
+        ? 'Admin updated login password'
+        : 'Admin set login password for account',
+    }).catch((err) => console.error('Admin password audit log failed:', err));
+
+    return res.json({ ok: true, message: 'Password updated successfully.' });
+  } catch (error) {
+    console.error('Admin password update failed:', error);
+    return res.status(500).json({ error: 'Failed to update password.' });
+  }
+});
+
+// ============================================================
+// Admin Personal Notes (private CRUD for platform admin)
+// ============================================================
+const NOTE_COLORS = ['default', 'amber', 'emerald', 'sky', 'rose'] as const;
+
+const createNoteSchema = z
+  .object({
+    title: z.string().trim().max(160, 'Title must be 160 characters or fewer.').default(''),
+    content: z.string().trim().max(10000, 'Note is too long (max 10,000 characters).').default(''),
+    isPinned: z.boolean().optional().default(false),
+    color: z.enum(NOTE_COLORS).optional().default('default'),
+  })
+  .refine((v) => v.title.length > 0 || v.content.length > 0, {
+    message: 'Please enter a title or note text before saving.',
+  });
+
+const updateNoteSchema = z
+  .object({
+    title: z.string().trim().max(160, 'Title must be 160 characters or fewer.').optional(),
+    content: z.string().trim().max(10000, 'Note is too long (max 10,000 characters).').optional(),
+    isPinned: z.boolean().optional(),
+    color: z.enum(NOTE_COLORS).optional(),
+  })
+  .refine(
+    (v) =>
+      v.title !== undefined ||
+      v.content !== undefined ||
+      v.isPinned !== undefined ||
+      v.color !== undefined,
+    { message: 'No changes provided.' }
+  );
+
+superAdminRouter.get('/super-admin/notes', async (req: AuthedRequest, res) => {
+  try {
+    const rows = await db
+      .select({
+        id: adminNotes.id,
+        title: adminNotes.title,
+        content: adminNotes.content,
+        isPinned: adminNotes.isPinned,
+        color: adminNotes.color,
+        createdAt: adminNotes.createdAt,
+        updatedAt: adminNotes.updatedAt,
+      })
+      .from(adminNotes)
+      .where(eq(adminNotes.ownerUserId, req.auth!.userId))
+      .orderBy(desc(adminNotes.isPinned), desc(adminNotes.updatedAt), desc(adminNotes.id));
+
+    return res.json({
+      notes: rows.map((r) => ({
+        ...r,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+    });
+  } catch (error) {
+    console.error('Load admin notes failed:', error);
+    return res.status(500).json({ error: 'Failed to load notes.' });
+  }
+});
+
+superAdminRouter.post('/super-admin/notes', async (req: AuthedRequest, res) => {
+  try {
+    const parsed = createNoteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid note input.',
+      });
+    }
+
+    const now = new Date();
+    const [created] = await db
+      .insert(adminNotes)
+      .values({
+        ownerUserId: req.auth!.userId,
+        title: parsed.data.title,
+        content: parsed.data.content,
+        isPinned: parsed.data.isPinned,
+        color: parsed.data.color,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({
+        id: adminNotes.id,
+        title: adminNotes.title,
+        content: adminNotes.content,
+        isPinned: adminNotes.isPinned,
+        color: adminNotes.color,
+        createdAt: adminNotes.createdAt,
+        updatedAt: adminNotes.updatedAt,
+      });
+
+    return res.status(201).json({
+      note: {
+        ...created,
+        createdAt: created.createdAt.toISOString(),
+        updatedAt: created.updatedAt.toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('Create admin note failed:', error);
+    return res.status(500).json({ error: 'Failed to save note.' });
+  }
+});
+
+superAdminRouter.patch('/super-admin/notes/:id', async (req: AuthedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid note ID.' });
+    }
+
+    const parsed = updateNoteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid note update.',
+      });
+    }
+
+    const [existing] = await db
+      .select({
+        id: adminNotes.id,
+        title: adminNotes.title,
+        content: adminNotes.content,
+      })
+      .from(adminNotes)
+      .where(and(eq(adminNotes.id, id), eq(adminNotes.ownerUserId, req.auth!.userId)))
+      .limit(1);
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Note not found.' });
+    }
+
+    const nextTitle = parsed.data.title !== undefined ? parsed.data.title : existing.title;
+    const nextContent = parsed.data.content !== undefined ? parsed.data.content : existing.content;
+    if (!nextTitle.trim() && !nextContent.trim()) {
+      return res.status(400).json({ error: 'Note cannot be completely empty.' });
+    }
+
+    const updateSet: Record<string, unknown> = { updatedAt: new Date() };
+    if (parsed.data.title !== undefined) updateSet.title = parsed.data.title;
+    if (parsed.data.content !== undefined) updateSet.content = parsed.data.content;
+    if (parsed.data.isPinned !== undefined) updateSet.isPinned = parsed.data.isPinned;
+    if (parsed.data.color !== undefined) updateSet.color = parsed.data.color;
+
+    const [updated] = await db
+      .update(adminNotes)
+      .set(updateSet)
+      .where(and(eq(adminNotes.id, id), eq(adminNotes.ownerUserId, req.auth!.userId)))
+      .returning({
+        id: adminNotes.id,
+        title: adminNotes.title,
+        content: adminNotes.content,
+        isPinned: adminNotes.isPinned,
+        color: adminNotes.color,
+        createdAt: adminNotes.createdAt,
+        updatedAt: adminNotes.updatedAt,
+      });
+
+    return res.json({
+      note: {
+        ...updated,
+        createdAt: updated.createdAt.toISOString(),
+        updatedAt: updated.updatedAt.toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('Update admin note failed:', error);
+    return res.status(500).json({ error: 'Failed to update note.' });
+  }
+});
+
+superAdminRouter.delete('/super-admin/notes/:id', async (req: AuthedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid note ID.' });
+    }
+
+    const deleted = await db
+      .delete(adminNotes)
+      .where(and(eq(adminNotes.id, id), eq(adminNotes.ownerUserId, req.auth!.userId)))
+      .returning({ id: adminNotes.id });
+
+    if (deleted.length === 0) {
+      return res.status(404).json({ error: 'Note not found.' });
+    }
+
+    return res.json({ ok: true, id });
+  } catch (error) {
+    console.error('Delete admin note failed:', error);
+    return res.status(500).json({ error: 'Failed to delete note.' });
+  }
+});
+
+

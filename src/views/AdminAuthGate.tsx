@@ -128,7 +128,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
   const isSetup = Boolean(status?.needsSetup);
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#F5F6F8] dark:bg-[#080C12] text-slate-900 dark:text-slate-100 relative overflow-x-clip">
+    <div className="min-h-[100dvh] grid grid-cols-1 lg:grid-cols-12 bg-[#F5F6F8] dark:bg-[#080C12] text-slate-900 dark:text-slate-100 relative overflow-x-clip">
       {/* Subtle Ambient Background Accent */}
       <div
         aria-hidden="true"
@@ -139,7 +139,7 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
       </div>
 
       {/* Left Framed Editorial Command Panel (Laptop & Wide Screens) */}
-      <aside className="hidden lg:flex lg:col-span-5 xl:col-span-6 p-3.5 xl:p-5 relative z-10 lg:h-screen lg:sticky lg:top-0">
+      <aside className="hidden lg:flex lg:col-span-5 xl:col-span-6 p-3.5 xl:p-5 relative z-10 lg:h-[100dvh] lg:sticky lg:top-0">
         <div className="relative w-full h-full rounded-[24px] xl:rounded-[28px] overflow-hidden bg-[#0A0F1A] text-white flex flex-col justify-between p-8 xl:p-12 shadow-[0_24px_64px_-24px_rgba(2,6,23,0.55)] ring-1 ring-white/10">
           <img
             src={adminHeroImage}
@@ -221,9 +221,9 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
       </aside>
 
       {/* Right Authentication Panel */}
-      <main className="lg:col-span-7 xl:col-span-6 relative z-10 flex flex-col justify-between px-4 sm:px-8 py-6 min-h-screen">
-        <div className="w-full max-w-[440px] xl:max-w-[470px] mx-auto my-auto py-4">
-          <div className="bg-white/95 dark:bg-[#0F1622]/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800/90 rounded-2xl sm:rounded-3xl p-6 sm:p-9 xl:p-10 space-y-6 shadow-[0_20px_56px_-20px_rgba(15,23,42,0.12)] dark:shadow-[0_24px_64px_-20px_rgba(0,0,0,0.55)]">
+      <main className="lg:col-span-7 xl:col-span-6 relative z-10 flex flex-col justify-between px-4 sm:px-8 py-4 sm:py-5 min-h-[100dvh] overflow-y-auto overscroll-y-contain">
+        <div className="w-full max-w-[440px] xl:max-w-[470px] mx-auto my-auto py-2 sm:py-3">
+          <div className="bg-white/95 dark:bg-[#0F1622]/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800/90 rounded-2xl sm:rounded-3xl p-5 sm:p-8 xl:p-10 space-y-5 shadow-[0_20px_56px_-20px_rgba(15,23,42,0.12)] dark:shadow-[0_24px_64px_-20px_rgba(0,0,0,0.55)]">
             <div className="space-y-2.5">
               {/* Brand lockup shown on mobile/tablet where left panel is hidden */}
               <div className="flex lg:hidden items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800/80">
@@ -377,12 +377,12 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
             )}
           </div>
 
-          <p className="mt-5 text-center text-[11px] text-slate-500/85 dark:text-slate-400/80 max-w-xs mx-auto leading-relaxed [text-wrap:balance]">
+          <p className="mt-3.5 text-center text-[11px] text-slate-500/85 dark:text-slate-400/80 max-w-xs mx-auto leading-relaxed [text-wrap:balance]">
             Authorized personnel only. All sign-in events are recorded in the platform audit log.
           </p>
         </div>
 
-        <div className="text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+        <div className="pt-2 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
           RestoCraft Platform Operations
         </div>
       </main>

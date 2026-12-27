@@ -88,20 +88,20 @@ export function DataPanel({
       className={`bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(28,25,23,0.03)] ${className}`}
     >
       {(title || action) && (
-        <div className="px-5 py-4 border-b border-stone-100 dark:border-stone-800/90 flex items-center justify-between gap-4">
+        <div className="px-5 py-4 border-b border-stone-100 dark:border-stone-800/90 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="min-w-0">
             {title && (
-              <h2 className="font-display text-base font-semibold tracking-tight text-stone-900 dark:text-stone-100 truncate">
+              <h2 className="font-display text-base font-semibold tracking-tight text-stone-900 dark:text-stone-100 sm:truncate">
                 {title}
               </h2>
             )}
             {subtitle && (
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 sm:truncate">
                 {subtitle}
               </p>
             )}
           </div>
-          {action && <div className="shrink-0">{action}</div>}
+          {action && <div className="shrink-0 w-full sm:w-auto">{action}</div>}
         </div>
       )}
       <div className={noPadding ? '' : 'p-5'}>{children}</div>

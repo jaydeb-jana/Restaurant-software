@@ -99,6 +99,7 @@ interface BootstrapResponse {
     branchId: number | null;
     isFirebaseAuthenticated: boolean;
     isPlatformAdmin?: boolean;
+    avatarUrl?: string;
   };
   owner?: {
     id: number;
@@ -156,6 +157,7 @@ function AdminRouteHost() {
       homeTenantId={bootstrap.auth.homeTenantId || bootstrap.tenant?.id || 1}
       adminEmail={bootstrap.auth.email || firebaseUser?.email || ''}
       adminName={bootstrap.auth.fullName || firebaseUser?.displayName || 'Admin'}
+      adminAvatarUrl={bootstrap.auth.avatarUrl || ''}
     />
   );
 }

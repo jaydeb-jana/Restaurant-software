@@ -37,6 +37,7 @@ import {
   customerWalletTransactions,
   customerDeviceRestrictions,
   customerQrScans,
+  qrScans,
 } from '../../db/schema.ts';
 import crypto from 'crypto';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
@@ -407,18 +408,24 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
       days: typeof req.query.days === 'string' ? req.query.days : undefined,
     });
 
-    const [allOrders, allOrderItems, allPayments, allMenuItems, allCategories, allTables] = await Promise.all([
-      db.select().from(orders).where(eq(orders.tenantId, tenantId)).orderBy(desc(orders.createdAt)),
-      db.select().from(orderItems).where(eq(orderItems.tenantId, tenantId)),
-      db.select().from(payments).where(eq(payments.tenantId, tenantId)),
-      db.select().from(menuItems).where(eq(menuItems.tenantId, tenantId)),
-      db.select().from(menuCategories).where(eq(menuCategories.tenantId, tenantId)),
-      db.select().from(diningTables).where(eq(diningTables.tenantId, tenantId)),
-    ]);
+    const [allOrders, allOrderItems, allPayments, allMenuItems, allCategories, allTables, allQrScans] =
+      await Promise.all([
+        db.select().from(orders).where(eq(orders.tenantId, tenantId)).orderBy(desc(orders.createdAt)),
+        db.select().from(orderItems).where(eq(orderItems.tenantId, tenantId)),
+        db.select().from(payments).where(eq(payments.tenantId, tenantId)),
+        db.select().from(menuItems).where(eq(menuItems.tenantId, tenantId)),
+        db.select().from(menuCategories).where(eq(menuCategories.tenantId, tenantId)),
+        db.select().from(diningTables).where(eq(diningTables.tenantId, tenantId)),
+        db.select().from(qrScans).where(eq(qrScans.tenantId, tenantId)).catch(() => []),
+      ]);
 
-    const tableNumById = new Map<number, string>();
+    const tableMetaById = new Map<number, { tableNumber: string; zone: string }>();
+    const tableCountByZone = new Map<string, number>();
     for (const tb of allTables) {
-      tableNumById.set(tb.id, String(tb.tableNumber || tb.id));
+      if (branchId && Number.isFinite(branchId) && tb.branchId !== branchId) continue;
+      const zoneName = String(tb.zone || 'Main Hall').trim() || 'Main Hall';
+      tableMetaById.set(tb.id, { tableNumber: String(tb.tableNumber || tb.id), zone: zoneName });
+      tableCountByZone.set(zoneName, (tableCountByZone.get(zoneName) || 0) + 1);
     }
 
     const filterBranch = <T extends { branchId: number }>(rows: T[]) =>
@@ -432,6 +439,26 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
     const scopedPayments = filterBranch(allPayments).filter(
       (p) => p.status === 'completed' && isWithinDateBounds(p.createdAt, rangeStart, rangeEnd)
     );
+    const scopedQrScans = filterBranch(allQrScans).filter((s) =>
+      isWithinDateBounds(s.createdAt, rangeStart, rangeEnd)
+    );
+
+    const qrScansByTable = new Map<string, number>();
+    const qrScansByZone = new Map<string, number>();
+    for (const sc of scopedQrScans) {
+      const zName =
+        (sc.tableId ? tableMetaById.get(sc.tableId)?.zone : '') ||
+        String(sc.zoneName || 'Main Hall').trim() ||
+        'Main Hall';
+      qrScansByZone.set(zName, (qrScansByZone.get(zName) || 0) + 1);
+      if (sc.tableId) {
+        const meta = tableMetaById.get(sc.tableId);
+        if (meta) {
+          const tKey = `${meta.zone}::${meta.tableNumber}`;
+          qrScansByTable.set(tKey, (qrScansByTable.get(tKey) || 0) + 1);
+        }
+      }
+    }
 
     const catNameById = new Map<number, string>();
     for (const c of allCategories) catNameById.set(c.id, c.name);
@@ -527,7 +554,7 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
       cCur.revenueInr = roundInr(cCur.revenueInr + rev);
       categoryMap.set(category, cCur);
 
-      // Track customer's favorite dish
+      // Track customer's favorite dishes
       const phoneKey = String(ord.customerPhone || '').replace(/\D/g, '').slice(-10);
       const nameKey = String(ord.customerName || '').trim() || 'Walk-in Guest';
       const custKey = phoneKey || `name:${nameKey.toLowerCase()}`;
@@ -541,8 +568,11 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
     const collectedRevenueInr = roundInr(scopedPayments.reduce((s, p) => s + (p.amountInr || 0), 0));
     const completedOrders = scopedOrders.filter((o) => o.status === 'completed').length;
     const cancelledOrders = scopedOrders.filter((o) => o.status === 'cancelled').length;
+    const activeOrders = Math.max(0, scopedOrders.length - completedOrders - cancelledOrders);
     const avgOrderValueInr =
       nonCancelledOrders.length > 0 ? roundInr(totalRevenueInr / nonCancelledOrders.length) : 0;
+    const cancellationRatePercent =
+      scopedOrders.length > 0 ? Math.round((cancelledOrders / scopedOrders.length) * 1000) / 10 : 0;
 
     // Daily breakdown
     const dailyMap = new Map<
@@ -596,16 +626,41 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
         };
       });
 
-    // Hourly distribution (0-23)
+    // Always full 24-hour distribution (12 AM -> 11 PM)
     const hourlyBuckets = Array.from({ length: 24 }, (_, hour) => ({
       hour,
       label:
         hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`,
+      shortLabel: hour === 0 ? '12a' : hour < 12 ? `${hour}a` : hour === 12 ? '12p' : `${hour - 12}p`,
       orders: 0,
       revenueInr: 0,
     }));
+
+    // Determine which weekdays fall inside the selected date range
     const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const weekdayBuckets = weekdayNames.map((day) => ({ day, orders: 0, revenueInr: 0 }));
+    const activeWeekdays = new Set<number>();
+    let isPartialWeek = false;
+    if (rangeStart && rangeEnd) {
+      const spanDays = Math.floor((rangeEnd.getTime() - rangeStart.getTime()) / 86_400_000) + 1;
+      isPartialWeek = spanDays < 7;
+      const cursor = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate());
+      const endDay = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth(), rangeEnd.getDate());
+      let steps = 0;
+      while (cursor <= endDay && steps < 7) {
+        activeWeekdays.add(cursor.getDay());
+        cursor.setDate(cursor.getDate() + 1);
+        steps += 1;
+      }
+    } else {
+      for (let d = 0; d < 7; d += 1) activeWeekdays.add(d);
+    }
+
+    const weekdayBuckets = weekdayNames.map((day, idx) => ({
+      day,
+      orders: 0,
+      revenueInr: 0,
+      inRange: activeWeekdays.has(idx),
+    }));
 
     for (const o of nonCancelledOrders) {
       const dt = new Date(o.createdAt);
@@ -641,9 +696,10 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
       }))
       .sort((a, b) => b.revenueInr - a.revenueInr);
 
-    // Order type breakdown
+    // Order type breakdown (exclude delivery / online_order)
     const orderTypeMap = new Map<string, { type: string; count: number; revenueInr: number }>();
     for (const o of nonCancelledOrders) {
+      if (o.orderType === 'delivery' || o.orderType === 'online_order') continue;
       const label = o.orderType.replace(/_/g, ' ');
       const prev = orderTypeMap.get(label) || { type: label, count: 0, revenueInr: 0 };
       prev.count += 1;
@@ -657,37 +713,158 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
       }))
       .sort((a, b) => b.revenueInr - a.revenueInr);
 
-    // Payment method breakdown
+    // Detailed Channel Breakdown for "More" tab (QR Code, Waiter, Counter / POS only)
+    type ChannelKey = 'qr_code' | 'waiter' | 'counter';
+    const channelMeta: Record<ChannelKey, string> = {
+      qr_code: 'QR Code Orders',
+      waiter: 'Waiter Orders',
+      counter: 'Counter / POS',
+    };
+    const classifyChannel = (o: (typeof scopedOrders)[number]): ChannelKey | null => {
+      if (o.orderType === 'qr_table') return 'qr_code';
+      if (o.orderType === 'delivery' || o.orderType === 'online_order') return null;
+      if (o.assignedWaiterId != null && o.assignedWaiterId > 0) return 'waiter';
+      return 'counter';
+    };
+    const channelStats = new Map<
+      ChannelKey,
+      {
+        key: ChannelKey;
+        label: string;
+        totalOrders: number;
+        completedCount: number;
+        cancelledCount: number;
+        revenueInr: number;
+      }
+    >();
+    (['qr_code', 'waiter', 'counter'] as ChannelKey[]).forEach((key) => {
+      channelStats.set(key, {
+        key,
+        label: channelMeta[key],
+        totalOrders: 0,
+        completedCount: 0,
+        cancelledCount: 0,
+        revenueInr: 0,
+      });
+    });
+
+    const cancelByTypeMap = new Map<
+      string,
+      { type: string; totalOrders: number; cancelledOrders: number; revenueInr: number }
+    >();
+    let totalDiscountInr = 0;
+    let discountedOrdersCount = 0;
+    let totalTaxInr = 0;
+    let totalServiceChargeInr = 0;
+    let totalDeliveryChargeInr = 0;
+    const couponMap = new Map<string, { code: string; uses: number; totalDiscountInr: number }>();
+
+    for (const o of scopedOrders) {
+      const chKey = classifyChannel(o);
+      if (chKey) {
+        const ch = channelStats.get(chKey)!;
+        ch.totalOrders += 1;
+        if (o.status === 'completed') ch.completedCount += 1;
+        if (o.status === 'cancelled') {
+          ch.cancelledCount += 1;
+        } else {
+          ch.revenueInr = roundInr(ch.revenueInr + (o.totalInr || 0));
+        }
+      }
+      if (o.status !== 'cancelled') {
+        totalDiscountInr = roundInr(totalDiscountInr + (o.discountInr || 0));
+        if ((o.discountInr || 0) > 0) discountedOrdersCount += 1;
+        totalTaxInr = roundInr(totalTaxInr + (o.taxInr || 0));
+        totalServiceChargeInr = roundInr(totalServiceChargeInr + (o.serviceChargeInr || 0));
+        totalDeliveryChargeInr = roundInr(totalDeliveryChargeInr + (o.deliveryChargeInr || 0));
+        const code = String(o.couponCode || '').trim().toUpperCase();
+        if (code && (o.discountInr || 0) > 0) {
+          const prevC = couponMap.get(code) || { code, uses: 0, totalDiscountInr: 0 };
+          prevC.uses += 1;
+          prevC.totalDiscountInr = roundInr(prevC.totalDiscountInr + (o.discountInr || 0));
+          couponMap.set(code, prevC);
+        }
+      }
+
+      if (o.orderType !== 'delivery' && o.orderType !== 'online_order') {
+        const rawLabel = o.orderType.replace(/_/g, ' ');
+        const ct = cancelByTypeMap.get(rawLabel) || {
+          type: rawLabel,
+          totalOrders: 0,
+          cancelledOrders: 0,
+          revenueInr: 0,
+        };
+        ct.totalOrders += 1;
+        if (o.status === 'cancelled') {
+          ct.cancelledOrders += 1;
+        } else {
+          ct.revenueInr = roundInr(ct.revenueInr + (o.totalInr || 0));
+        }
+        cancelByTypeMap.set(rawLabel, ct);
+      }
+    }
+
+    const channelBreakdown = Array.from(channelStats.values()).map((c) => {
+      const validOrders = Math.max(0, c.totalOrders - c.cancelledCount);
+      return {
+        key: c.key,
+        label: c.label,
+        totalOrders: c.totalOrders,
+        completedCount: c.completedCount,
+        cancelledCount: c.cancelledCount,
+        cancellationRatePercent:
+          c.totalOrders > 0 ? Math.round((c.cancelledCount / c.totalOrders) * 1000) / 10 : 0,
+        revenueInr: c.revenueInr,
+        sharePercent: totalRevenueInr > 0 ? Math.round((c.revenueInr / totalRevenueInr) * 100) : 0,
+        avgOrderValueInr: validOrders > 0 ? roundInr(c.revenueInr / validOrders) : 0,
+      };
+    });
+
+    const cancellationByChannel = Array.from(cancelByTypeMap.values())
+      .map((c) => ({
+        ...c,
+        cancellationRatePercent:
+          c.totalOrders > 0 ? Math.round((c.cancelledOrders / c.totalOrders) * 1000) / 10 : 0,
+      }))
+      .sort((a, b) => b.cancellationRatePercent - a.cancellationRatePercent);
+
+    // ALL coupons (no slice cap)
+    const topCoupons = Array.from(couponMap.values()).sort(
+      (a, b) => b.totalDiscountInr - a.totalDiscountInr
+    );
+
+    // Payment method breakdown (exclude ONLINE)
     const payMap = new Map<string, { method: string; count: number; amountInr: number }>();
     for (const p of scopedPayments) {
       const method = String(p.method || 'other').toUpperCase();
+      if (method === 'ONLINE') continue;
       const prev = payMap.get(method) || { method, count: 0, amountInr: 0 };
       prev.count += 1;
       prev.amountInr = roundInr(prev.amountInr + (p.amountInr || 0));
       payMap.set(method, prev);
     }
+    const filteredPaymentsTotal = Array.from(payMap.values()).reduce((s, v) => s + v.amountInr, 0);
     const paymentBreakdown = Array.from(payMap.values())
       .map((v) => ({
         ...v,
         sharePercent:
-          collectedRevenueInr > 0 ? Math.round((v.amountInr / collectedRevenueInr) * 100) : 0,
+          filteredPaymentsTotal > 0 ? Math.round((v.amountInr / filteredPaymentsTotal) * 100) : 0,
       }))
       .sort((a, b) => b.amountInr - a.amountInr);
 
-    // Customer Favorites list
+    // Customer Favorites list (ALL customers, with top 3 favorite dishes each)
     const customerFavorites = Array.from(customerFavMap.values())
       .map((c) => {
-        let favoriteDish = '—';
-        let favoriteDishCount = 0;
-        for (const [dish, cnt] of c.dishCounts.entries()) {
-          if (cnt > favoriteDishCount) {
-            favoriteDish = dish;
-            favoriteDishCount = cnt;
-          }
-        }
+        const sortedDishes = Array.from(c.dishCounts.entries())
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 3);
+        const topDish = sortedDishes[0];
+
         let favoriteOrderType = '—';
         let maxTypeCount = 0;
         for (const [type, cnt] of c.orderTypeCounts.entries()) {
+          if (type === 'delivery' || type === 'online_order') continue;
           if (cnt > maxTypeCount) {
             favoriteOrderType = type.replace(/_/g, ' ');
             maxTypeCount = cnt;
@@ -699,37 +876,99 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
           ordersCount: c.ordersCount,
           totalSpentInr: c.totalSpentInr,
           avgOrderValueInr: c.ordersCount > 0 ? roundInr(c.totalSpentInr / c.ordersCount) : 0,
-          favoriteDish,
-          favoriteDishCount,
+          favoriteDish: topDish?.name || '—',
+          favoriteDishCount: topDish?.count || 0,
+          topDishes: sortedDishes,
           favoriteOrderType,
           lastOrderAt: c.lastOrderAt,
         };
       })
-      .sort((a, b) => b.totalSpentInr - a.totalSpentInr)
-      .slice(0, 60);
+      .sort((a, b) => b.totalSpentInr - a.totalSpentInr);
 
     const uniqueCustomers = customerFavMap.size;
     const repeatCustomers = Array.from(customerFavMap.values()).filter((c) => c.ordersCount > 1).length;
 
-    // Table performance
-    const tableMap = new Map<string, { tableNumber: string; ordersCount: number; revenueInr: number }>();
+    // Table performance WITH Area/Zone & Top Selling Area breakdown
+    const tableMap = new Map<
+      string,
+      { tableNumber: string; zone: string; ordersCount: number; revenueInr: number }
+    >();
+    const areaMap = new Map<
+      string,
+      { area: string; kind: 'zone' | 'service'; ordersCount: number; revenueInr: number }
+    >();
+
     for (const o of nonCancelledOrders) {
-      const resolvedTable =
-        (o.tableId ? tableNumById.get(o.tableId) : '') || String(o.customTableLabel || '').trim();
-      if (!resolvedTable) continue;
-      const tnum = resolvedTable.trim();
-      const prev = tableMap.get(tnum) || { tableNumber: tnum, ordersCount: 0, revenueInr: 0 };
-      prev.ordersCount += 1;
-      prev.revenueInr = roundInr(prev.revenueInr + (o.totalInr || 0));
-      tableMap.set(tnum, prev);
+      const meta = o.tableId ? tableMetaById.get(o.tableId) : null;
+      const resolvedTable = meta?.tableNumber || String(o.customTableLabel || '').trim();
+      const resolvedZone =
+        meta?.zone ||
+        String(o.customZoneName || '').trim() ||
+        (resolvedTable ? 'Main Hall' : '');
+
+      if (resolvedTable) {
+        const key = `${resolvedZone}::${resolvedTable}`;
+        const prev = tableMap.get(key) || {
+          tableNumber: resolvedTable,
+          zone: resolvedZone,
+          ordersCount: 0,
+          revenueInr: 0,
+        };
+        prev.ordersCount += 1;
+        prev.revenueInr = roundInr(prev.revenueInr + (o.totalInr || 0));
+        tableMap.set(key, prev);
+
+        const prevArea = areaMap.get(resolvedZone) || {
+          area: resolvedZone,
+          kind: 'zone' as const,
+          ordersCount: 0,
+          revenueInr: 0,
+        };
+        prevArea.ordersCount += 1;
+        prevArea.revenueInr = roundInr(prevArea.revenueInr + (o.totalInr || 0));
+        areaMap.set(resolvedZone, prevArea);
+      } else if (o.orderType !== 'delivery' && o.orderType !== 'online_order') {
+        const svcArea = 'Takeaway Counter';
+        const prevArea = areaMap.get(svcArea) || {
+          area: svcArea,
+          kind: 'service' as const,
+          ordersCount: 0,
+          revenueInr: 0,
+        };
+        prevArea.ordersCount += 1;
+        prevArea.revenueInr = roundInr(prevArea.revenueInr + (o.totalInr || 0));
+        areaMap.set(svcArea, prevArea);
+      }
     }
+
     const tablePerformance = Array.from(tableMap.values())
       .map((t) => ({
         ...t,
+        qrScans: qrScansByTable.get(`${t.zone}::${t.tableNumber}`) || 0,
         avgOrderValueInr: t.ordersCount > 0 ? roundInr(t.revenueInr / t.ordersCount) : 0,
       }))
       .sort((a, b) => b.revenueInr - a.revenueInr)
-      .slice(0, 25);
+      .slice(0, 30);
+
+    const totalAreaRevenue = Array.from(areaMap.values()).reduce((s, a) => s + a.revenueInr, 0);
+    const areaBreakdown = Array.from(areaMap.values())
+      .map((a) => ({
+        ...a,
+        tableCount: a.kind === 'zone' ? tableCountByZone.get(a.area) || 0 : 0,
+        qrScans: a.kind === 'zone' ? qrScansByZone.get(a.area) || 0 : 0,
+        sharePercent: totalAreaRevenue > 0 ? Math.round((a.revenueInr / totalAreaRevenue) * 100) : 0,
+        avgOrderValueInr: a.ordersCount > 0 ? roundInr(a.revenueInr / a.ordersCount) : 0,
+      }))
+      .sort((a, b) => b.revenueInr - a.revenueInr);
+
+    const qrScansCount = scopedQrScans.length;
+    const qrChannelRow = channelStats.get('qr_code')!;
+    const qrOrdersCount = qrChannelRow.totalOrders;
+    const qrConversionRatePercent =
+      qrScansCount > 0 ? Math.min(100, Math.round((qrOrdersCount / qrScansCount) * 100)) : 0;
+
+    const topArea = areaBreakdown[0];
+    const topPayment = paymentBreakdown[0];
 
     res.json({
       summary: {
@@ -737,8 +976,13 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
         collectedRevenueInr,
         totalOrders: scopedOrders.length,
         completedOrders,
+        activeOrders,
         cancelledOrders,
+        cancellationRatePercent,
         avgOrderValueInr,
+        qrScansCount,
+        qrOrdersCount,
+        qrConversionRatePercent,
         totalItemsSold,
         uniqueCustomers,
         repeatCustomers,
@@ -749,6 +993,12 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
         peakDayLabel: peakDayObj && peakDayObj.revenueInr > 0 ? peakDayObj.day : '—',
         topDishName: topDishes[0]?.name || '—',
         topDishQty: topDishes[0]?.quantity || 0,
+        topAreaName: topArea?.area || '—',
+        topAreaRevenueInr: topArea?.revenueInr || 0,
+        topPaymentMethod: topPayment?.method || '—',
+        topPaymentAmountInr: topPayment?.amountInr || 0,
+        topPaymentSharePercent: topPayment?.sharePercent || 0,
+        isPartialWeek,
       },
       dailyBreakdown,
       hourlyDistribution: hourlyBuckets,
@@ -759,12 +1009,325 @@ managementRouter.get('/analytics', requirePermission('analytics:view'), async (r
       paymentBreakdown,
       customerFavorites,
       tablePerformance,
+      areaBreakdown,
+      channelBreakdown,
+      cancellationByChannel,
+      couponSummary: {
+        totalDiscountInr,
+        discountedOrdersCount,
+        topCoupons,
+      },
+      taxAndCharges: {
+        taxInr: totalTaxInr,
+        serviceChargeInr: totalServiceChargeInr,
+        deliveryChargeInr: totalDeliveryChargeInr,
+      },
     });
   } catch (error) {
     console.error('Analytics aggregation failed:', error);
     res.status(500).json({ error: 'Failed to load analytics report.' });
   }
 });
+
+// ---------- CA / GST FILING REPORT ENDPOINT ----------
+
+managementRouter.get(
+  '/analytics/gst-report',
+  requirePermission('analytics:view'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const branchId = req.query.branchId ? Number(req.query.branchId) : null;
+      const { start: rangeStart, end: rangeEnd } = parseQueryDateBounds({
+        startDate: typeof req.query.startDate === 'string' ? req.query.startDate : undefined,
+        endDate: typeof req.query.endDate === 'string' ? req.query.endDate : undefined,
+        range: typeof req.query.range === 'string' ? req.query.range : undefined,
+        days: typeof req.query.days === 'string' ? req.query.days : undefined,
+      });
+
+      const [[tenantRow], tenantBranches, allOrders, allPayments] = await Promise.all([
+        db.select().from(tenants).where(eq(tenants.id, tenantId)),
+        db.select().from(branches).where(eq(branches.tenantId, tenantId)),
+        db.select().from(orders).where(eq(orders.tenantId, tenantId)).orderBy(desc(orders.createdAt)),
+        db.select().from(payments).where(eq(payments.tenantId, tenantId)),
+      ]);
+
+      const selectedBranch =
+        branchId && Number.isFinite(branchId)
+          ? tenantBranches.find((b) => b.id === branchId) || null
+          : null;
+
+      const filterBranch = <T extends { branchId: number }>(rows: T[]) =>
+        branchId && Number.isFinite(branchId) ? rows.filter((r) => r.branchId === branchId) : rows;
+
+      const scopedOrders = filterBranch(allOrders).filter((o) =>
+        isWithinDateBounds(o.createdAt, rangeStart, rangeEnd)
+      );
+      const scopedPayments = filterBranch(allPayments).filter(
+        (p) => p.status === 'completed' && isWithinDateBounds(p.createdAt, rangeStart, rangeEnd)
+      );
+
+      const payMethodsByOrder = new Map<number, Set<string>>();
+      const paySummaryMap = new Map<string, { method: string; count: number; amountInr: number }>();
+      let totalCollectedPaymentsInr = 0;
+
+      for (const p of scopedPayments) {
+        const method = String(p.method || 'OTHER').toUpperCase();
+        const amt = roundInr(Number(p.amountInr) || 0);
+        totalCollectedPaymentsInr = roundInr(totalCollectedPaymentsInr + amt);
+
+        const prev = paySummaryMap.get(method) || { method, count: 0, amountInr: 0 };
+        prev.count += 1;
+        prev.amountInr = roundInr(prev.amountInr + amt);
+        paySummaryMap.set(method, prev);
+
+        if (p.orderId) {
+          const set = payMethodsByOrder.get(p.orderId) || new Set<string>();
+          set.add(method);
+          payMethodsByOrder.set(p.orderId, set);
+        }
+      }
+
+      let grossSalesInr = 0;
+      let totalDiscountInr = 0;
+      let taxableValueInr = 0;
+      let totalTaxInr = 0;
+      let cgstInr = 0;
+      let sgstInr = 0;
+      let otherChargesInr = 0;
+      let netInvoiceTotalInr = 0;
+      let completedInvoices = 0;
+      let cancelledValueInr = 0;
+
+      const dailyMap = new Map<
+        string,
+        {
+          date: string;
+          invoiceCount: number;
+          taxableValueInr: number;
+          cgstInr: number;
+          sgstInr: number;
+          totalTaxInr: number;
+          invoiceTotalInr: number;
+        }
+      >();
+      const slabMap = new Map<
+        number,
+        {
+          ratePercent: number;
+          invoiceCount: number;
+          taxableValueInr: number;
+          cgstInr: number;
+          sgstInr: number;
+          totalTaxInr: number;
+          invoiceTotalInr: number;
+        }
+      >();
+
+      const invoiceRegister: Array<{
+        invoiceNumber: string;
+        date: string;
+        createdAt: string;
+        orderType: string;
+        customerName: string;
+        customerPhone: string;
+        status: string;
+        paymentStatus: string;
+        paymentMethod: string;
+        subtotalInr: number;
+        discountInr: number;
+        couponCode: string;
+        taxableValueInr: number;
+        effectiveTaxRatePercent: number;
+        cgstInr: number;
+        sgstInr: number;
+        totalTaxInr: number;
+        otherChargesInr: number;
+        totalInr: number;
+      }> = [];
+
+      const cancelledRegister: Array<{
+        invoiceNumber: string;
+        date: string;
+        orderType: string;
+        customerName: string;
+        totalInr: number;
+      }> = [];
+
+      const STANDARD_SLABS = [0, 5, 12, 18, 28];
+      const snapRateSlab = (rawRate: number): number => {
+        if (rawRate <= 0.1) return 0;
+        let closest = STANDARD_SLABS[0];
+        let minDiff = Math.abs(rawRate - closest);
+        for (const s of STANDARD_SLABS) {
+          const diff = Math.abs(rawRate - s);
+          if (diff < minDiff) {
+            minDiff = diff;
+            closest = s;
+          }
+        }
+        return minDiff <= 0.75 ? closest : Math.round(rawRate * 10) / 10;
+      };
+
+      const taxInclusive = Boolean(tenantRow?.socialLinksJson?.taxInclusive);
+
+      for (const o of scopedOrders) {
+        const createdIso = new Date(o.createdAt).toISOString();
+        const dateKey = createdIso.slice(0, 10);
+        const orderTypeLabel = o.orderType.replace(/_/g, ' ');
+
+        if (o.status === 'cancelled') {
+          cancelledValueInr = roundInr(cancelledValueInr + (Number(o.totalInr) || 0));
+          cancelledRegister.push({
+            invoiceNumber: o.orderNumber,
+            date: dateKey,
+            orderType: orderTypeLabel,
+            customerName: o.customerName || 'Walk-in Guest',
+            totalInr: roundInr(Number(o.totalInr) || 0),
+          });
+          continue;
+        }
+
+        if (o.status === 'completed') completedInvoices += 1;
+
+        const subtotal = roundInr(Number(o.subtotalInr) || 0);
+        const discount = roundInr(Number(o.discountInr) || 0);
+        const tax = roundInr(Number(o.taxInr) || 0);
+        const other = roundInr(
+          (Number(o.serviceChargeInr) || 0) + (Number(o.deliveryChargeInr) || 0)
+        );
+        const total = roundInr(Number(o.totalInr) || 0);
+
+        const baseAfterDiscount = Math.max(0, roundInr(subtotal - discount));
+        const taxable =
+          taxInclusive && tax > 0 ? Math.max(0, roundInr(baseAfterDiscount - tax)) : baseAfterDiscount;
+        const rowCgst = roundInr(tax / 2);
+        const rowSgst = roundInr(tax - rowCgst);
+        const rawRate = taxable > 0 ? (tax / taxable) * 100 : 0;
+        const rateSlab = snapRateSlab(rawRate);
+
+        grossSalesInr = roundInr(grossSalesInr + subtotal);
+        totalDiscountInr = roundInr(totalDiscountInr + discount);
+        taxableValueInr = roundInr(taxableValueInr + taxable);
+        totalTaxInr = roundInr(totalTaxInr + tax);
+        cgstInr = roundInr(cgstInr + rowCgst);
+        sgstInr = roundInr(sgstInr + rowSgst);
+        otherChargesInr = roundInr(otherChargesInr + other);
+        netInvoiceTotalInr = roundInr(netInvoiceTotalInr + total);
+
+        const dCur = dailyMap.get(dateKey) || {
+          date: dateKey,
+          invoiceCount: 0,
+          taxableValueInr: 0,
+          cgstInr: 0,
+          sgstInr: 0,
+          totalTaxInr: 0,
+          invoiceTotalInr: 0,
+        };
+        dCur.invoiceCount += 1;
+        dCur.taxableValueInr = roundInr(dCur.taxableValueInr + taxable);
+        dCur.cgstInr = roundInr(dCur.cgstInr + rowCgst);
+        dCur.sgstInr = roundInr(dCur.sgstInr + rowSgst);
+        dCur.totalTaxInr = roundInr(dCur.totalTaxInr + tax);
+        dCur.invoiceTotalInr = roundInr(dCur.invoiceTotalInr + total);
+        dailyMap.set(dateKey, dCur);
+
+        const sCur = slabMap.get(rateSlab) || {
+          ratePercent: rateSlab,
+          invoiceCount: 0,
+          taxableValueInr: 0,
+          cgstInr: 0,
+          sgstInr: 0,
+          totalTaxInr: 0,
+          invoiceTotalInr: 0,
+        };
+        sCur.invoiceCount += 1;
+        sCur.taxableValueInr = roundInr(sCur.taxableValueInr + taxable);
+        sCur.cgstInr = roundInr(sCur.cgstInr + rowCgst);
+        sCur.sgstInr = roundInr(sCur.sgstInr + rowSgst);
+        sCur.totalTaxInr = roundInr(sCur.totalTaxInr + tax);
+        sCur.invoiceTotalInr = roundInr(sCur.invoiceTotalInr + total);
+        slabMap.set(rateSlab, sCur);
+
+        const methods = payMethodsByOrder.get(o.id);
+        invoiceRegister.push({
+          invoiceNumber: o.orderNumber,
+          date: dateKey,
+          createdAt: createdIso,
+          orderType: orderTypeLabel,
+          customerName: o.customerName || 'Walk-in Guest',
+          customerPhone: o.customerPhone || '',
+          status: o.status,
+          paymentStatus: o.paymentStatus,
+          paymentMethod: methods && methods.size > 0 ? Array.from(methods).join(' + ') : '—',
+          subtotalInr: subtotal,
+          discountInr: discount,
+          couponCode: o.couponCode || '',
+          taxableValueInr: taxable,
+          effectiveTaxRatePercent: rateSlab,
+          cgstInr: rowCgst,
+          sgstInr: rowSgst,
+          totalTaxInr: tax,
+          otherChargesInr: other,
+          totalInr: total,
+        });
+      }
+
+      const startIso = rangeStart
+        ? rangeStart.toISOString().slice(0, 10)
+        : invoiceRegister.length > 0
+        ? invoiceRegister[invoiceRegister.length - 1].date
+        : '';
+      const endIso = rangeEnd
+        ? rangeEnd.toISOString().slice(0, 10)
+        : invoiceRegister.length > 0
+        ? invoiceRegister[0].date
+        : '';
+
+      res.json({
+        business: {
+          name: tenantRow?.name || 'Restaurant',
+          gstin: String(tenantRow?.gstin || '').trim(),
+          phone: String(selectedBranch?.phone || tenantRow?.phone || '').trim(),
+          email: String(tenantRow?.email || '').trim(),
+          address: String(selectedBranch?.address || tenantRow?.address || '').trim(),
+          branchName: selectedBranch?.name || 'All Branches',
+          taxRatePercent: Number(tenantRow?.taxRatePercent ?? 5),
+          taxInclusive,
+          sacCode: '996331',
+        },
+        period: {
+          startDate: startIso,
+          endDate: endIso,
+          generatedAt: new Date().toISOString(),
+        },
+        summary: {
+          totalInvoices: invoiceRegister.length,
+          completedInvoices,
+          cancelledInvoices: cancelledRegister.length,
+          cancelledValueInr,
+          grossSalesInr,
+          totalDiscountInr,
+          taxableValueInr,
+          totalTaxInr,
+          cgstInr,
+          sgstInr,
+          otherChargesInr,
+          netInvoiceTotalInr,
+          totalCollectedPaymentsInr,
+        },
+        paymentSummary: Array.from(paySummaryMap.values()).sort((a, b) => b.amountInr - a.amountInr),
+        taxSlabBreakdown: Array.from(slabMap.values()).sort((a, b) => a.ratePercent - b.ratePercent),
+        dailySummary: Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date)),
+        invoiceRegister: invoiceRegister.slice(0, 5000),
+        cancelledRegister: cancelledRegister.slice(0, 1000),
+      });
+    } catch (error) {
+      console.error('GST/CA report generation failed:', error);
+      res.status(500).json({ error: 'Failed to generate GST / CA filing report.' });
+    }
+  }
+);
 
 // ---------- MENU CATALOG, LIVE AVAILABILITY & RECIPES ----------
 

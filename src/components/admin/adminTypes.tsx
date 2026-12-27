@@ -8,7 +8,21 @@ export type AdminTabId =
   | 'inbox'
   | 'broadcasts'
   | 'connect'
-  | 'logs';
+  | 'logs'
+  | 'notes'
+  | 'account';
+
+export type AdminNoteColor = 'default' | 'amber' | 'emerald' | 'sky' | 'rose';
+
+export interface AdminNoteRow {
+  id: number;
+  title: string;
+  content: string;
+  isPinned: boolean;
+  color: AdminNoteColor;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface AdminTenantRow {
   id: number;
@@ -168,6 +182,52 @@ export interface AdminOverviewPayload {
   announcements: AdminAnnouncementRow[];
   auditLogs: AdminAuditLogRow[];
   settings: PlatformSettingsDto;
+}
+
+export interface AdminAccountPayload {
+  admin: {
+    id: number;
+    uid: string;
+    email: string;
+    fullName: string;
+    phone: string;
+    avatarUrl: string;
+    tenantId: number | null;
+    role: string;
+    jobTitle: string;
+    status: string;
+    shiftSchedule: string;
+    joiningDate: string;
+    hasPassword: boolean;
+    authMethod: string;
+    createdAt: string;
+  };
+  homeTenant: {
+    id: number;
+    name: string;
+    slug: string;
+    status: string;
+  } | null;
+  platformAdmins: Array<{
+    id: number;
+    email: string;
+    fullName: string;
+    phone: string;
+    role: string;
+    jobTitle: string;
+    status: string;
+    isCurrentUser: boolean;
+    createdAt: string;
+  }>;
+  recentActivity: Array<{
+    id: number;
+    action: string;
+    entityType: string;
+    details: string;
+    ipAddress: string;
+    deviceLabel: string;
+    createdAt: string;
+  }>;
 }
 
 export function formatInr(amount: number): string {

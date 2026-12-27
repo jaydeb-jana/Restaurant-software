@@ -892,11 +892,12 @@ publicAuthRouter.post('/admin-auth/login', async (req, res) => {
 
     const envPasscode = getEnvAdminPasscode();
     const admins = await getPlatformAdminAccounts();
+    const hasAnyDbPassword = admins.some((u) => Boolean(u.passwordHash && u.passwordHash.trim().length > 0));
     const emailLower = (parsed.data.email || '').trim().toLowerCase();
 
     let matchedAdmin: typeof users.$inferSelect | undefined;
 
-    if (envPasscode && timingSafeTextEqual(parsed.data.password, envPasscode)) {
+    if (!hasAnyDbPassword && envPasscode && timingSafeTextEqual(parsed.data.password, envPasscode)) {
       matchedAdmin =
         (emailLower ? admins.find((u) => u.email.toLowerCase() === emailLower) : undefined) ||
         admins[0];

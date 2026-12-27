@@ -35,6 +35,8 @@ import { AdminInboxTab } from '../components/admin/AdminInboxTab';
 import { AdminBroadcastsTab } from '../components/admin/AdminBroadcastsTab';
 import { AdminConnectTab } from '../components/admin/AdminConnectTab';
 import { AdminAuditLogsTab } from '../components/admin/AdminAuditLogsTab';
+import { AdminNotesTab } from '../components/admin/AdminNotesTab';
+import { AdminAccountTab } from '../components/admin/AdminAccountTab';
 
 const SECTION_TITLES: Record<AdminTabId, string> = {
   overview: 'Overview',
@@ -45,6 +47,8 @@ const SECTION_TITLES: Record<AdminTabId, string> = {
   broadcasts: 'Broadcasts',
   connect: 'Connect',
   logs: 'Audit Logs',
+  notes: 'Notes',
+  account: 'Admin Account',
 };
 
 export function SuperAdminView({
@@ -159,6 +163,8 @@ export function SuperAdminView({
     broadcasts: 'Templates, multi-channel sending, and step-by-step tracking',
     connect: 'Connect WhatsApp (WhatsFlow Pro) and Resend email',
     logs: 'Day-by-day & hourly activity history',
+    notes: 'Save private reminders, checklists, and important admin notes',
+    account: 'Manage your administrator profile, password, and access details',
   };
 
   return (
@@ -574,6 +580,10 @@ export function SuperAdminView({
       {activeTab === 'connect' && <AdminConnectTab />}
 
       {activeTab === 'logs' && <AdminAuditLogsTab tenants={tenants} />}
+
+      {activeTab === 'notes' && <AdminNotesTab />}
+
+      {activeTab === 'account' && <AdminAccountTab />}
     </div>
   );
 }

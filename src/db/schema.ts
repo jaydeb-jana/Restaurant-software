@@ -1149,3 +1149,34 @@ export const customerQrScans = pgTable('customer_qr_scans', {
   userAgent: text('user_agent').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// 41. Super Admin Private Notes
+export const adminNotes = pgTable('admin_notes', {
+  id: serial('id').primaryKey(),
+  ownerUserId: integer('owner_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull().default(''),
+  content: text('content').notNull().default(''),
+  isPinned: boolean('is_pinned').notNull().default(false),
+  color: text('color').notNull().default('default'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 42. QR Menu Scans (Analytics conversion tracking)
+export const qrScans = pgTable('qr_scans', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id')
+    .references(() => tenants.id, { onDelete: 'cascade' })
+    .notNull(),
+  branchId: integer('branch_id')
+    .references(() => branches.id, { onDelete: 'cascade' })
+    .notNull(),
+  tableId: integer('table_id').references(() => diningTables.id, { onDelete: 'set null' }),
+  zoneName: text('zone_name').notNull().default(''),
+  scanKind: text('scan_kind').notNull().default('table'),
+  deviceId: text('device_id').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+

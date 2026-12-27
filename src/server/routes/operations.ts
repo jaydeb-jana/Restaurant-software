@@ -23,6 +23,7 @@ import {
   customerComplaints,
   customerWalletTransactions,
   staffTasks,
+  qrScans,
 } from '../../db/schema.ts';
 import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import {
@@ -897,6 +898,25 @@ operationsRouter.get('/qr/:token', async (req, res) => {
     const [branch] = await db.select().from(branches).where(eq(branches.id, target.branchId));
     if (!tenant || !branch) {
       return res.status(404).json({ error: 'Restaurant location not found.' });
+    }
+
+    // Track real QR menu scan non-blockingly (skip explicit background refreshes)
+    if (req.query.refresh !== '1') {
+      const scanZoneName =
+        target.kind === 'zone'
+          ? target.zone?.name || ''
+          : target.table?.zone || 'Main Hall';
+      void db
+        .insert(qrScans)
+        .values({
+          tenantId: tenant.id,
+          branchId: branch.id,
+          tableId: target.table?.id ?? null,
+          zoneName: scanZoneName,
+          scanKind: target.kind === 'zone' ? 'zone' : 'table',
+          deviceId: extractClientDeviceId(req),
+        })
+        .catch(() => {});
     }
 
     const [categories, items, activeCoupons] = await Promise.all([

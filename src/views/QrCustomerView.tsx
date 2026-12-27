@@ -1086,87 +1086,94 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0E1318] text-stone-900 dark:text-stone-100 pb-28">
       {/* Guest Sticky Top Header — Compact 56px, Restaurant Identity Left, Wallet, Profile & Cart Right */}
       <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-[#14191F]/95 backdrop-blur-md border-b border-stone-200/80 dark:border-stone-800">
-        <div className="max-w-6xl mx-auto h-full px-3.5 sm:px-6 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             {data.tenant.logoUrl ? (
               <img
                 src={data.tenant.logoUrl}
                 alt={data.tenant.name}
                 data-testid="qr-header-logo"
-                className="w-9 h-9 rounded-lg object-contain bg-white border border-stone-200/90 dark:border-stone-700 p-0.5 shrink-0"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-contain bg-white border border-stone-200/90 dark:border-stone-700 p-0.5 shrink-0"
               />
             ) : (
               <div
                 aria-hidden="true"
-                className="w-9 h-9 rounded-lg bg-stone-900 dark:bg-amber-700 text-white font-display font-bold text-sm flex items-center justify-center shrink-0"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-stone-900 dark:bg-amber-700 text-white font-display font-bold text-sm flex items-center justify-center shrink-0"
               >
                 {data.tenant.name.charAt(0).toUpperCase()}
               </div>
             )}
-            <div className="min-w-0">
-              <div className="font-display text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100 truncate leading-tight">
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-[13.5px] sm:text-base font-bold tracking-[-0.015em] text-stone-900 dark:text-stone-100 truncate leading-tight">
                 {data.tenant.name}
               </div>
-              <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate leading-tight mt-0.5">
+              <div className="text-[10.5px] sm:text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate leading-tight mt-0.5">
                 {heroMeta.eyebrow}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Indian Rupee (₹) Account Wallet Balance Button right beside Profile icon */}
-            <button
-              type="button"
-              onClick={() => setWalletModalOpen(true)}
-              aria-label={`Account wallet balance ${formatInr(walletBalanceInr)}`}
-              data-testid="qr-wallet-balance-btn"
-              className="inline-flex items-center justify-center gap-0.5 min-h-[40px] px-2 sm:px-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-amber-50/70 dark:hover:bg-stone-800 hover:border-amber-700/50 text-xs font-bold transition-colors whitespace-nowrap"
-            >
-              <IndianRupee className="w-3.5 h-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
-              <span className="font-mono-num text-stone-900 dark:text-stone-100">
-                {formatCompactRupeeBalance(walletBalanceInr)}
-              </span>
-            </button>
+            {/* Unified Wallet Balance + Account Box */}
+            <div className="inline-flex items-center h-9 sm:h-10 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <button
+                type="button"
+                onClick={() => setWalletModalOpen(true)}
+                aria-label={`Account wallet balance ${formatInr(walletBalanceInr)}`}
+                data-testid="qr-wallet-balance-btn"
+                className="inline-flex items-center justify-center gap-0.5 h-full px-2 sm:px-2.5 hover:bg-amber-50/70 dark:hover:bg-stone-800 text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                <IndianRupee className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                <span className="font-mono-num text-stone-900 dark:text-stone-100">
+                  {formatCompactRupeeBalance(walletBalanceInr)}
+                </span>
+              </button>
 
-            {isGoogleSignedIn && firebaseUser ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setAccountModalView('account');
-                  setAccountModalOpen(true);
-                }}
-                aria-label="Open account details"
-                data-testid="qr-account-btn"
-                className="inline-flex items-center gap-2 min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors"
-              >
-                {effectiveCustomerAvatar ? (
-                  <img
-                    src={effectiveCustomerAvatar}
-                    alt={effectiveCustomerName}
-                    referrerPolicy="no-referrer"
-                    className="w-5 h-5 rounded-full object-cover shrink-0"
-                  />
-                ) : (
-                  <User className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-                )}
-                <span className="hidden sm:inline">Account</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setGoogleAuthError('');
-                  setAccountModalView('account');
-                  setAccountModalOpen(true);
-                }}
-                aria-label="Sign in with Google for account details"
-                data-testid="qr-header-google-btn"
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors"
-              >
-                <GoogleMark className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Account</span>
-              </button>
-            )}
+              <span
+                aria-hidden="true"
+                className="w-px h-4 bg-stone-200 dark:bg-stone-700 shrink-0"
+              />
+
+              {isGoogleSignedIn && firebaseUser ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountModalView('account');
+                    setAccountModalOpen(true);
+                  }}
+                  aria-label="Open account details"
+                  data-testid="qr-account-btn"
+                  className="inline-flex items-center justify-center gap-1.5 h-full px-2 sm:px-2.5 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors whitespace-nowrap"
+                >
+                  {effectiveCustomerAvatar ? (
+                    <img
+                      src={effectiveCustomerAvatar}
+                      alt={effectiveCustomerName}
+                      referrerPolicy="no-referrer"
+                      className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-stone-200/80 dark:ring-stone-700"
+                    />
+                  ) : (
+                    <User className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  )}
+                  <span className="hidden sm:inline">Account</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGoogleAuthError('');
+                    setAccountModalView('account');
+                    setAccountModalOpen(true);
+                  }}
+                  aria-label="Sign in with Google for account details"
+                  data-testid="qr-header-google-btn"
+                  className="inline-flex items-center justify-center gap-1.5 h-full px-2 sm:px-2.5 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap"
+                >
+                  <GoogleMark className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Account</span>
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
@@ -1175,11 +1182,11 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 setCartOpen(true);
               }}
               aria-label={`Open order cart with ${cartCount} items`}
-              className="inline-flex items-center gap-2 min-h-[40px] px-3.5 sm:px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-1.5 sm:gap-2 h-9 sm:h-10 px-2.5 sm:px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shadow-xs"
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span>Cart</span>
-              <span className="font-mono-num px-1.5 py-0.5 rounded-md bg-white/20 text-[11px] leading-none">
+              <span className="hidden sm:inline">Cart</span>
+              <span className="font-mono-num min-w-[20px] px-1.5 py-0.5 rounded-md bg-white/20 text-[11px] leading-none text-center">
                 {cartCount}
               </span>
             </button>

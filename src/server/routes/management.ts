@@ -49,6 +49,7 @@ import {
   requireAnyPermission,
   requirePermission,
   requireRoles,
+  verifyPassword,
 } from '../../middleware/auth.ts';
 import { ensureCustomerQrScansTable } from '../customerAccess.ts';
 import { findDuplicatePhoneAccount } from '../lib/phoneUniqueness.ts';
@@ -178,6 +179,180 @@ managementRouter.get('/bootstrap', async (req: AuthedRequest, res) => {
   } catch (error) {
     console.error('Bootstrap error:', error);
     res.status(500).json({ error: 'Failed to load workspace bootstrap.' });
+  }
+});
+
+// ---------- SELF-SERVICE STAFF / USER ACCOUNT PROFILE & PASSWORD ----------
+
+managementRouter.get('/me/profile', async (req: AuthedRequest, res) => {
+  try {
+    const userId = req.auth!.userId;
+    const [row] = await db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        email: users.email,
+        phone: users.phone,
+        avatarUrl: users.avatarUrl,
+        role: users.role,
+        jobTitle: users.jobTitle,
+        passwordHash: users.passwordHash,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!row) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+
+    res.json({
+      id: row.id,
+      fullName: row.fullName,
+      email: row.email,
+      phone: row.phone || '',
+      avatarUrl: row.avatarUrl || '',
+      role: row.role,
+      jobTitle: row.jobTitle || '',
+      hasPassword: Boolean(row.passwordHash),
+    });
+  } catch (error) {
+    console.error('Load self profile failed:', error);
+    res.status(500).json({ error: 'Failed to load account details.' });
+  }
+});
+
+managementRouter.patch('/me/profile', async (req: AuthedRequest, res) => {
+  try {
+    const userId = req.auth!.userId;
+    const schema = z.object({
+      fullName: z.string().trim().min(2, 'Enter your full name.').max(120).optional(),
+      phone: z.string().trim().max(30).optional(),
+      avatarUrl: z
+        .string()
+        .trim()
+        .max(2_000_000, 'Profile picture is too large.')
+        .refine(
+          (val) => val === '' || isValidDishImageUrl(val),
+          'Profile picture must be a valid PNG, JPG, or WEBP image.'
+        )
+        .optional(),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid profile details.',
+      });
+    }
+
+    const updateSet: Partial<typeof users.$inferInsert> = {};
+    if (parsed.data.fullName !== undefined) updateSet.fullName = parsed.data.fullName;
+    if (parsed.data.avatarUrl !== undefined) updateSet.avatarUrl = parsed.data.avatarUrl;
+    if (parsed.data.phone !== undefined) {
+      if (parsed.data.phone.trim() !== '') {
+        const dup = await findDuplicatePhoneAccount(parsed.data.phone, {
+          excludeUserId: userId,
+        });
+        if (dup.duplicate) {
+          return res.status(409).json({
+            error: 'This mobile number is already registered to another account.',
+          });
+        }
+      }
+      updateSet.phone = parsed.data.phone;
+    }
+
+    if (Object.keys(updateSet).length === 0) {
+      return res.status(400).json({ error: 'No changes provided.' });
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set(updateSet)
+      .where(eq(users.id, userId))
+      .returning({
+        id: users.id,
+        fullName: users.fullName,
+        email: users.email,
+        phone: users.phone,
+        avatarUrl: users.avatarUrl,
+        role: users.role,
+        jobTitle: users.jobTitle,
+        passwordHash: users.passwordHash,
+      });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+
+    emitTenantEvent(req.auth!.tenantId, 'team:updated', {
+      type: 'profile_updated',
+      userId: updated.id,
+    });
+
+    res.json({
+      id: updated.id,
+      fullName: updated.fullName,
+      email: updated.email,
+      phone: updated.phone || '',
+      avatarUrl: updated.avatarUrl || '',
+      role: updated.role,
+      jobTitle: updated.jobTitle || '',
+      hasPassword: Boolean(updated.passwordHash),
+    });
+  } catch (error) {
+    console.error('Update self profile failed:', error);
+    res.status(500).json({ error: 'Failed to update account details.' });
+  }
+});
+
+managementRouter.post('/me/password', async (req: AuthedRequest, res) => {
+  try {
+    const userId = req.auth!.userId;
+    const schema = z.object({
+      currentPassword: z.string().max(128).optional().default(''),
+      newPassword: z
+        .string()
+        .min(8, 'New password must be at least 8 characters.')
+        .max(128),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid password details.',
+      });
+    }
+
+    const [existing] = await db
+      .select({ id: users.id, passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+
+    if (existing.passwordHash) {
+      if (!parsed.data.currentPassword) {
+        return res.status(400).json({ error: 'Enter your current password.' });
+      }
+      if (!verifyPassword(parsed.data.currentPassword, existing.passwordHash)) {
+        return res.status(400).json({ error: 'Current password is incorrect.' });
+      }
+    }
+
+    await db
+      .update(users)
+      .set({ passwordHash: hashPassword(parsed.data.newPassword) })
+      .where(eq(users.id, userId));
+
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Self password change failed:', error);
+    res.status(500).json({ error: 'Failed to update password.' });
   }
 });
 

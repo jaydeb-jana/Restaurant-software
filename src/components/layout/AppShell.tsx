@@ -26,6 +26,7 @@ import {
   Settings,
   Blocks,
   BarChart3,
+  UserCog,
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { useQueryClient } from '@tanstack/react-query';
@@ -38,6 +39,7 @@ import {
 } from '../../lib/team-roles';
 import { useAppStore } from '../../store/useAppStore';
 import { NotificationsCenter } from './NotificationsCenter';
+import { MyProfileModal } from './MyProfileModal';
 import { RestoCraftLogo } from '../brand/RestoCraftBrand';
 import { BusinessLogoAvatar } from '../brand/BusinessLogoAvatar';
 import {
@@ -92,6 +94,7 @@ export interface ActiveAuthSummary {
   uid: string;
   email: string;
   fullName: string;
+  avatarUrl?: string;
   role: string;
   permissions?: string[];
   isFirebaseAuthenticated: boolean;
@@ -132,9 +135,11 @@ export function AppShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [myProfileOpen, setMyProfileOpen] = useState(false);
 
-  const accountName = firebaseUser?.displayName || authContext?.fullName || 'Account';
-  const accountEmail = firebaseUser?.email || authContext?.email || '';
+  const accountName = authContext?.fullName || firebaseUser?.displayName || 'Account';
+  const accountEmail = authContext?.email || firebaseUser?.email || '';
+  const accountAvatarUrl = authContext?.avatarUrl || firebaseUser?.photoURL || '';
   const businessName = tenant?.name?.trim() || 'Your Restaurant';
   const shopLogoUrl = tenant?.logoUrl || '';
   const userRole = authContext?.role || firebaseUser?.role || 'staff';
@@ -315,13 +320,27 @@ export function AppShell({
 
         {!sidebarCollapsed && (
           <div className="p-3.5 border-t border-stone-200 dark:border-stone-800 space-y-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <BusinessLogoAvatar
-                src={shopLogoUrl}
-                businessName={businessName}
-                size="sm"
-                testId="desktop-sidebar-shop-avatar"
-              />
+            <button
+              type="button"
+              onClick={() => setMyProfileOpen(true)}
+              className="w-full flex items-center gap-2.5 min-w-0 text-left p-1 -m-1 rounded-lg hover:bg-stone-100/80 dark:hover:bg-stone-800/60 transition-colors"
+              title="Open My Account"
+            >
+              {accountAvatarUrl ? (
+                <img
+                  src={accountAvatarUrl}
+                  alt={accountName}
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-full object-cover border border-stone-200 dark:border-stone-700 shrink-0"
+                />
+              ) : (
+                <BusinessLogoAvatar
+                  src={shopLogoUrl}
+                  businessName={businessName}
+                  size="sm"
+                  testId="desktop-sidebar-shop-avatar"
+                />
+              )}
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
                   {accountName}
@@ -330,7 +349,7 @@ export function AppShell({
                   {accountEmail}
                 </div>
               </div>
-            </div>
+            </button>
             <div className="flex items-center justify-between gap-2">
               <span
                 data-testid="desktop-role-badge"
@@ -581,6 +600,19 @@ export function AppShell({
                       </div>
                     )}
 
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setMyProfileOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800/80 transition-colors text-left"
+                    >
+                      <UserCog className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                      <span className="flex-1 truncate">My Account &amp; Password</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-stone-300 dark:text-stone-600 shrink-0" />
+                    </button>
+
                     {[
                       { to: '/website', label: 'Website Studio', icon: Globe },
                       ...(userRole === 'owner' || userRole === 'super_admin'
@@ -688,6 +720,11 @@ export function AppShell({
           );
         })}
       </nav>
+
+      <MyProfileModal
+        open={myProfileOpen}
+        onClose={() => setMyProfileOpen(false)}
+      />
     </div>
   );
 }

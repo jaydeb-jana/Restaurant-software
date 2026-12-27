@@ -5115,7 +5115,10 @@ operationsRouter.get('/reservations', async (req: AuthedRequest, res) => {
   }
 });
 
-operationsRouter.post('/reservations', async (req: AuthedRequest, res) => {
+operationsRouter.post(
+  '/reservations',
+  requireAnyPermission(['tables:view', 'tables:manage', 'orders:place', 'orders:accept', 'waiter:serve']),
+  async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -5216,7 +5219,10 @@ operationsRouter.post('/reservations', async (req: AuthedRequest, res) => {
   }
 });
 
-operationsRouter.patch('/reservations/:id/status', async (req: AuthedRequest, res) => {
+operationsRouter.patch(
+  '/reservations/:id/status',
+  requireAnyPermission(['tables:view', 'tables:manage', 'orders:place', 'orders:accept', 'waiter:serve']),
+  async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const id = Number(req.params.id);

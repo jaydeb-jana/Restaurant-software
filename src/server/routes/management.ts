@@ -4320,7 +4320,10 @@ managementRouter.patch('/staff/members/:id', requirePermission('team:manage'), a
   }
 });
 
-managementRouter.post('/staff/tasks', async (req: AuthedRequest, res) => {
+managementRouter.post(
+  '/staff/tasks',
+  requireAnyPermission(['tables:clean', 'guest:calls', 'waiter:serve', 'tables:view', 'tables:manage', 'team:manage']),
+  async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const schema = z.object({
@@ -4383,6 +4386,21 @@ managementRouter.patch('/staff/tasks/:id', async (req: AuthedRequest, res) => {
       .from(staffTasks)
       .where(and(eq(staffTasks.id, id), eq(staffTasks.tenantId, tenantId)));
     if (!existing) return res.status(404).json({ error: 'Task not found.' });
+
+    const actorRole = req.auth!.role;
+    const actorPermissions = req.auth!.permissions;
+    const allowedForTask =
+      existing.category === 'table_cleaning'
+        ? ['tables:clean', 'waiter:serve', 'tables:manage'] as const
+        : existing.category === 'guest_call' || existing.category === 'service_call'
+        ? ['guest:calls', 'waiter:serve', 'tables:manage'] as const
+        : ['tables:clean', 'guest:calls', 'waiter:serve', 'tables:view', 'tables:manage', 'team:manage'] as const;
+
+    if (!allowedForTask.some((perm) => userHasPermission(actorRole, actorPermissions, perm))) {
+      return res.status(403).json({
+        error: 'You do not have permission to update this task. Ask the restaurant owner or manager to update your permissions.',
+      });
+    }
 
     const nextStatus = parsed.data.status || existing.status;
     const nextChecklist = parsed.data.checklistJson || existing.checklistJson;

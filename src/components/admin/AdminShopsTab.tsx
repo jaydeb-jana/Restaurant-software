@@ -158,7 +158,12 @@ export function AdminShopsTab({
         const planMap = new Map(old.plans.map((p) => [p.id, p]));
         const nextTenants = old.tenants.map((t) => {
           if (t.id !== id) return t;
-          const custom = t.planSyncEnabled === false && t.customPlan ? t.customPlan : null;
+          const perPlan =
+            t.planSyncEnabled === false && t.planId && t.customPlans
+              ? t.customPlans[String(t.planId)]
+              : undefined;
+          const custom =
+            perPlan ?? (t.planSyncEnabled === false && t.customPlan ? t.customPlan : null);
           const plan = custom ?? (t.planId ? planMap.get(t.planId) : undefined);
           const nextMrr =
             status === 'active' && plan

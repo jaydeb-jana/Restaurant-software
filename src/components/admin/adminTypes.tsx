@@ -37,6 +37,7 @@ export interface AdminTenantRow {
   planSyncEnabled?: boolean;
   isCustomPlan?: boolean;
   customPlan?: TenantCustomPlan | null;
+  customPlans?: Record<string, TenantCustomPlan>;
   billingCycle: 'monthly' | 'yearly' | string;
   mrrInr: number;
   branchCount: number;

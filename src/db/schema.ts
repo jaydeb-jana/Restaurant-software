@@ -66,6 +66,29 @@ export const tenants = pgTable('tenants', {
       detachedAt?: string;
     } | null>()
     .default(null),
+  customPlansJson: jsonb('custom_plans_json')
+    .$type<
+      Record<
+        string,
+        {
+          name: string;
+          tagline?: string;
+          monthlyPriceInr: number;
+          yearlyPriceInr: number;
+          maxBranches: number;
+          maxStaff: number;
+          maxOrdersPerMonth: number;
+          featuresJson: string[];
+          featureKeysJson: string[];
+          limitsJson: Record<string, number>;
+          sourcePlanId?: number | null;
+          sourcePlanName?: string;
+          detachedAt?: string;
+        }
+      >
+    >()
+    .notNull()
+    .default({}),
   billingCycle: text('billing_cycle').notNull().default('monthly'), // monthly | yearly
   trialEndsAt: timestamp('trial_ends_at'),
   subscriptionRenewsAt: timestamp('subscription_renews_at'),

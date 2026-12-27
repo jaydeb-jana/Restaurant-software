@@ -482,11 +482,16 @@ export function resolveEffectiveTenantPlan<T extends CatalogPlanLike>(
   tenant: {
     planSyncEnabled?: boolean | null;
     customPlanJson?: TenantCustomPlan | null;
+    customPlansJson?: Record<string, TenantCustomPlan> | null;
     planId?: number | null;
   } | null | undefined,
   catalogPlan: T | null | undefined
 ): (T & { isCustomPlan: boolean; planSyncEnabled: boolean }) | null {
-  const custom = tenant?.customPlanJson;
+  const perPlanOverride =
+    catalogPlan && tenant?.customPlansJson
+      ? tenant.customPlansJson[String(catalogPlan.id)]
+      : undefined;
+  const custom = perPlanOverride || tenant?.customPlanJson;
   if (tenant?.planSyncEnabled === false && custom && custom.name) {
     return {
       ...(catalogPlan || {
@@ -495,9 +500,9 @@ export function resolveEffectiveTenantPlan<T extends CatalogPlanLike>(
         isActive: true,
       }),
       id: catalogPlan?.id ?? custom.sourcePlanId ?? -1,
-      code: 'custom',
+      code: catalogPlan?.code ?? 'custom',
       name: custom.name,
-      tagline: custom.tagline ?? 'Custom shop-specific plan',
+      tagline: custom.tagline ?? catalogPlan?.tagline ?? 'Custom shop-specific plan',
       monthlyPriceInr: Number(custom.monthlyPriceInr) || 0,
       yearlyPriceInr: Number(custom.yearlyPriceInr) || 0,
       maxBranches: Number(custom.maxBranches) || 1,

@@ -140,6 +140,7 @@ superAdminRouter.get('/super-admin/overview', async (_req: AuthedRequest, res) =
           planId: tenants.planId,
           planSyncEnabled: tenants.planSyncEnabled,
           customPlanJson: tenants.customPlanJson,
+          customPlansJson: tenants.customPlansJson,
           billingCycle: tenants.billingCycle,
           onlineOrderingEnabled: tenants.onlineOrderingEnabled,
           socialLinksJson: tenants.socialLinksJson,
@@ -240,6 +241,7 @@ superAdminRouter.get('/super-admin/overview', async (_req: AuthedRequest, res) =
         planSyncEnabled: t.planSyncEnabled !== false,
         isCustomPlan,
         customPlan: t.customPlanJson || null,
+        customPlans: t.customPlansJson || {},
         billingCycle: t.billingCycle,
         mrrInr,
         branchCount: branchCountByTenant.get(t.id) || 0,
@@ -814,6 +816,25 @@ superAdminRouter.patch('/super-admin/tenants/:id', async (req: AuthedRequest, re
       status: z.enum(['active', 'trial', 'suspended', 'expired']).optional(),
       planId: z.coerce.number().int().positive().nullable().optional(),
       planSyncEnabled: z.boolean().optional(),
+      customPlans: z
+        .record(
+          z.string(),
+          z.object({
+            name: z.string().trim().min(1, 'Plan name is required.').max(100),
+            tagline: z.string().trim().max(240).optional().default(''),
+            monthlyPriceInr: z.coerce.number().min(0).max(10000000),
+            yearlyPriceInr: z.coerce.number().min(0).max(100000000),
+            maxBranches: z.coerce.number().int().min(1).max(10000),
+            maxStaff: z.coerce.number().int().min(1).max(100000),
+            maxOrdersPerMonth: z.coerce.number().int().min(1).max(100000000),
+            featuresJson: z.array(z.string().trim().max(200)).max(100).optional().default([]),
+            featureKeysJson: z.array(z.string().trim().max(80)).max(100).optional().default([]),
+            limitsJson: z.record(z.string(), z.coerce.number().int().min(0)).optional().default({}),
+            sourcePlanId: z.coerce.number().int().positive().nullable().optional(),
+            sourcePlanName: z.string().trim().max(100).optional(),
+          })
+        )
+        .optional(),
       customPlan: z
         .object({
           name: z.string().trim().min(1, 'Custom plan name is required.').max(100),
@@ -924,6 +945,14 @@ superAdminRouter.patch('/super-admin/tenants/:id', async (req: AuthedRequest, re
     if (parsed.data.planSyncEnabled !== undefined) {
       updateSet.planSyncEnabled = parsed.data.planSyncEnabled;
     }
+    if (parsed.data.customPlans !== undefined) {
+      const nowIso = new Date().toISOString();
+      const nextMap: Record<string, any> = {};
+      for (const [k, v] of Object.entries(parsed.data.customPlans)) {
+        nextMap[k] = { ...v, detachedAt: nowIso };
+      }
+      updateSet.customPlansJson = nextMap;
+    }
     if (parsed.data.customPlan !== undefined) {
       updateSet.customPlanJson = parsed.data.customPlan
         ? {
@@ -931,11 +960,6 @@ superAdminRouter.patch('/super-admin/tenants/:id', async (req: AuthedRequest, re
             detachedAt: new Date().toISOString(),
           }
         : null;
-    }
-    if (parsed.data.planSyncEnabled === false && !parsed.data.customPlan && !existing.customPlanJson) {
-      return res.status(400).json({
-        error: 'Custom plan details are required when catalog sync is turned off.',
-      });
     }
     if (parsed.data.billingCycle !== undefined) updateSet.billingCycle = parsed.data.billingCycle;
     if (parsed.data.onlineOrderingEnabled !== undefined) {

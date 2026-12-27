@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -17,29 +17,77 @@ import { ToastStack } from './components/ui/Primitives';
 import { SkeletonWebsite } from './components/ui/Skeletons';
 import { RestoCraftLoadingScreen } from './components/brand/RestoCraftBrand';
 import { AuthView } from './views/AuthView';
-import { CustomerPortalView } from './views/CustomerPortalView';
-import { DashboardView } from './views/DashboardView';
-import { PosView } from './views/PosView';
-import { OrdersView } from './views/OrdersView';
-import { KdsView } from './views/KdsView';
-import { WaiterView } from './views/WaiterView';
-import { TablesReservationsView } from './views/TablesReservationsView';
-import { MenuCatalogView } from './views/MenuCatalogView';
-import { CrmLoyaltyView } from './views/CrmLoyaltyView';
-import { QrCustomerView } from './views/QrCustomerView';
-import { AiAssistantView } from './views/AiAssistantView';
-import { AnalyticsView } from './views/AnalyticsView';
-import { GstFilingView } from './views/GstFilingView';
-import { WhatsAppView } from './views/WhatsAppView';
-import { WebsiteView } from './views/WebsiteView';
-import { SettingsStorefrontView } from './views/SettingsStorefrontView';
-import { PlanView } from './views/PlanView';
-import { AdminConsoleShell } from './views/AdminConsoleShell';
-import { AdminAuthGate } from './views/AdminAuthGate';
-import { InviteAcceptView } from './views/InviteAcceptView';
-import { ShopSubdomainCreatorView } from './views/ShopSubdomainCreatorView';
-import { SubdomainStorefrontView } from './views/SubdomainStorefrontView';
-import { RestaurantWebsiteView } from './views/RestaurantWebsiteView';
+import { ShopBrandLoader } from './components/website/ShopBrandLoader';
+
+const CustomerPortalView = lazy(() =>
+  import('./views/CustomerPortalView').then((m) => ({ default: m.CustomerPortalView }))
+);
+const DashboardView = lazy(() =>
+  import('./views/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const PosView = lazy(() =>
+  import('./views/PosView').then((m) => ({ default: m.PosView }))
+);
+const OrdersView = lazy(() =>
+  import('./views/OrdersView').then((m) => ({ default: m.OrdersView }))
+);
+const KdsView = lazy(() =>
+  import('./views/KdsView').then((m) => ({ default: m.KdsView }))
+);
+const WaiterView = lazy(() =>
+  import('./views/WaiterView').then((m) => ({ default: m.WaiterView }))
+);
+const TablesReservationsView = lazy(() =>
+  import('./views/TablesReservationsView').then((m) => ({ default: m.TablesReservationsView }))
+);
+const MenuCatalogView = lazy(() =>
+  import('./views/MenuCatalogView').then((m) => ({ default: m.MenuCatalogView }))
+);
+const CrmLoyaltyView = lazy(() =>
+  import('./views/CrmLoyaltyView').then((m) => ({ default: m.CrmLoyaltyView }))
+);
+const QrCustomerView = lazy(() =>
+  import('./views/QrCustomerView').then((m) => ({ default: m.QrCustomerView }))
+);
+const AiAssistantView = lazy(() =>
+  import('./views/AiAssistantView').then((m) => ({ default: m.AiAssistantView }))
+);
+const AnalyticsView = lazy(() =>
+  import('./views/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
+);
+const GstFilingView = lazy(() =>
+  import('./views/GstFilingView').then((m) => ({ default: m.GstFilingView }))
+);
+const WhatsAppView = lazy(() =>
+  import('./views/WhatsAppView').then((m) => ({ default: m.WhatsAppView }))
+);
+const WebsiteView = lazy(() =>
+  import('./views/WebsiteView').then((m) => ({ default: m.WebsiteView }))
+);
+const SettingsStorefrontView = lazy(() =>
+  import('./views/SettingsStorefrontView').then((m) => ({ default: m.SettingsStorefrontView }))
+);
+const PlanView = lazy(() =>
+  import('./views/PlanView').then((m) => ({ default: m.PlanView }))
+);
+const AdminConsoleShell = lazy(() =>
+  import('./views/AdminConsoleShell').then((m) => ({ default: m.AdminConsoleShell }))
+);
+const AdminAuthGate = lazy(() =>
+  import('./views/AdminAuthGate').then((m) => ({ default: m.AdminAuthGate }))
+);
+const InviteAcceptView = lazy(() =>
+  import('./views/InviteAcceptView').then((m) => ({ default: m.InviteAcceptView }))
+);
+const ShopSubdomainCreatorView = lazy(() =>
+  import('./views/ShopSubdomainCreatorView').then((m) => ({ default: m.ShopSubdomainCreatorView }))
+);
+const SubdomainStorefrontView = lazy(() =>
+  import('./views/SubdomainStorefrontView').then((m) => ({ default: m.SubdomainStorefrontView }))
+);
+const RestaurantWebsiteView = lazy(() =>
+  import('./views/RestaurantWebsiteView').then((m) => ({ default: m.RestaurantWebsiteView }))
+);
 import {
   canAccessRoute,
   getDefaultRouteForRole,
@@ -754,6 +802,17 @@ function AuthenticatedWorkspace() {
       unreadCount={unreadCount}
       platformFlags={platformFlags}
     >
+      <Suspense
+        fallback={
+          /^\/(?:shop|site|qr)\//i.test(location.pathname) ? (
+            <ShopBrandLoader
+              slug={location.pathname.match(/^\/(?:shop|site)\/([^/]+)/i)?.[1] || ''}
+            />
+          ) : (
+            <RestoCraftLoadingScreen message="Loading..." />
+          )
+        }
+      >
       <Routes>
         <Route
           path="/"
@@ -927,6 +986,7 @@ function AuthenticatedWorkspace() {
         />
         <Route path="*" element={<Navigate to={defaultRoute} replace />} />
       </Routes>
+      </Suspense>
     </AppShell>
   );
 }
@@ -1074,6 +1134,17 @@ function WorkspaceRouter() {
 
   return (
     <>
+      <Suspense
+        fallback={
+          /^\/(?:shop|site|qr)\//i.test(location.pathname) ? (
+            <ShopBrandLoader
+              slug={location.pathname.match(/^\/(?:shop|site)\/([^/]+)/i)?.[1] || ''}
+            />
+          ) : (
+            <RestoCraftLoadingScreen message="Loading..." />
+          )
+        }
+      >
       <Routes>
         {/* Dedicated Separate Dining Customer Portal, Table QR Ordering, 5-Page Public Restaurant Website, Subdomain Studio & Team Invite */}
         <Route path="/customer" element={<CustomerPortalView />} />
@@ -1133,6 +1204,7 @@ function WorkspaceRouter() {
           <Route path="/*" element={<AuthenticatedWorkspace />} />
         )}
       </Routes>
+      </Suspense>
       <ToastStack />
     </>
   );

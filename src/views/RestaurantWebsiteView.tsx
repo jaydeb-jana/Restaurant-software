@@ -21,7 +21,7 @@ import {
   MaintenanceNoticeScreen,
   ModuleDisabledNoticeScreen,
 } from '../components/ui/PlatformNotices';
-import { SkeletonWebsite } from '../components/ui/Skeletons';
+import { ShopBrandLoader, saveCachedShopBrand } from '../components/website/ShopBrandLoader';
 
 function upsertMetaTag(attrName: 'name' | 'property', attrValue: string, content: string) {
   let tag = document.head.querySelector(`meta[${attrName}="${attrValue}"]`) as HTMLMetaElement | null;
@@ -157,8 +157,18 @@ export function RestaurantWebsiteView() {
     }
   }, [site, activePage]);
 
+  // Cache lightweight shop branding so repeat visits show the shop's own logo immediately
+  useEffect(() => {
+    if (!site?.restaurant || !slug) return;
+    saveCachedShopBrand(slug, {
+      name: site.restaurant.name,
+      logoUrl: site.restaurant.logoUrl,
+      brandColor: site.restaurant.brandColor,
+    });
+  }, [site?.restaurant, slug]);
+
   if (isLoading) {
-    return <SkeletonWebsite variant="storefront" />;
+    return <ShopBrandLoader slug={slug} />;
   }
 
   if (isError || !site || !site.found) {

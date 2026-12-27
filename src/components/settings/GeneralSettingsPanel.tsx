@@ -1,7 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, Loader2, Lock, Store, Trash2, Upload, User } from 'lucide-react';
+import { Check, Loader2, Lock, Monitor, Printer, RefreshCw, Store, Trash2, Upload, User } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import {
+  getDesktopInfo,
+  getDesktopServerUrl,
+  isTauriDesktop,
+  listSystemPrinters,
+  setDesktopServerUrl,
+  toggleDesktopFullscreen,
+  type DesktopInfo,
+  type SystemPrinterInfo,
+} from '../../lib/desktop';
 import { compressShopLogoFile } from '../../lib/image-upload';
 import { useAppStore } from '../../store/useAppStore';
 import type { Tenant } from '../../types/restaurant';
@@ -68,6 +78,151 @@ export interface OwnerProfileSummary {
   phone: string;
   avatarUrl?: string;
   status?: string;
+}
+
+function DesktopSettingsSection() {
+  const addToast = useAppStore((s) => s.addToast);
+  const [desktopInfo, setDesktopInfo] = useState<DesktopInfo | null>(null);
+  const [printers, setPrinters] = useState<SystemPrinterInfo[]>([]);
+  const [loadingPrinters, setLoadingPrinters] = useState(false);
+  const [serverUrl, setServerUrl] = useState(() => getDesktopServerUrl());
+  const [testingServer, setTestingServer] = useState(false);
+
+  const refreshPrinters = async () => {
+    setLoadingPrinters(true);
+    try {
+      const found = await listSystemPrinters();
+      setPrinters(found);
+    } finally {
+      setLoadingPrinters(false);
+    }
+  };
+
+  useEffect(() => {
+    void getDesktopInfo().then(setDesktopInfo);
+    void refreshPrinters();
+  }, []);
+
+  const handleSaveServerUrl = async () => {
+    const normalized = setDesktopServerUrl(serverUrl);
+    setServerUrl(normalized);
+    setTestingServer(true);
+    try {
+      const res = await fetch(`${normalized}/api/health`);
+      if (res.ok) {
+        addToast({
+          type: 'success',
+          title: 'Desktop Server Connected',
+          description: `Connected to ${normalized}`,
+        });
+      } else {
+        addToast({
+          type: 'info',
+          title: 'Server Saved',
+          description: `Saved ${normalized} (health check returned ${res.status})`,
+        });
+      }
+    } catch {
+      addToast({
+        type: 'info',
+        title: 'Server Saved',
+        description: `Saved ${normalized}, but server is currently unreachable.`,
+      });
+    } finally {
+      setTestingServer(false);
+    }
+  };
+
+  return (
+    <section className={SECTION_GRID_CLASS}>
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+          <Monitor className="w-4 h-4 text-amber-700 dark:text-amber-500" />
+          <span>Desktop App &amp; Printers</span>
+        </h3>
+        <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+          Configure native POS terminal connection, fullscreen mode (F11), and local receipt printers.
+        </p>
+        {desktopInfo && (
+          <p className="text-[11px] text-stone-400 dark:text-stone-500 pt-1">
+            v{desktopInfo.appVersion} • Tauri v{desktopInfo.tauriVersion} ({desktopInfo.os}/{desktopInfo.arch})
+          </p>
+        )}
+      </div>
+
+      <div className={`${SECTION_CARD_CLASS} p-5 space-y-5`}>
+        <div>
+          <label className={LABEL_CLASS}>Backend Server URL</label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={serverUrl}
+              onChange={(e) => setServerUrl(e.target.value)}
+              placeholder="http://localhost:3000"
+              className={INPUT_CLASS}
+            />
+            <button
+              type="button"
+              disabled={testingServer}
+              onClick={() => void handleSaveServerUrl()}
+              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-100 whitespace-nowrap h-10 cursor-pointer disabled:opacity-50"
+            >
+              {testingServer ? 'Testing...' : 'Save & Test'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleDesktopFullscreen()}
+              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-300 whitespace-nowrap h-10 cursor-pointer"
+            >
+              Toggle Fullscreen (F11)
+            </button>
+          </div>
+        </div>
+
+        <div className="border-t border-stone-100 dark:border-stone-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
+              <Printer className="w-3.5 h-3.5 text-stone-500" />
+              <span>Detected System Printers ({printers.length})</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshPrinters()}
+              disabled={loadingPrinters}
+              className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${loadingPrinters ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+          {printers.length === 0 ? (
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              No local printers detected yet. Connect a USB/LAN thermal printer and click Refresh.
+            </p>
+          ) : (
+            <ul className="divide-y divide-stone-100 dark:divide-stone-800 rounded-lg border border-stone-200/70 dark:border-stone-800">
+              {printers.map((p) => (
+                <li
+                  key={p.name}
+                  className="px-3 py-2 flex items-center justify-between text-xs text-stone-700 dark:text-stone-300"
+                >
+                  <span className="font-medium truncate">{p.name}</span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    {p.isDefault && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+                        Default
+                      </span>
+                    )}
+                    <span className="text-stone-400 dark:text-stone-500">{p.status}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export function GeneralSettingsPanel({
@@ -593,6 +748,8 @@ export function GeneralSettingsPanel({
           </div>
         </div>
       </section>
+
+      {isTauriDesktop() && <DesktopSettingsSection />}
 
       {/* Clean Footer Action Bar */}
       <div className="border-t border-stone-200/80 dark:border-stone-800/80 pt-5 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 lg:pl-[280px] xl:pl-[320px]">

@@ -1,0 +1,204 @@
+export interface DesktopInfo {
+  appName: string;
+  appVersion: string;
+  tauriVersion: string;
+  os: string;
+  arch: string;
+}
+
+export interface SystemPrinterInfo {
+  name: string;
+  isDefault: boolean;
+  status: string;
+}
+
+const DESKTOP_SERVER_URL_KEY = 'rasoios_desktop_server_url';
+const DEFAULT_DESKTOP_SERVER_URL =
+  import.meta.env.VITE_DESKTOP_SERVER_URL || 'http://localhost:3000';
+
+let runtimeInstalled = false;
+
+export function isTauriDesktop(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export function normalizeServerUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_DESKTOP_SERVER_URL;
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+export function getDesktopServerUrl(): string {
+  if (typeof window === 'undefined') return DEFAULT_DESKTOP_SERVER_URL;
+  const saved = window.localStorage.getItem(DESKTOP_SERVER_URL_KEY);
+  return saved ? normalizeServerUrl(saved) : normalizeServerUrl(DEFAULT_DESKTOP_SERVER_URL);
+}
+
+export function setDesktopServerUrl(url: string): string {
+  const normalized = normalizeServerUrl(url);
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(DESKTOP_SERVER_URL_KEY, normalized);
+  }
+  return normalized;
+}
+
+export function shouldRewriteDesktopApiUrl(): boolean {
+  if (!isTauriDesktop() || typeof window === 'undefined') return false;
+  const { protocol, hostname } = window.location;
+  return (
+    protocol === 'tauri:' ||
+    hostname === 'tauri.localhost' ||
+    (protocol === 'https:' && hostname === 'tauri.localhost')
+  );
+}
+
+export function resolveDesktopUrl(input: string): string {
+  if (!shouldRewriteDesktopApiUrl()) return input;
+  if (
+    input.startsWith('/api/') ||
+    input === '/api' ||
+    input.startsWith('/socket.io') ||
+    input.startsWith('/assets/')
+  ) {
+    return `${getDesktopServerUrl()}${input}`;
+  }
+  return input;
+}
+
+export function getSocketServerUrl(): string | undefined {
+  return shouldRewriteDesktopApiUrl() ? getDesktopServerUrl() : undefined;
+}
+
+export async function toggleDesktopFullscreen(): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const win = getCurrentWindow();
+    const isFull = await win.isFullscreen();
+    await win.setFullscreen(!isFull);
+    return !isFull;
+  } catch {
+    return false;
+  }
+}
+
+export async function requestDesktopAttention(critical = false): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('request_window_attention', { critical });
+  } catch {
+    // ignore in non-desktop or restricted environments
+  }
+}
+
+export async function notifyDesktop(
+  title: string,
+  body: string,
+  options?: { critical?: boolean }
+): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    const {
+      isPermissionGranted,
+      requestPermission,
+      sendNotification,
+    } = await import('@tauri-apps/plugin-notification');
+
+    let granted = await isPermissionGranted();
+    if (!granted) {
+      const perm = await requestPermission();
+      granted = perm === 'granted';
+    }
+    if (granted) {
+      sendNotification({ title, body });
+    }
+    await requestDesktopAttention(Boolean(options?.critical));
+  } catch {
+    // ignore notification failures
+  }
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isTauriDesktop()) {
+    try {
+      const { openUrl } = await import('@tauri-apps/plugin-opener');
+      await openUrl(url);
+      return;
+    } catch {
+      // fallback to window.open
+    }
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export async function getDesktopInfo(): Promise<DesktopInfo | null> {
+  if (!isTauriDesktop()) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<DesktopInfo>('get_desktop_info');
+  } catch {
+    return null;
+  }
+}
+
+export async function listSystemPrinters(): Promise<SystemPrinterInfo[]> {
+  if (!isTauriDesktop()) return [];
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<SystemPrinterInfo[]>('list_system_printers');
+  } catch {
+    return [];
+  }
+}
+
+export function installDesktopRuntime(): void {
+  if (runtimeInstalled || typeof window === 'undefined' || !isTauriDesktop()) {
+    return;
+  }
+  runtimeInstalled = true;
+
+  // Transparently route relative /api/* and /socket.io/* calls to the configured backend
+  // when running from the packaged tauri://localhost bundle.
+  if (shouldRewriteDesktopApiUrl()) {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      if (typeof input === 'string') {
+        return nativeFetch(resolveDesktopUrl(input), init);
+      }
+      if (input instanceof Request) {
+        const resolved = resolveDesktopUrl(input.url);
+        if (resolved !== input.url) {
+          return nativeFetch(new Request(resolved, input), init);
+        }
+      }
+      return nativeFetch(input, init);
+    };
+  }
+
+  // F11 toggles POS fullscreen mode
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F11') {
+      e.preventDefault();
+      void toggleDesktopFullscreen();
+    }
+  });
+
+  // Listen to System Tray navigation events from Rust backend
+  void import('@tauri-apps/api/event')
+    .then(({ listen }) =>
+      listen<string>('desktop:navigate', (event) => {
+        if (event.payload) {
+          window.dispatchEvent(
+            new CustomEvent('rasoios:desktop-navigate', { detail: event.payload })
+          );
+        }
+      })
+    )
+    .catch(() => {
+      // ignore if event bridge unavailable
+    });
+}

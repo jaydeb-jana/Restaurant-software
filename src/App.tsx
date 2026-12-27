@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { io } from 'socket.io-client';
 import { LogOut, ShieldOff } from 'lucide-react';
 import { auth } from './lib/firebase';
 import { apiFetch } from './lib/api';
+import {
+  getSocketServerUrl,
+  isTauriDesktop,
+  notifyDesktop,
+} from './lib/desktop';
 import { useAppStore } from './store/useAppStore';
 import { AppShell } from './components/layout/AppShell';
 import { ToastStack } from './components/ui/Primitives';
@@ -308,9 +313,17 @@ function AuthenticatedWorkspace() {
           customerName: incoming.customerName,
         });
       }
+
+      if (isTauriDesktop()) {
+        void notifyDesktop(
+          `New Order #${incoming.orderNumber || incoming.id || ''}`,
+          `${(incoming.orderType === 'dine_in' || incoming.orderType === 'qr_table') && incoming.tableNumber ? `Table ${incoming.tableNumber}` : incoming.customerName || 'Guest'} • ${formatInr(Number(incoming.totalInr || 0))}`,
+          { critical: true }
+        );
+      }
     };
 
-    const socket = io({
+    const socket = io(getSocketServerUrl(), {
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -889,7 +902,7 @@ function WorkspaceRouter() {
 
   // Live sync whenever Super Admin toggles Maintenance Mode or any global module switch
   useEffect(() => {
-    const socket = io({
+    const socket = io(getSocketServerUrl(), {
       transports: ['websocket', 'polling'],
       reconnection: true,
     });
@@ -1138,6 +1151,7 @@ function SubdomainHostShell() {
   if (!isSubdomainRequest) {
     return (
       <BrowserRouter>
+        <DesktopRouteListener />
         <WorkspaceRouter />
       </BrowserRouter>
     );
@@ -1178,6 +1192,24 @@ function SubdomainHostShell() {
       <ToastStack />
     </>
   );
+}
+
+function DesktopRouteListener() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const onDesktopNavigate = (e: Event) => {
+      const target = (e as CustomEvent<string>).detail;
+      if (typeof target === 'string' && target.startsWith('/')) {
+        navigate(target);
+      }
+    };
+    window.addEventListener('rasoios:desktop-navigate', onDesktopNavigate);
+    return () => window.removeEventListener('rasoios:desktop-navigate', onDesktopNavigate);
+  }, [navigate]);
+
+  return null;
 }
 
 export default function App() {

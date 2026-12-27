@@ -12,8 +12,7 @@ export const RESTOCRAFT_LOGO_FULL =
   '/assets/aistudio/file_00000000aa54821196925376430a1c02_8a120789.png';
 
 /** Transparent RGBA square R cloche emblem */
-export const RESTOCRAFT_ICON_MARK =
-  '/assets/aistudio/file_000000001ae48208871448b294b2d1f3_e81cf945.png';
+export const RESTOCRAFT_ICON_MARK = '/assets/aistudio/restocraft-mark.webp';
 
 interface RestoCraftLogoProps {
   /** horizontal = emblem + RestoCraft; full = emblem + RestoCraft + tagline; icon = square R emblem */

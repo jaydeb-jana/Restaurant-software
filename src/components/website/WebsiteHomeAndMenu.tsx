@@ -298,9 +298,9 @@ export function WebsiteHomePage({ site }: { site: PublicRestaurantSitePayload })
                       </span>
                     )}
                     {(restaurant.address || restaurant.city) && (
-                      <span className="inline-flex items-center gap-1.5 text-stone-600 min-w-0">
-                        <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                        <span className="truncate max-w-[200px] sm:max-w-[240px]">
+                      <span className="inline-flex items-start gap-1.5 text-stone-600 min-w-0 leading-snug">
+                        <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0 mt-0.5" />
+                        <span>
                           {restaurant.address || restaurant.city}
                         </span>
                       </span>

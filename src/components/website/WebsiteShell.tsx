@@ -112,7 +112,7 @@ export function WebsiteShell({ site, activePage, children }: WebsiteShellProps) 
             : 'bg-[#FAF8F4]/95 backdrop-blur-md border-b border-stone-200/80 text-stone-950 shadow-[0_1px_16px_rgba(20,18,16,0.04)]'
         }`}
       >
-        <div className="max-w-6xl mx-auto h-full px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5 lg:gap-7">
+        <div className="max-w-7xl mx-auto h-full px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
           {/* Zone 1: Single-line Brand Wordmark */}
           <Link
             to={buildRestaurantWebsitePath(restaurant.slug, 'home')}
@@ -140,7 +140,7 @@ export function WebsiteShell({ site, activePage, children }: WebsiteShellProps) 
             )}
             <span
               data-testid="website-brand-name"
-              className={`font-editorial text-base sm:text-xl font-semibold tracking-tight truncate max-w-[130px] sm:max-w-[200px] transition-colors ${
+              className={`font-editorial text-base sm:text-lg xl:text-xl font-semibold tracking-tight max-w-[160px] sm:max-w-[260px] lg:max-w-none truncate lg:overflow-visible lg:whitespace-nowrap transition-colors ${
                 overDarkHero ? 'text-white' : 'text-stone-950'
               }`}
             >
@@ -151,7 +151,7 @@ export function WebsiteShell({ site, activePage, children }: WebsiteShellProps) 
           {/* Zone 2: Clean Single-Line Text Navigation Links (Desktop) */}
           <nav
             aria-label="Website pages"
-            className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium"
+            className="hidden md:flex items-center gap-4 lg:gap-5 xl:gap-7 text-sm font-medium"
           >
             {WEBSITE_PAGES.map((page) => {
               const isActive = activePage === page.key;

@@ -238,58 +238,77 @@ export function AppShell({
           (i) => i.to === location.pathname || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`))
         )?.label || 'Workspace';
 
-  const renderSidebarNav = (isMobile = false) => (
-    <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-6" aria-label="Main navigation">
-      {visibleNavGroups.map((group) => (
-        <div key={group.label}>
-          {(!sidebarCollapsed || isMobile) && (
-            <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider uppercase text-stone-400 dark:text-stone-500">
-              {group.label}
-            </div>
-          )}
-          <ul className="space-y-0.5">
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              return (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    end={item.to === '/'}
-                    className={({ isActive }) =>
-                      `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
-                        isActive
-                          ? 'bg-amber-700 text-white shadow-[0_1px_2px_rgba(120,53,15,0.28)]'
-                          : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100/80 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-100'
-                      }`
-                    }
-                    title={sidebarCollapsed && !isMobile ? item.label : undefined}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    {(!sidebarCollapsed || isMobile) && (
-                      <span className="truncate flex-1">{item.label}</span>
-                    )}
-                    {item.to === '/integrations' &&
-                      Boolean(
-                        tenant?.socialLinksJson?.whatsappAccount?.connected ||
-                          tenant?.socialLinksJson?.whatsapp ||
-                          tenant?.socialLinksJson?.paymentGateways?.razorpay?.enabled ||
-                          tenant?.socialLinksJson?.paymentGateways?.pay0?.enabled
-                      ) &&
-                      (!sidebarCollapsed || isMobile) && (
-                        <span
-                          className="w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-white/80 shrink-0"
-                          aria-label="Integrations active"
-                        />
+  const renderSidebarNav = (isMobile = false) => {
+    const isRail = sidebarCollapsed && !isMobile;
+    return (
+      <nav
+        className={`flex-1 overflow-y-auto py-4 ${isRail ? 'px-2 space-y-3' : 'px-3 space-y-6'}`}
+        aria-label="Main navigation"
+      >
+        {visibleNavGroups.map((group, groupIdx) => (
+          <div
+            key={group.label}
+            className={
+              isRail && groupIdx > 0
+                ? 'pt-3 border-t border-stone-200/70 dark:border-stone-800/70'
+                : undefined
+            }
+          >
+            {!isRail && (
+              <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider uppercase text-stone-400 dark:text-stone-500">
+                {group.label}
+              </div>
+            )}
+            <ul className={isRail ? 'space-y-1.5 flex flex-col items-center' : 'space-y-0.5'}>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <li key={item.to} className={isRail ? 'w-full flex justify-center' : undefined}>
+                    <NavLink
+                      to={item.to}
+                      end={item.to === '/'}
+                      className={({ isActive }) =>
+                        isRail
+                          ? `w-10 h-10 flex items-center justify-center rounded-xl transition-all ${
+                              isActive
+                                ? 'bg-amber-700 text-white shadow-[0_1px_3px_rgba(120,53,15,0.3)]'
+                                : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100/80 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-100'
+                            }`
+                          : `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
+                              isActive
+                                ? 'bg-amber-700 text-white shadow-[0_1px_2px_rgba(120,53,15,0.28)]'
+                                : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100/80 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-100'
+                            }`
+                      }
+                      title={isRail ? item.label : undefined}
+                    >
+                      <Icon className={isRail ? 'w-[18px] h-[18px] shrink-0' : 'w-4 h-4 shrink-0'} />
+                      {!isRail && (
+                        <span className="truncate flex-1">{item.label}</span>
                       )}
-                  </NavLink>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-    </nav>
-  );
+                      {item.to === '/integrations' &&
+                        Boolean(
+                          tenant?.socialLinksJson?.whatsappAccount?.connected ||
+                            tenant?.socialLinksJson?.whatsapp ||
+                            tenant?.socialLinksJson?.paymentGateways?.razorpay?.enabled ||
+                            tenant?.socialLinksJson?.paymentGateways?.pay0?.enabled
+                        ) &&
+                        !isRail && (
+                          <span
+                            className="w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-white/80 shrink-0"
+                            aria-label="Integrations active"
+                          />
+                        )}
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+    );
+  };
 
   return (
     <div className="min-h-screen flex bg-[#F8F7F4] dark:bg-[#0F1419] text-stone-900 dark:text-stone-100">
@@ -299,7 +318,11 @@ export function AppShell({
           sidebarCollapsed ? 'w-[72px]' : 'w-[252px]'
         }`}
       >
-        <div className="h-16 px-3.5 border-b border-stone-200/80 dark:border-stone-800/80 flex items-center justify-between gap-2">
+        <div
+          className={`h-16 border-b border-stone-200/80 dark:border-stone-800/80 flex items-center ${
+            sidebarCollapsed ? 'px-2 justify-center relative' : 'px-3.5 justify-between gap-2'
+          }`}
+        >
           <NavLink
             to="/"
             aria-label="RestoCraft Dashboard"
@@ -315,10 +338,14 @@ export function AppShell({
             type="button"
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+            className={
+              sidebarCollapsed
+                ? 'absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors z-10'
+                : 'p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors'
+            }
           >
             {sidebarCollapsed ? (
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5" />
             ) : (
               <ChevronLeft className="w-4 h-4" />
             )}

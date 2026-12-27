@@ -528,8 +528,8 @@ export function PlanView({
         open={Boolean(selectedPlan)}
         onClose={() => setSelectedPlan(null)}
         title={selectedPlan ? `Pay for ${selectedPlan.name}` : 'Complete Payment'}
-        subtitle="Scan the UPI QR code, complete payment, upload the screenshot, and submit."
-        maxWidth="max-w-lg"
+        subtitle="Scan the UPI QR code, upload your payment screenshot, and submit for quick verification."
+        maxWidth="max-w-2xl"
       >
         {selectedPlan && (
           <form
@@ -550,168 +550,172 @@ export function PlanView({
               </div>
             )}
 
-            {/* Summary */}
-            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/60">
-              <div>
-                <div className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                  {selectedPlan.name}
-                </div>
-                <div className="text-xs text-stone-600 dark:text-stone-400 capitalize">
-                  {billingCycle} plan · {billingCycle === 'yearly' ? '365 days' : '30 days'}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-[11px] text-stone-500">Payable Amount</div>
-                <div className="text-xl font-bold font-mono-num text-amber-800 dark:text-amber-300">
-                  ₹{selectedAmount.toLocaleString('en-IN')}
-                </div>
-              </div>
-            </div>
-
-            {/* UPI QR Code */}
-            <div className="flex flex-col items-center justify-center p-4 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900/50 space-y-2.5">
-              {qrLoading ? (
-                <div className="w-48 h-48 rounded-xl bg-stone-100 dark:bg-stone-800 animate-pulse flex items-center justify-center text-xs text-stone-400">
-                  Generating QR...
-                </div>
-              ) : qrError || !qrData?.qrCodeDataUrl ? (
-                <div className="w-48 h-48 rounded-xl bg-red-50 dark:bg-red-950/30 flex items-center justify-center text-xs text-red-600 text-center p-3">
-                  Could not generate UPI QR code.
-                </div>
-              ) : (
-                <>
-                  <img
-                    src={qrData.qrCodeDataUrl}
-                    alt={`UPI QR for ${qrData.planName}`}
-                    className="w-48 h-48 rounded-xl border border-stone-200 bg-white p-1"
-                  />
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-xs">
-                    <span className="font-mono-num font-semibold text-stone-800 dark:text-stone-200">
-                      {qrData.upiId}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => copyUpiId(qrData.upiId)}
-                      className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-semibold hover:underline"
-                    >
-                      {copiedUpi ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400 text-center">
-                    Scan using GPay, PhonePe, Paytm, or any UPI app.
-                  </p>
-                </>
-              )}
-            </div>
-
-            {/* Payment Screenshot Upload */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
-                Upload Payment Screenshot <span className="text-red-500">*</span>
-              </label>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleScreenshotPick}
-                className="hidden"
-              />
-              {screenshotUrl ? (
-                <div className="relative flex items-center gap-3 p-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20">
-                  <img
-                    src={screenshotUrl}
-                    alt="Uploaded payment proof"
-                    className="w-16 h-16 rounded-lg object-cover border border-stone-200 dark:border-stone-700 shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                      Screenshot ready
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+              {/* Left Column: Summary + UPI QR */}
+              <div className="md:col-span-5 flex flex-col items-center justify-between gap-3 p-4 rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-stone-50/75 dark:bg-stone-900/50">
+                <div className="w-full flex items-center justify-between gap-2 pb-2.5 border-b border-stone-200/75 dark:border-stone-800">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                      {selectedPlan.name}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="text-[11px] font-medium text-stone-600 dark:text-stone-300 hover:underline mt-0.5"
-                    >
-                      Change image
-                    </button>
+                    <div className="text-[11px] text-stone-500 dark:text-stone-400 capitalize">
+                      {billingCycle} · {billingCycle === 'yearly' ? '365 days' : '30 days'}
+                    </div>
                   </div>
+                  <div className="text-lg font-bold font-mono-num text-amber-800 dark:text-amber-300 shrink-0">
+                    ₹{selectedAmount.toLocaleString('en-IN')}
+                  </div>
+                </div>
+
+                {qrLoading ? (
+                  <div className="w-44 h-44 rounded-xl bg-stone-200/70 dark:bg-stone-800 animate-pulse flex items-center justify-center text-xs text-stone-400">
+                    Generating QR...
+                  </div>
+                ) : qrError || !qrData?.qrCodeDataUrl ? (
+                  <div className="w-44 h-44 rounded-xl bg-red-50 dark:bg-red-950/30 flex items-center justify-center text-xs text-red-600 text-center p-3">
+                    Could not generate UPI QR code.
+                  </div>
+                ) : (
+                  <>
+                    <div className="p-2 rounded-xl bg-white border border-stone-200/90 shadow-xs">
+                      <img
+                        src={qrData.qrCodeDataUrl}
+                        alt={`UPI QR for ${qrData.planName}`}
+                        className="w-40 h-40 object-contain block"
+                      />
+                    </div>
+                    <div className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-stone-800/90 border border-stone-200/80 dark:border-stone-700 text-xs">
+                      <span className="font-mono-num font-semibold text-stone-800 dark:text-stone-200 truncate">
+                        {qrData.upiId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyUpiId(qrData.upiId)}
+                        className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-semibold hover:underline shrink-0"
+                      >
+                        {copiedUpi ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-[10.5px] text-stone-500 dark:text-stone-400 text-center leading-snug">
+                      GPay · PhonePe · Paytm · Any UPI App
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {/* Right Column: Payment Proof Form */}
+              <div className="md:col-span-7 flex flex-col justify-between gap-3.5">
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                      Upload Payment Screenshot <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleScreenshotPick}
+                      className="hidden"
+                    />
+                    {screenshotUrl ? (
+                      <div className="relative flex items-center gap-3 p-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20">
+                        <img
+                          src={screenshotUrl}
+                          alt="Uploaded payment proof"
+                          className="w-16 h-16 rounded-lg object-cover border border-stone-200 dark:border-stone-700 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                            Screenshot ready
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="text-[11px] font-medium text-stone-600 dark:text-stone-300 hover:underline mt-0.5"
+                          >
+                            Change image
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setScreenshotUrl('')}
+                          title="Remove screenshot"
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full py-6 px-4 rounded-xl border-2 border-dashed border-stone-300 dark:border-stone-700 hover:border-amber-600 dark:hover:border-amber-500 bg-stone-50/60 dark:bg-stone-900/40 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+                      >
+                        <ImagePlus className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                        <span className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                          Click to upload screenshot
+                        </span>
+                        <span className="text-[11px] text-stone-500">
+                          PNG, JPG, or WEBP (max 6 MB)
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1">
+                      UTR / Transaction ID <span className="text-stone-400 font-normal">(optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={utrNumber}
+                      onChange={(e) => setUtrNumber(e.target.value)}
+                      placeholder="e.g. 436123456789"
+                      className="w-full h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-700/20 focus:border-amber-700"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1">
+                      Note <span className="text-stone-400 font-normal">(optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={requestNote}
+                      onChange={(e) => setRequestNote(e.target.value)}
+                      placeholder="Any message for admin"
+                      className="w-full h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-700/20 focus:border-amber-700"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-100 dark:border-stone-800">
                   <button
                     type="button"
-                    onClick={() => setScreenshotUrl('')}
-                    title="Remove screenshot"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    onClick={() => setSelectedPlan(null)}
+                    className="h-9 px-4 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitRequestMutation.isPending}
+                    className="h-9 px-5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold disabled:opacity-60"
+                  >
+                    {submitRequestMutation.isPending ? 'Submitting...' : 'Submit Request'}
                   </button>
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-5 px-4 rounded-xl border-2 border-dashed border-stone-300 dark:border-stone-700 hover:border-amber-600 dark:hover:border-amber-500 bg-stone-50/60 dark:bg-stone-900/40 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
-                >
-                  <ImagePlus className="w-5 h-5 text-amber-700 dark:text-amber-400" />
-                  <span className="text-xs font-semibold text-stone-800 dark:text-stone-200">
-                    Click to upload payment screenshot
-                  </span>
-                  <span className="text-[11px] text-stone-500">PNG, JPG, or WEBP (max 6 MB)</span>
-                </button>
-              )}
-            </div>
-
-            {/* Optional UTR & Note */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1">
-                  UTR / Transaction ID <span className="text-stone-400 font-normal">(optional)</span>
-                </label>
-                <input
-                  type="text"
-                  value={utrNumber}
-                  onChange={(e) => setUtrNumber(e.target.value)}
-                  placeholder="e.g. 436123456789"
-                  className="w-full h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-700/20 focus:border-amber-700"
-                />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1">
-                  Note <span className="text-stone-400 font-normal">(optional)</span>
-                </label>
-                <input
-                  type="text"
-                  value={requestNote}
-                  onChange={(e) => setRequestNote(e.target.value)}
-                  placeholder="Any message for admin"
-                  className="w-full h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-700/20 focus:border-amber-700"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
-              <button
-                type="button"
-                onClick={() => setSelectedPlan(null)}
-                className="h-9 px-4 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={submitRequestMutation.isPending}
-                className="h-9 px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold disabled:opacity-60"
-              >
-                {submitRequestMutation.isPending ? 'Submitting...' : 'Submit Request'}
-              </button>
             </div>
           </form>
         )}

@@ -1118,11 +1118,11 @@ export function AdminTenantPlanModal({
                   />
                 </div>
 
-                {/* Website Plans List (update only) */}
+                {/* Website Plans List (read-only display, Edit button only when Sync is OFF) */}
                 <div className="space-y-2 max-h-[220px] overflow-y-auto pr-0.5">
                   {plans.map((catalogPlan) => {
                     const eff = getEffectivePlan(catalogPlan);
-                    const isSelected = String(catalogPlan.id) === planSelectionId;
+                    const isAssigned = String(catalogPlan.id) === planSelectionId;
                     const priceChanged =
                       eff.isModified &&
                       (eff.monthlyPriceInr !== catalogPlan.monthlyPriceInr ||
@@ -1132,57 +1132,40 @@ export function AdminTenantPlanModal({
                       <div
                         key={catalogPlan.id}
                         className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-colors ${
-                          isSelected
-                            ? 'bg-slate-900/[0.03] dark:bg-slate-800/70 border-slate-900/40 dark:border-slate-500'
-                            : 'bg-white dark:bg-slate-900/40 border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          isAssigned
+                            ? 'bg-slate-900/[0.03] dark:bg-slate-800/70 border-slate-900/30 dark:border-slate-600'
+                            : 'bg-white dark:bg-slate-900/40 border-slate-200/80 dark:border-slate-800'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setPlanSelectionId(String(catalogPlan.id))}
-                          className="flex items-start gap-2.5 min-w-0 flex-1 text-left"
-                        >
-                          <span
-                            className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                              isSelected
-                                ? 'border-slate-900 bg-slate-900 dark:border-slate-100 dark:bg-slate-100'
-                                : 'border-slate-300 dark:border-slate-600'
-                            }`}
-                          >
-                            {isSelected && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-white dark:bg-slate-900" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              {eff.name}
+                            </span>
+                            {isAssigned && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-[9.5px] font-bold uppercase tracking-wide">
+                                Assigned
+                              </span>
                             )}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                {eff.name}
+                            {eff.isModified && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold uppercase tracking-wide">
+                                Modified
                               </span>
-                              {isSelected && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-[9.5px] font-bold uppercase tracking-wide">
-                                  Assigned
-                                </span>
-                              )}
-                              {eff.isModified && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold uppercase tracking-wide">
-                                  Modified
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num mt-0.5">
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                {formatInr(eff.monthlyPriceInr)}/mo
-                              </span>
-                              {priceChanged && (
-                                <span className="line-through text-slate-400 ml-1.5">
-                                  {formatInr(catalogPlan.monthlyPriceInr)}
-                                </span>
-                              )}
-                              <span className="mx-1.5">·</span>
-                              {formatInr(eff.yearlyPriceInr)}/yr
-                            </div>
+                            )}
                           </div>
-                        </button>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num mt-0.5">
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              {formatInr(eff.monthlyPriceInr)}/mo
+                            </span>
+                            {priceChanged && (
+                              <span className="line-through text-slate-400 ml-1.5">
+                                {formatInr(catalogPlan.monthlyPriceInr)}
+                              </span>
+                            )}
+                            <span className="mx-1.5">·</span>
+                            {formatInr(eff.yearlyPriceInr)}/yr
+                          </div>
+                        </div>
 
                         {!planSyncEnabled && (
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -1209,62 +1192,6 @@ export function AdminTenantPlanModal({
                       </div>
                     );
                   })}
-                </div>
-
-                {/* Billing Cycle, Status & Dates */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                      Billing Cycle
-                    </label>
-                    <CustomSelect
-                      ariaLabel="Billing Cycle"
-                      value={planCycle}
-                      onChange={(v) => setPlanCycle(v as 'monthly' | 'yearly')}
-                      options={[
-                        { value: 'monthly', label: 'Monthly' },
-                        { value: 'yearly', label: 'Yearly' },
-                      ]}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-500 mb-1">Status</label>
-                    <CustomSelect
-                      ariaLabel="Status"
-                      value={planStatus}
-                      onChange={(v) =>
-                        setPlanStatus(v as 'active' | 'trial' | 'suspended' | 'expired')
-                      }
-                      options={[
-                        { value: 'active', label: 'Active' },
-                        { value: 'trial', label: 'No Plan' },
-                        { value: 'suspended', label: 'Suspended' },
-                        { value: 'expired', label: 'Expired' },
-                      ]}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                      Trial Ends
-                    </label>
-                    <input
-                      type="date"
-                      value={planTrialEnds}
-                      onChange={(e) => setPlanTrialEnds(e.target.value)}
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                      Renews On
-                    </label>
-                    <input
-                      type="date"
-                      value={planRenewsAt}
-                      onChange={(e) => setPlanRenewsAt(e.target.value)}
-                      className={inputClass}
-                    />
-                  </div>
                 </div>
               </div>
             )}

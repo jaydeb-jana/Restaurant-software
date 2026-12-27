@@ -260,7 +260,11 @@ export function AdminShopsTab({
           };
         });
         if (activeTenantId === deletedId) {
-          setActiveTenantId(homeTenantId);
+          const fallbackId =
+            deletedId === homeTenantId
+              ? visibleTenants.find((t) => t.id !== deletedId)?.id ?? null
+              : homeTenantId;
+          setActiveTenantId(fallbackId);
         }
       }
       queryClient.invalidateQueries({ queryKey: ['super-admin-overview'] });
@@ -532,7 +536,7 @@ export function AdminShopsTab({
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
-                    {t.id !== homeTenantId && (
+                    {visibleTenants.length > 1 && (
                       <button
                         type="button"
                         aria-label={`Delete ${t.name}`}
@@ -710,7 +714,7 @@ export function AdminShopsTab({
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
 
-                          {t.id !== homeTenantId ? (
+                          {visibleTenants.length > 1 ? (
                             <button
                               type="button"
                               aria-label={`Delete ${t.name}`}

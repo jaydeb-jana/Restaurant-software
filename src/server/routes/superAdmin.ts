@@ -1679,15 +1679,18 @@ superAdminRouter.delete('/super-admin/tenants/:id', async (req: AuthedRequest, r
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid shop ID.' });
     }
-    if (id === req.auth!.homeTenantId) {
-      return res.status(400).json({
-        error: 'Cannot delete the active platform owner home workspace.',
-      });
-    }
 
     const confirmSlug = String(req.body?.confirmSlug || '').trim().toLowerCase();
-    const [existing] = await db.select().from(tenants).where(eq(tenants.id, id)).limit(1);
+    const [[existing], [fallbackTenant]] = await Promise.all([
+      db.select().from(tenants).where(eq(tenants.id, id)).limit(1),
+      db.select({ id: tenants.id }).from(tenants).where(ne(tenants.id, id)).limit(1),
+    ]);
     if (!existing) return res.status(404).json({ error: 'Shop not found.' });
+    if (!fallbackTenant) {
+      return res.status(400).json({
+        error: 'Cannot delete the only remaining shop on the platform.',
+      });
+    }
 
     if (confirmSlug !== existing.slug.toLowerCase()) {
       return res.status(400).json({
@@ -1735,7 +1738,7 @@ superAdminRouter.delete('/super-admin/tenants/:id', async (req: AuthedRequest, r
         if (isProtectedAdmin) {
           await tx
             .update(users)
-            .set({ tenantId: u.id === req.auth!.userId ? req.auth!.homeTenantId : null })
+            .set({ tenantId: fallbackTenant.id, branchId: null })
             .where(eq(users.id, u.id));
         } else {
           await tx.delete(users).where(eq(users.id, u.id));

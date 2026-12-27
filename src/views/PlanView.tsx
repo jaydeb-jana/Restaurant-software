@@ -270,6 +270,13 @@ export function PlanView({
           { label: 'WhatsApp', value: formatPlanLimit(effLimits.maxWhatsAppAccounts) },
           { label: 'Gallery Photos', value: formatPlanLimit(effLimits.maxGalleryPhotos) },
         ];
+        const renewalDate = tenant?.subscriptionRenewsAt
+          ? new Date(tenant.subscriptionRenewsAt).toLocaleDateString('en-IN', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+            })
+          : null;
         return (
           <section
             data-testid="active-plan-banner"
@@ -277,56 +284,65 @@ export function PlanView({
           >
             {/* Header Row */}
             <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3.5 min-w-0">
+              <div className="flex items-start gap-4 min-w-0">
                 <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
                   <CreditCard className="w-5 h-5" />
                 </div>
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-semibold uppercase tracking-[0.06em] text-stone-500 dark:text-stone-400">
-                    <span>Current Active Plan</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400">
+                      Current Active Plan
+                    </span>
                     {tenant?.name && (
-                      <span className="normal-case font-medium tracking-normal text-stone-400 dark:text-stone-500 truncate">
+                      <span className="text-[11px] font-medium text-stone-400 dark:text-stone-500 truncate">
                         · {tenant.name}
                       </span>
                     )}
                   </div>
-                  <div className="flex items-baseline gap-x-2.5 gap-y-0.5 flex-wrap">
-                    <h2 className="font-display text-xl sm:text-[22px] font-bold text-stone-900 dark:text-stone-100 leading-tight">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100 leading-tight">
                       {plan.name}
                     </h2>
-                    <span className="text-sm font-semibold font-mono-num text-amber-700 dark:text-amber-400">
-                      ₹{plan.monthlyPriceInr.toLocaleString('en-IN')}/mo
-                    </span>
-                    <span className="text-xs font-mono-num text-stone-500 dark:text-stone-400">
-                      (₹{plan.yearlyPriceInr.toLocaleString('en-IN')}/yr)
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                      <ShieldCheck className="w-3 h-3 shrink-0" />
+                      <span>Active</span>
                     </span>
                   </div>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                    {tenant?.billingCycle === 'yearly' ? 'Yearly billing' : 'Monthly billing'}
+                    {renewalDate ? ` · Renews ${renewalDate}` : plan.tagline ? ` · ${plan.tagline}` : ''}
+                  </p>
                 </div>
               </div>
 
-              <span className="self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Active</span>
-              </span>
+              <div className="sm:text-right shrink-0 pl-[60px] sm:pl-0">
+                <div className="flex sm:justify-end items-baseline gap-1">
+                  <span className="text-2xl font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100">
+                    ₹{plan.monthlyPriceInr.toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-xs font-medium text-stone-500 dark:text-stone-400">/mo</span>
+                </div>
+                <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5">
+                  ₹{plan.yearlyPriceInr.toLocaleString('en-IN')}/yr billed annually
+                </div>
+              </div>
             </div>
 
-            {/* Clean Individual Limit Tiles */}
-            <div className="border-t border-stone-100 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/35 px-4 sm:px-6 py-3.5">
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-                {limitTiles.map((tile) => (
-                  <div
-                    key={tile.label}
-                    className="rounded-xl bg-white dark:bg-[#141A21] border border-stone-200/75 dark:border-stone-800/90 px-3 py-2 min-w-0"
-                  >
-                    <div className="text-[10.5px] font-medium text-stone-500 dark:text-stone-400 truncate">
-                      {tile.label}
-                    </div>
-                    <div className="text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5 truncate">
-                      {tile.value}
-                    </div>
+            {/* Clean 4x2 Hairline Metric Grid */}
+            <div className="border-t border-stone-200/80 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-4 gap-px bg-stone-200/70 dark:bg-stone-800">
+              {limitTiles.map((tile) => (
+                <div
+                  key={tile.label}
+                  className="bg-stone-50/80 dark:bg-[#141A21] px-4 sm:px-5 py-3.5 min-w-0"
+                >
+                  <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
+                    {tile.label}
                   </div>
-                ))}
-              </div>
+                  <div className="text-[15px] font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5 truncate">
+                    {tile.value}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
         );

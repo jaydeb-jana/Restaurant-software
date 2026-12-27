@@ -24,6 +24,7 @@ import {
   buildRestaurantWebsiteUrl,
   extractGoogleVerificationCode,
   formatWebsiteSlugInput,
+  getPublicSiteOrigin,
   resolveRestaurantFrontImage,
   validateWebsiteSlug,
 } from '../../lib/restaurant-website';
@@ -71,7 +72,7 @@ export function WebsiteStudioPanel({
 }) {
   const queryClient = useQueryClient();
   const addToast = useAppStore((s) => s.addToast);
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const origin = getPublicSiteOrigin();
 
   const [websiteCopied, setWebsiteCopied] = useState(false);
   const [sitemapCopied, setSitemapCopied] = useState(false);

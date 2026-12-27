@@ -243,6 +243,24 @@ export function buildRestaurantWebsitePath(slug: string, page: WebsitePageKey = 
   return meta && meta.segment ? `/shop/${safeSlug}/${meta.segment}` : `/shop/${safeSlug}`;
 }
 
+export function getPublicSiteOrigin(): string {
+  const configured =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_PUBLIC_SITE_URL
+      : undefined;
+  if (configured && configured.trim()) {
+    return configured.trim().replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined') {
+    const { hostname, port, protocol, origin } = window.location;
+    if ((hostname === 'localhost' || hostname === '127.0.0.1') && port === '3002') {
+      return `${protocol}//${hostname}:3005`;
+    }
+    return origin;
+  }
+  return '';
+}
+
 export function buildRestaurantWebsiteUrl(
   slug: string,
   page: WebsitePageKey = 'home',

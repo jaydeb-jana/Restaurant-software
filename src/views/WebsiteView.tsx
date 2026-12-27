@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Settings } from 'lucide-react';
-import { buildRestaurantWebsitePath } from '../lib/restaurant-website';
+import { buildRestaurantWebsiteUrl, getPublicSiteOrigin } from '../lib/restaurant-website';
 import { SkeletonStudioForm } from '../components/ui/Skeletons';
 import { WebsiteStudioPanel } from '../components/website/WebsiteStudioPanel';
 import type { Tenant } from '../types/restaurant';
@@ -40,14 +40,16 @@ export function WebsiteView({ tenant }: { tenant?: Tenant }) {
             <span>Settings</span>
           </Link>
           {tenant?.slug && (
-            <Link
-              to={buildRestaurantWebsitePath(tenant.slug, 'home')}
+            <a
+              href={buildRestaurantWebsiteUrl(tenant.slug, 'home', getPublicSiteOrigin())}
+              target="_blank"
+              rel="noopener noreferrer"
               data-testid="website-header-open-btn"
               className="min-h-[38px] px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <span>Open Website</span>
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-            </Link>
+            </a>
           )}
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ResponsiveContainer,
@@ -333,6 +334,7 @@ function WeekdayTick(props: {
 }
 
 export function AnalyticsView() {
+  const navigate = useNavigate();
   const { activeTenantId, activeBranchId, addToast } = useAppStore();
   const [dateRange, setDateRange] = useState<DashboardDateRange>(() =>
     resolvePresetDateRange('last_30_days')
@@ -565,7 +567,12 @@ export function AnalyticsView() {
                     role="menuitem"
                     onClick={() => {
                       setExportMenuOpen(false);
-                      setCaModalOpen(true);
+                      const qs = new URLSearchParams({
+                        preset: dateRange.preset,
+                        startDate: dateRange.startDate,
+                        endDate: dateRange.endDate,
+                      }).toString();
+                      navigate(`/analytics/gst-filing?${qs}`);
                     }}
                     className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-xs hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 transition-colors"
                   >

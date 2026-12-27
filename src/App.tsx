@@ -29,6 +29,7 @@ import { CrmLoyaltyView } from './views/CrmLoyaltyView';
 import { QrCustomerView } from './views/QrCustomerView';
 import { AiAssistantView } from './views/AiAssistantView';
 import { AnalyticsView } from './views/AnalyticsView';
+import { GstFilingView } from './views/GstFilingView';
 import { WhatsAppView } from './views/WhatsAppView';
 import { WebsiteView } from './views/WebsiteView';
 import { SettingsStorefrontView } from './views/SettingsStorefrontView';
@@ -828,6 +829,7 @@ function AuthenticatedWorkspace() {
         />
         <Route path="/ai-advisor" element={guardRoute('/ai-advisor', <AiAssistantView />)} />
         <Route path="/analytics" element={guardRoute('/analytics', <AnalyticsView />)} />
+        <Route path="/analytics/gst-filing" element={guardRoute('/analytics', <GstFilingView />)} />
         <Route
           path="/website"
           element={guardRoute('/website', <WebsiteView tenant={tenant} />)}

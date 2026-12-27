@@ -74,6 +74,17 @@ export interface Tenant {
     websiteGallery?: WebsiteGalleryItem[];
     seo?: WebsiteSeoSettings;
     autoAcceptOrders?: AutoAcceptOrdersConfig;
+    queuedPlans?: Array<{
+      id: string;
+      planId: number;
+      planName: string;
+      billingCycle: 'monthly' | 'yearly';
+      durationDays: number;
+      priceInr: number;
+      startsAt: string;
+      endsAt: string;
+      note?: string;
+    }>;
   };
 }
 

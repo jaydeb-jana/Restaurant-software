@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
+  ChevronDown,
   Clock,
   Copy,
   CreditCard,
@@ -100,6 +101,7 @@ export function PlanView({
   const [requestNote, setRequestNote] = useState('');
   const [formError, setFormError] = useState('');
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
 
   const { data: requestsData } = useQuery<PlanRequestsResponse>({
     queryKey: ['plan-requests', tenant?.id],
@@ -272,6 +274,9 @@ export function PlanView({
           { label: 'WhatsApp', value: formatPlanLimit(effLimits.maxWhatsAppAccounts) },
           { label: 'Gallery', value: formatPlanLimit(effLimits.maxGalleryPhotos) },
         ];
+        const queuedPlans = Array.isArray(tenant?.socialLinksJson?.queuedPlans)
+          ? tenant.socialLinksJson.queuedPlans
+          : [];
         const renewalDate = tenant?.subscriptionRenewsAt
           ? new Date(tenant.subscriptionRenewsAt).toLocaleDateString('en-IN', {
               day: 'numeric',
@@ -279,6 +284,12 @@ export function PlanView({
               year: 'numeric',
             })
           : null;
+        const formatShortDate = (iso: string) =>
+          new Date(iso).toLocaleDateString('en-IN', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          });
         return (
           <section
             data-testid="active-plan-banner"
@@ -299,6 +310,22 @@ export function PlanView({
                       <ShieldCheck className="w-3 h-3 shrink-0" />
                       <span>Active</span>
                     </span>
+                    {queuedPlans.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="toggle-queued-plans"
+                        onClick={() => setQueueOpen((prev) => !prev)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 transition-colors shrink-0"
+                      >
+                        <Clock className="w-3 h-3 shrink-0" />
+                        <span>
+                          {queuedPlans.length} Queued · {queuedPlans[0].planName}
+                        </span>
+                        <ChevronDown
+                          className={`w-3 h-3 transition-transform ${queueOpen ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                    )}
                     {tenant?.name && (
                       <span className="text-[11px] font-medium text-stone-400 dark:text-stone-500 truncate">
                         · {tenant.name}
@@ -324,6 +351,38 @@ export function PlanView({
                 </div>
               </div>
             </div>
+
+            {/* Compact Collapsible Queued Plans List */}
+            {queueOpen && queuedPlans.length > 0 && (
+              <div className="border-t border-amber-200/60 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/15 px-4 sm:px-5 py-2 space-y-1.5">
+                {queuedPlans.map((qp, idx) => (
+                  <div
+                    key={qp.id}
+                    className="flex flex-wrap items-center justify-between gap-2 text-[11px] py-1"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 font-mono-num font-bold text-[10px]">
+                        #{idx + 1}
+                      </span>
+                      <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                        {qp.planName}
+                      </span>
+                      <span className="text-stone-500 dark:text-stone-400 capitalize">
+                        · {qp.billingCycle} ({qp.durationDays}d)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5 font-mono-num text-stone-600 dark:text-stone-300">
+                      <span>
+                        {formatShortDate(qp.startsAt)} → {formatShortDate(qp.endsAt)}
+                      </span>
+                      <span className="font-semibold text-stone-900 dark:text-stone-100">
+                        ₹{Number(qp.priceInr || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Compact Single-Row Hairline Metric Strip */}
             <div className="border-t border-stone-200/80 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-px bg-stone-200/70 dark:bg-stone-800">

@@ -118,6 +118,7 @@ export function AdminTenantPlanModal({
   const [newPlanNote, setNewPlanNote] = useState('');
   const [queuedPlans, setQueuedPlans] = useState<QueuedTenantPlan[]>([]);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [confirmDeleteActive, setConfirmDeleteActive] = useState(false);
 
   useEffect(() => {
     if (!tenant) return;
@@ -135,6 +136,7 @@ export function AdminTenantPlanModal({
     setNewPlanDays('30');
     setNewPlanNote('');
     setAdvancedOpen(false);
+    setConfirmDeleteActive(false);
     setEditingPlanId(null);
     setEditorTab('details');
     setFeatureSearch('');
@@ -417,6 +419,52 @@ export function AdminTenantPlanModal({
         type: 'success',
         title: planSyncEnabled ? 'Synced plan updated' : 'Shop plan overrides saved',
       });
+    },
+    onError: (err: Error) => {
+      setPlanError(err.message);
+      addToast({ type: 'error', title: err.message });
+    },
+  });
+
+  const deleteActivePlanMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{
+        ok: boolean;
+        promotedPlan: QueuedTenantPlan | null;
+        tenant: {
+          status: 'active' | 'trial' | 'suspended' | 'expired';
+          planId: number | null;
+          billingCycle: 'monthly' | 'yearly';
+          subscriptionRenewsAt: string | null;
+        };
+        queuedPlans: QueuedTenantPlan[];
+      }>(`/api/super-admin/tenants/${tenant!.id}/plans/active`, {
+        method: 'DELETE',
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['super-admin-overview'] });
+      setConfirmDeleteActive(false);
+      setPlanError('');
+      setQueuedPlans(res.queuedPlans || []);
+      if (res.tenant) {
+        setPlanStatus(res.tenant.status);
+        setPlanSelectionId(res.tenant.planId ? String(res.tenant.planId) : '');
+        setPlanCycle(res.tenant.billingCycle === 'yearly' ? 'yearly' : 'monthly');
+        setPlanRenewsAt(toDateInputValue(res.tenant.subscriptionRenewsAt));
+      }
+      if (res.promotedPlan) {
+        addToast({
+          type: 'success',
+          title: 'Next queued plan is now active',
+          description: `${res.promotedPlan.planName} (${capitalize(res.promotedPlan.billingCycle)} · ${res.promotedPlan.durationDays}d) started immediately.`,
+        });
+      } else {
+        addToast({
+          type: 'info',
+          title: 'Active plan removed',
+          description: 'No queued plan was waiting — shop now has No Plan.',
+        });
+      }
     },
     onError: (err: Error) => {
       setPlanError(err.message);
@@ -820,19 +868,71 @@ export function AdminTenantPlanModal({
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setPlanError('');
-                if (!newPlanId && plans[0]) setNewPlanId(String(plans[0].id));
-                setNewPlanOpen((prev) => !prev);
-              }}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{newPlanOpen ? 'Close' : 'New Plan'}</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {hasActiveUnexpiredPlan && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteActive((prev) => !prev)}
+                  title="Delete current active plan"
+                  aria-label="Delete current active plan"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 dark:hover:bg-red-950/30 dark:hover:border-red-900 transition-colors shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPlanError('');
+                  setConfirmDeleteActive(false);
+                  if (!newPlanId && plans[0]) setNewPlanId(String(plans[0].id));
+                  setNewPlanOpen((prev) => !prev);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{newPlanOpen ? 'Close' : 'New Plan'}</span>
+              </button>
+            </div>
           </div>
+
+          {/* Inline confirmation for deleting current active plan */}
+          {confirmDeleteActive && hasActiveUnexpiredPlan && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 text-xs">
+              <div className="text-red-800 dark:text-red-200">
+                {queuedPlans.length > 0 ? (
+                  <>
+                    Delete active plan?{' '}
+                    <span className="font-semibold">{queuedPlans[0].planName}</span> (
+                    {capitalize(queuedPlans[0].billingCycle)} · {queuedPlans[0].durationDays}d) will
+                    activate immediately.
+                  </>
+                ) : (
+                  <>
+                    Delete active plan? This shop will have{' '}
+                    <span className="font-semibold">No Plan</span> active.
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteActive(false)}
+                  className="h-7 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deleteActivePlanMutation.isPending}
+                  onClick={() => deleteActivePlanMutation.mutate()}
+                  className="h-7 px-2.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold disabled:opacity-60"
+                >
+                  {deleteActivePlanMutation.isPending ? 'Deleting...' : 'Confirm Delete'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* New Plan Form (Select Plan, Monthly/Yearly, Days -> Activates or Queues) */}
           {newPlanOpen && (

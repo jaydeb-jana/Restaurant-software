@@ -89,6 +89,7 @@ export function AdminTenantPlanModal({
   const [planCycle, setPlanCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [planTrialEnds, setPlanTrialEnds] = useState('');
   const [planRenewsAt, setPlanRenewsAt] = useState('');
+  const [planRenewsAtIso, setPlanRenewsAtIso] = useState<string | null>(null);
 
   // Per-existing-plan overrides keyed by String(plan.id) — update only, no add/delete
   const [overridesMap, setOverridesMap] = useState<Record<string, TenantCustomPlan>>({});
@@ -128,6 +129,7 @@ export function AdminTenantPlanModal({
     setPlanCycle(tenant.billingCycle === 'yearly' ? 'yearly' : 'monthly');
     setPlanTrialEnds(toDateInputValue(tenant.trialEndsAt));
     setPlanRenewsAt(toDateInputValue(tenant.subscriptionRenewsAt));
+    setPlanRenewsAtIso(tenant.subscriptionRenewsAt || null);
     setOverridesMap({ ...(tenant.customPlans || {}) });
     setQueuedPlans(Array.isArray(tenant.queuedPlans) ? tenant.queuedPlans : []);
     setNewPlanOpen(false);
@@ -284,14 +286,14 @@ export function AdminTenantPlanModal({
 
   const hasActiveUnexpiredPlan = useMemo(() => {
     if (!tenant) return false;
-    if (tenant.status !== 'active' || !tenant.planId) return false;
-    if (!tenant.subscriptionRenewsAt) return true;
-    return new Date(tenant.subscriptionRenewsAt).getTime() > Date.now();
-  }, [tenant]);
+    if (planStatus !== 'active' || !planSelectionId) return false;
+    if (!planRenewsAtIso) return true;
+    return new Date(planRenewsAtIso).getTime() > Date.now();
+  }, [tenant, planStatus, planSelectionId, planRenewsAtIso]);
 
   const activeDaysLeft = useMemo(
-    () => (hasActiveUnexpiredPlan ? daysUntil(tenant?.subscriptionRenewsAt) : null),
-    [hasActiveUnexpiredPlan, tenant?.subscriptionRenewsAt]
+    () => (hasActiveUnexpiredPlan ? daysUntil(planRenewsAtIso) : null),
+    [hasActiveUnexpiredPlan, planRenewsAtIso]
   );
 
   const newPlanPreview = useMemo(() => {
@@ -305,9 +307,9 @@ export function AdminTenantPlanModal({
       : 0;
     const nowMs = Date.now();
     let startsAtMs = nowMs;
-    if (hasActiveUnexpiredPlan && tenant) {
-      startsAtMs = tenant.subscriptionRenewsAt
-        ? Math.max(nowMs, new Date(tenant.subscriptionRenewsAt).getTime())
+    if (hasActiveUnexpiredPlan) {
+      startsAtMs = planRenewsAtIso
+        ? Math.max(nowMs, new Date(planRenewsAtIso).getTime())
         : nowMs;
       if (queuedPlans.length > 0) {
         const lastEndMs = new Date(queuedPlans[queuedPlans.length - 1].endsAt).getTime();
@@ -325,13 +327,19 @@ export function AdminTenantPlanModal({
       startsAt: new Date(startsAtMs).toISOString(),
       endsAt: new Date(endsAtMs).toISOString(),
     };
-  }, [newPlanId, newPlanCycle, newPlanDays, plans, hasActiveUnexpiredPlan, tenant, queuedPlans, planSyncEnabled, overridesMap]);
+  }, [newPlanId, newPlanCycle, newPlanDays, plans, hasActiveUnexpiredPlan, planRenewsAtIso, queuedPlans, planSyncEnabled, overridesMap]);
 
   const assignNewPlanMutation = useMutation({
     mutationFn: () => {
       const days = Math.max(1, Math.min(3650, Math.floor(Number(newPlanDays) || 0)));
       return apiFetch<{
         mode: 'activated' | 'queued';
+        tenant?: {
+          status: 'active' | 'trial' | 'suspended' | 'expired';
+          planId: number | null;
+          billingCycle: 'monthly' | 'yearly';
+          subscriptionRenewsAt: string | null;
+        };
         queuedPlans?: QueuedTenantPlan[];
       }>(`/api/super-admin/tenants/${tenant!.id}/plans/assign`, {
         method: 'POST',
@@ -347,6 +355,13 @@ export function AdminTenantPlanModal({
       queryClient.invalidateQueries({ queryKey: ['super-admin-overview'] });
       if (Array.isArray(res.queuedPlans)) {
         setQueuedPlans(res.queuedPlans);
+      }
+      if (res.tenant) {
+        setPlanStatus(res.tenant.status);
+        setPlanSelectionId(res.tenant.planId ? String(res.tenant.planId) : '');
+        setPlanCycle(res.tenant.billingCycle === 'yearly' ? 'yearly' : 'monthly');
+        setPlanRenewsAt(toDateInputValue(res.tenant.subscriptionRenewsAt));
+        setPlanRenewsAtIso(res.tenant.subscriptionRenewsAt || null);
       }
       setNewPlanOpen(false);
       setNewPlanNote('');
@@ -451,6 +466,7 @@ export function AdminTenantPlanModal({
         setPlanSelectionId(res.tenant.planId ? String(res.tenant.planId) : '');
         setPlanCycle(res.tenant.billingCycle === 'yearly' ? 'yearly' : 'monthly');
         setPlanRenewsAt(toDateInputValue(res.tenant.subscriptionRenewsAt));
+        setPlanRenewsAtIso(res.tenant.subscriptionRenewsAt || null);
       }
       if (res.promotedPlan) {
         addToast({
@@ -856,12 +872,12 @@ export function AdminTenantPlanModal({
                 <span>
                   {formatInr(previewMrr)}/mo · {capitalize(planCycle)}
                 </span>
-                {hasActiveUnexpiredPlan && tenant.subscriptionRenewsAt && (
+                {hasActiveUnexpiredPlan && planRenewsAtIso && (
                   <>
                     <span>·</span>
                     <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
                       <CalendarDays className="w-3 h-3 text-slate-400" />
-                      Ends {formatShortDate(tenant.subscriptionRenewsAt)}
+                      Ends {formatShortDate(planRenewsAtIso)}
                       {activeDaysLeft !== null ? ` (${activeDaysLeft}d left)` : ''}
                     </span>
                   </>

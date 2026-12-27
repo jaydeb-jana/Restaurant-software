@@ -1136,7 +1136,11 @@ export function AdminShopsTab({
 
       {/* Quick Plan & Custom Shop-Specific Plan Modal */}
       <AdminTenantPlanModal
-        tenant={planTarget}
+        tenant={
+          planTarget
+            ? tenants.find((t) => t.id === planTarget.id) || planTarget
+            : null
+        }
         plans={plans}
         onClose={() => setPlanTarget(null)}
       />

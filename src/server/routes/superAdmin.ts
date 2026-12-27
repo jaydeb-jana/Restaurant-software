@@ -1128,6 +1128,8 @@ superAdminRouter.post('/super-admin/tenants/:id/plans/assign', async (req: Authe
         details: `Activated ${planName} (${parsed.data.billingCycle}, ${parsed.data.durationDays} days) for ${existing.name}`,
       }).catch((err) => console.error('Plan activation audit log failed:', err));
 
+      emitTenantEvent(id, 'tenant:settings_updated', { type: 'plan_activated', planId: catalogPlan.id });
+
       return res.json({
         mode: 'activated',
         tenant: updated,
@@ -1181,6 +1183,8 @@ superAdminRouter.post('/super-admin/tenants/:id/plans/assign', async (req: Authe
       entityId: id,
       details: `Queued ${planName} (${parsed.data.billingCycle}, ${parsed.data.durationDays} days) for ${existing.name}`,
     }).catch((err) => console.error('Plan queue audit log failed:', err));
+
+    emitTenantEvent(id, 'tenant:settings_updated', { type: 'plan_queued', planId: catalogPlan.id });
 
     return res.json({
       mode: 'queued',
@@ -1253,6 +1257,8 @@ superAdminRouter.delete(
         entityId: id,
         details: `Removed queued plan ${removed.planName} (${removed.durationDays} days) from ${existing.name}`,
       }).catch((err) => console.error('Plan queue remove audit log failed:', err));
+
+      emitTenantEvent(id, 'tenant:settings_updated', { type: 'plan_queue_removed' });
 
       return res.json({ ok: true, queuedPlans: recalculated });
     } catch (error) {
@@ -1332,6 +1338,11 @@ superAdminRouter.delete(
           details: `Deleted active plan on ${existing.name} and immediately activated queued plan ${nextPlan.planName} (${nextPlan.billingCycle}, ${nextPlan.durationDays} days)`,
         }).catch((err) => console.error('Active plan promote audit log failed:', err));
 
+        emitTenantEvent(id, 'tenant:settings_updated', {
+          type: 'plan_promoted',
+          planId: Number(nextPlan.planId),
+        });
+
         return res.json({
           ok: true,
           promotedPlan: nextPlan,
@@ -1363,6 +1374,8 @@ superAdminRouter.delete(
         entityId: id,
         details: `Deleted active plan on ${existing.name} (no queued plan available)`,
       }).catch((err) => console.error('Active plan delete audit log failed:', err));
+
+      emitTenantEvent(id, 'tenant:settings_updated', { type: 'plan_deleted' });
 
       return res.json({
         ok: true,

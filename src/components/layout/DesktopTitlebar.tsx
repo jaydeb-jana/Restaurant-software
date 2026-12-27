@@ -126,8 +126,45 @@ export function DesktopTitlebar() {
     };
   }, [isDesktop]);
 
-  if (!isDesktop || isFullscreen) {
+  useEffect(() => {
+    if (!isDesktop || !isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !pendingAction) {
+        void toggleDesktopFullscreen().then((next) => {
+          setIsFullscreen(next);
+          document.documentElement.classList.toggle('rc-desktop-fullscreen', next);
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDesktop, isFullscreen, pendingAction]);
+
+  if (!isDesktop) {
     return null;
+  }
+
+  const handleToggleFullscreen = async () => {
+    setSettingsOpen(false);
+    const next = await toggleDesktopFullscreen();
+    setIsFullscreen(next);
+    document.documentElement.classList.toggle('rc-desktop-fullscreen', next);
+  };
+
+  if (isFullscreen) {
+    return (
+      <div className="fixed top-2.5 right-3 z-[9999] flex items-center gap-1.5 select-none">
+        <button
+          type="button"
+          onClick={() => void handleToggleFullscreen()}
+          title="Exit Fullscreen (Esc or F11)"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-stone-900/80 dark:bg-stone-800/90 hover:bg-stone-900 text-white text-[11px] font-semibold shadow-lg backdrop-blur-md border border-white/15 transition-all cursor-pointer"
+        >
+          <Minimize2 className="w-3.5 h-3.5" />
+          <span>Exit Fullscreen (Esc)</span>
+        </button>
+      </div>
+    );
   }
 
   const executeMinimize = async () => {
@@ -176,13 +213,6 @@ export function DesktopTitlebar() {
     } else {
       void executeClose();
     }
-  };
-
-  const handleToggleFullscreen = async () => {
-    setSettingsOpen(false);
-    const next = await toggleDesktopFullscreen();
-    setIsFullscreen(next);
-    document.documentElement.classList.toggle('rc-desktop-fullscreen', next);
   };
 
   return (
@@ -258,55 +288,86 @@ export function DesktopTitlebar() {
           </button>
 
           {settingsOpen && (
-            <div className="absolute right-2 top-10 w-72 rounded-xl border border-stone-200 dark:border-stone-700/80 bg-white dark:bg-[#161B22] shadow-xl p-3.5 space-y-3 z-[10000]">
-              <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-2">
+            <div className="absolute right-2 top-10 w-80 rounded-2xl border border-stone-200/90 dark:border-stone-700/80 bg-white/95 dark:bg-[#161B22]/95 backdrop-blur-xl shadow-[0_18px_48px_-12px_rgba(15,23,42,0.22)] overflow-hidden z-[10000]">
+              <div className="px-4 py-3 border-b border-stone-100 dark:border-stone-800/90 bg-stone-50/70 dark:bg-stone-900/50 flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-bold text-stone-900 dark:text-stone-100">
-                    Window Controls
+                  <div className="text-xs font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                    Window &amp; Safety Controls
                   </div>
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">
-                    Safety prompts for desktop actions
+                  <div className="text-[10.5px] text-stone-500 dark:text-stone-400">
+                    Manage desktop confirmation prompts
                   </div>
                 </div>
+                <span className="px-2 py-0.5 rounded-full bg-amber-100/80 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[9.5px] font-semibold">
+                  POS Guard
+                </span>
               </div>
 
-              <label className="flex items-center justify-between gap-3 cursor-pointer">
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-stone-800 dark:text-stone-200">
-                    Confirm before closing
-                  </div>
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">
-                    Ask permission when clicking Close (✕)
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.confirmOnClose}
-                  onChange={(e) =>
-                    setPrefs((prev) => ({ ...prev, confirmOnClose: e.target.checked }))
+              <div className="p-3.5 space-y-3">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.confirmOnClose}
+                  onClick={() =>
+                    setPrefs((prev) => ({ ...prev, confirmOnClose: !prev.confirmOnClose }))
                   }
-                  className="h-4 w-4 accent-amber-600 rounded cursor-pointer shrink-0"
-                />
-              </label>
+                  className="w-full flex items-center justify-between gap-3 text-left rounded-xl p-2 -mx-2 hover:bg-stone-50 dark:hover:bg-stone-800/50 transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                      Confirm before closing
+                    </div>
+                    <div className="text-[10.5px] text-stone-500 dark:text-stone-400 leading-snug">
+                      Ask permission when clicking Close (✕)
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      prefs.confirmOnClose
+                        ? 'bg-amber-600 dark:bg-amber-500'
+                        : 'bg-stone-200 dark:bg-stone-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+                        prefs.confirmOnClose ? 'translate-x-4.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </span>
+                </button>
 
-              <label className="flex items-center justify-between gap-3 cursor-pointer">
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-stone-800 dark:text-stone-200">
-                    Confirm before minimizing
-                  </div>
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">
-                    Ask permission when clicking Minimize (—)
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.confirmOnMinimize}
-                  onChange={(e) =>
-                    setPrefs((prev) => ({ ...prev, confirmOnMinimize: e.target.checked }))
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.confirmOnMinimize}
+                  onClick={() =>
+                    setPrefs((prev) => ({ ...prev, confirmOnMinimize: !prev.confirmOnMinimize }))
                   }
-                  className="h-4 w-4 accent-amber-600 rounded cursor-pointer shrink-0"
-                />
-              </label>
+                  className="w-full flex items-center justify-between gap-3 text-left rounded-xl p-2 -mx-2 hover:bg-stone-50 dark:hover:bg-stone-800/50 transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                      Confirm before minimizing
+                    </div>
+                    <div className="text-[10.5px] text-stone-500 dark:text-stone-400 leading-snug">
+                      Ask permission when clicking Minimize (—)
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      prefs.confirmOnMinimize
+                        ? 'bg-amber-600 dark:bg-amber-500'
+                        : 'bg-stone-200 dark:bg-stone-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+                        prefs.confirmOnMinimize ? 'translate-x-4.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -358,31 +419,46 @@ export function DesktopTitlebar() {
 
       {/* Permission Modal for Close / Minimize */}
       {pendingAction && (
-        <div className="fixed inset-0 z-[10001] flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 select-none">
-          <div className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] shadow-2xl p-5 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+        <div
+          onClick={() => setPendingAction(null)}
+          className="fixed inset-0 z-[10001] flex items-center justify-center bg-stone-950/50 backdrop-blur-sm p-4 select-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[390px] rounded-2xl border border-stone-200/90 dark:border-stone-700/80 bg-white dark:bg-[#161B22] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.35)] overflow-hidden"
+          >
+            <div className="p-5 flex items-start gap-3.5">
+              <div
+                className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 ${
+                  pendingAction === 'close'
+                    ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/80 dark:border-rose-800/60 text-rose-600 dark:text-rose-400'
+                    : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-400'
+                }`}
+              >
                 <AlertTriangle className="w-5 h-5" />
               </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+              <div className="space-y-1.5 min-w-0">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                  RestoCraft Desktop
+                </div>
+                <h3 className="font-display text-[15px] font-bold text-stone-900 dark:text-stone-100 leading-snug">
                   {pendingAction === 'close'
                     ? 'Close RestoCraft Desktop?'
                     : 'Minimize RestoCraft Window?'}
                 </h3>
                 <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                   {pendingAction === 'close'
-                    ? 'Closing the app will stop live order alerts and kitchen soundbox chimes on this terminal.'
+                    ? 'Closing the app will pause live order alerts and kitchen soundbox chimes on this terminal.'
                     : 'The RestoCraft window will be minimized to the Windows taskbar.'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="px-5 py-3.5 bg-stone-50/90 dark:bg-stone-900/60 border-t border-stone-100 dark:border-stone-800/90 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setPendingAction(null)}
-                className="px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors"
+                className="px-4 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -397,7 +473,7 @@ export function DesktopTitlebar() {
                     void executeMinimize();
                   }
                 }}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold text-white transition-colors ${
+                className={`px-4 py-2 rounded-xl text-xs font-semibold text-white shadow-sm transition-colors cursor-pointer ${
                   pendingAction === 'close'
                     ? 'bg-rose-600 hover:bg-rose-700'
                     : 'bg-amber-700 hover:bg-amber-800'

@@ -111,8 +111,26 @@ html.rc-desktop body {
   cursor: default;
 }
 
+html.rc-desktop:not(.rc-desktop-fullscreen) {
+  height: 100vh;
+  overflow: hidden;
+}
+
 html.rc-desktop:not(.rc-desktop-fullscreen) body {
+  height: 100vh;
   padding-top: 36px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+html.rc-desktop:not(.rc-desktop-fullscreen) #root {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+html.rc-desktop:not(.rc-desktop-fullscreen) .min-h-screen {
+  min-height: 100%;
 }
 
 html.rc-desktop input,

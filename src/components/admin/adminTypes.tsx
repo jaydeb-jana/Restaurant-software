@@ -1,4 +1,5 @@
 import type { PlatformFeatureFlags, PlatformSettingsDto } from '../../lib/platform-settings';
+import type { TenantCustomPlan } from '../../lib/plan-features';
 
 export type AdminTabId =
   | 'overview'
@@ -33,6 +34,9 @@ export interface AdminTenantRow {
   status: 'active' | 'trial' | 'suspended' | 'expired';
   planId: number | null;
   planName: string;
+  planSyncEnabled?: boolean;
+  isCustomPlan?: boolean;
+  customPlan?: TenantCustomPlan | null;
   billingCycle: 'monthly' | 'yearly' | string;
   mrrInr: number;
   branchCount: number;

@@ -40,6 +40,7 @@ import { emitGlobalEvent, emitTenantEvent } from '../realtime.ts';
 import { getSystemHealthSnapshot } from '../systemMetrics.ts';
 import { getPlatformSettings } from '../platformSettingsStore.ts';
 import { normalizePlatformFeatureFlags } from '../../lib/platform-settings.ts';
+import { resolveEffectiveTenantPlan } from '../../lib/plan-features.ts';
 import { isValidDishImageUrl } from '../../lib/restaurant-engine.ts';
 import { findDuplicatePhoneAccount } from '../lib/phoneUniqueness.ts';
 import {
@@ -137,6 +138,8 @@ superAdminRouter.get('/super-admin/overview', async (_req: AuthedRequest, res) =
           deliveryChargeInr: tenants.deliveryChargeInr,
           status: tenants.status,
           planId: tenants.planId,
+          planSyncEnabled: tenants.planSyncEnabled,
+          customPlanJson: tenants.customPlanJson,
           billingCycle: tenants.billingCycle,
           onlineOrderingEnabled: tenants.onlineOrderingEnabled,
           socialLinksJson: tenants.socialLinksJson,
@@ -219,10 +222,12 @@ superAdminRouter.get('/super-admin/overview', async (_req: AuthedRequest, res) =
     }
 
     const tenantMetrics = allTenants.map((t) => {
-      const plan = t.planId ? planMap.get(t.planId) : undefined;
+      const catalogPlan = t.planId ? planMap.get(t.planId) : undefined;
+      const effectivePlan = resolveEffectiveTenantPlan(t, catalogPlan);
       const oStats = orderStatsByTenant.get(t.id) || { count: 0, gmvInr: 0 };
       const owner = ownerByTenant.get(t.id);
-      const mrrInr = computeTenantMrr(t.status, t.billingCycle, plan);
+      const mrrInr = computeTenantMrr(t.status, t.billingCycle, effectivePlan ?? undefined);
+      const isCustomPlan = Boolean(effectivePlan?.isCustomPlan);
       return {
         id: t.id,
         name: t.name,
@@ -231,7 +236,10 @@ superAdminRouter.get('/super-admin/overview', async (_req: AuthedRequest, res) =
         phone: t.phone,
         status: t.status,
         planId: t.planId,
-        planName: plan?.name || 'Starter',
+        planName: effectivePlan?.name || (isCustomPlan ? 'Custom Plan' : 'Starter'),
+        planSyncEnabled: t.planSyncEnabled !== false,
+        isCustomPlan,
+        customPlan: t.customPlanJson || null,
         billingCycle: t.billingCycle,
         mrrInr,
         branchCount: branchCountByTenant.get(t.id) || 0,
@@ -805,6 +813,24 @@ superAdminRouter.patch('/super-admin/tenants/:id', async (req: AuthedRequest, re
       // Subscription & platform controls (used by Plan modal)
       status: z.enum(['active', 'trial', 'suspended', 'expired']).optional(),
       planId: z.coerce.number().int().positive().nullable().optional(),
+      planSyncEnabled: z.boolean().optional(),
+      customPlan: z
+        .object({
+          name: z.string().trim().min(1, 'Custom plan name is required.').max(100),
+          tagline: z.string().trim().max(240).optional().default(''),
+          monthlyPriceInr: z.coerce.number().min(0).max(10000000),
+          yearlyPriceInr: z.coerce.number().min(0).max(100000000),
+          maxBranches: z.coerce.number().int().min(1).max(10000),
+          maxStaff: z.coerce.number().int().min(1).max(100000),
+          maxOrdersPerMonth: z.coerce.number().int().min(1).max(100000000),
+          featuresJson: z.array(z.string().trim().max(200)).max(100).optional().default([]),
+          featureKeysJson: z.array(z.string().trim().max(80)).max(100).optional().default([]),
+          limitsJson: z.record(z.string(), z.coerce.number().int().min(0)).optional().default({}),
+          sourcePlanId: z.coerce.number().int().positive().nullable().optional(),
+          sourcePlanName: z.string().trim().max(100).optional(),
+        })
+        .nullable()
+        .optional(),
       billingCycle: z.enum(['monthly', 'yearly']).optional(),
       trialEndsAt: z.string().nullable().optional(),
       subscriptionRenewsAt: z.string().nullable().optional(),
@@ -895,6 +921,22 @@ superAdminRouter.patch('/super-admin/tenants/:id', async (req: AuthedRequest, re
     }
     if (parsed.data.status !== undefined) updateSet.status = parsed.data.status;
     if (parsed.data.planId !== undefined) updateSet.planId = parsed.data.planId;
+    if (parsed.data.planSyncEnabled !== undefined) {
+      updateSet.planSyncEnabled = parsed.data.planSyncEnabled;
+    }
+    if (parsed.data.customPlan !== undefined) {
+      updateSet.customPlanJson = parsed.data.customPlan
+        ? {
+            ...parsed.data.customPlan,
+            detachedAt: new Date().toISOString(),
+          }
+        : null;
+    }
+    if (parsed.data.planSyncEnabled === false && !parsed.data.customPlan && !existing.customPlanJson) {
+      return res.status(400).json({
+        error: 'Custom plan details are required when catalog sync is turned off.',
+      });
+    }
     if (parsed.data.billingCycle !== undefined) updateSet.billingCycle = parsed.data.billingCycle;
     if (parsed.data.onlineOrderingEnabled !== undefined) {
       updateSet.onlineOrderingEnabled = parsed.data.onlineOrderingEnabled;

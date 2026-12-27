@@ -42,6 +42,7 @@ import {
 import crypto from 'crypto';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { fireAutoBroadcastForTenant } from '../autoBroadcastService.ts';
+import { resolveEffectiveTenantPlan } from '../../lib/plan-features.ts';
 import {
   AuthedRequest,
   hashPassword,
@@ -151,7 +152,8 @@ managementRouter.get('/bootstrap', async (req: AuthedRequest, res) => {
     ]);
 
     const currentTenant = allTenants.find((t) => t.id === auth.tenantId) || allTenants[0];
-    const currentPlan = allPlans.find((p) => p.id === currentTenant?.planId) || allPlans[0];
+    const catalogPlan = allPlans.find((p) => p.id === currentTenant?.planId) || allPlans[0];
+    const currentPlan = resolveEffectiveTenantPlan(currentTenant, catalogPlan) || catalogPlan;
     const ownerProfile = ownerRows[0] || null;
 
     res.json({
@@ -4486,9 +4488,10 @@ managementRouter.post('/branches', requireRoles(['owner']), async (req: AuthedRe
 
     // Enforce Subscription Plan Branch Limits
     const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
-    const [plan] = tenant?.planId
+    const [catalogPlan] = tenant?.planId
       ? await db.select().from(subscriptionPlans).where(eq(subscriptionPlans.id, tenant.planId))
       : [];
+    const plan = resolveEffectiveTenantPlan(tenant, catalogPlan);
     const existingBranches = await db.select().from(branches).where(eq(branches.tenantId, tenantId));
 
     if (plan && existingBranches.length >= plan.maxBranches) {

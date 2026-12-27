@@ -439,3 +439,82 @@ export function resolvePlanFeatureSelection(plan: {
     customLines,
   };
 }
+
+export interface TenantCustomPlan {
+  name: string;
+  tagline?: string;
+  monthlyPriceInr: number;
+  yearlyPriceInr: number;
+  maxBranches: number;
+  maxStaff: number;
+  maxOrdersPerMonth: number;
+  featuresJson: string[];
+  featureKeysJson: string[];
+  limitsJson: Record<string, number>;
+  sourcePlanId?: number | null;
+  sourcePlanName?: string;
+  detachedAt?: string;
+}
+
+export interface CatalogPlanLike {
+  id: number;
+  code: string;
+  name: string;
+  tagline: string;
+  monthlyPriceInr: number;
+  yearlyPriceInr: number;
+  maxBranches: number;
+  maxStaff: number;
+  maxOrdersPerMonth: number;
+  featuresJson: string[];
+  featureKeysJson?: string[];
+  limitsJson?: Record<string, number>;
+  isActive?: boolean;
+}
+
+/**
+ * Resolves the effective plan for a tenant:
+ * - When `planSyncEnabled === false` and `customPlanJson` exists, the tenant
+ *   uses its detached, shop-specific custom plan (ignoring catalog changes).
+ * - Otherwise it stays synced with the public catalog plan.
+ */
+export function resolveEffectiveTenantPlan<T extends CatalogPlanLike>(
+  tenant: {
+    planSyncEnabled?: boolean | null;
+    customPlanJson?: TenantCustomPlan | null;
+    planId?: number | null;
+  } | null | undefined,
+  catalogPlan: T | null | undefined
+): (T & { isCustomPlan: boolean; planSyncEnabled: boolean }) | null {
+  const custom = tenant?.customPlanJson;
+  if (tenant?.planSyncEnabled === false && custom && custom.name) {
+    return {
+      ...(catalogPlan || {
+        id: custom.sourcePlanId ?? -1,
+        code: 'custom',
+        isActive: true,
+      }),
+      id: catalogPlan?.id ?? custom.sourcePlanId ?? -1,
+      code: 'custom',
+      name: custom.name,
+      tagline: custom.tagline ?? 'Custom shop-specific plan',
+      monthlyPriceInr: Number(custom.monthlyPriceInr) || 0,
+      yearlyPriceInr: Number(custom.yearlyPriceInr) || 0,
+      maxBranches: Number(custom.maxBranches) || 1,
+      maxStaff: Number(custom.maxStaff) || 1,
+      maxOrdersPerMonth: Number(custom.maxOrdersPerMonth) || 1,
+      featuresJson: Array.isArray(custom.featuresJson) ? custom.featuresJson : [],
+      featureKeysJson: Array.isArray(custom.featureKeysJson) ? custom.featureKeysJson : [],
+      limitsJson: custom.limitsJson && typeof custom.limitsJson === 'object' ? custom.limitsJson : {},
+      isCustomPlan: true,
+      planSyncEnabled: false,
+    } as T & { isCustomPlan: boolean; planSyncEnabled: boolean };
+  }
+
+  if (!catalogPlan) return null;
+  return {
+    ...catalogPlan,
+    isCustomPlan: false,
+    planSyncEnabled: true,
+  };
+}

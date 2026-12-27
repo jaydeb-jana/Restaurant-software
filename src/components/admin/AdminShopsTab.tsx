@@ -19,13 +19,11 @@ import {
 import { apiFetch } from '../../lib/api';
 import { useAppStore } from '../../store/useAppStore';
 import { ModalDialog } from '../ui/Primitives';
-import { CustomSelect } from '../ui/CustomSelect';
 import {
   capitalize,
   formatInr,
   formatShortDate,
   statusTextClass,
-  toDateInputValue,
   type AdminOverviewPayload,
   type AdminPlanRow,
   type AdminTenantRow,
@@ -33,6 +31,7 @@ import {
 import { AdminCreateShopModal } from './AdminCreateShopModal';
 import { AdminEditShopModal } from './AdminEditShopModal';
 import { AdminShopCustomersModal } from './AdminShopCustomersModal';
+import { AdminTenantPlanModal } from './AdminTenantPlanModal';
 
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: 'all', label: 'All' },
@@ -43,7 +42,7 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
 ];
 
 function hasPurchasedPlan(t: AdminTenantRow): boolean {
-  return t.status === 'active' && Boolean(t.planId) && t.mrrInr > 0;
+  return t.status === 'active' && (Boolean(t.planId) || Boolean(t.isCustomPlan)) && t.mrrInr > 0;
 }
 
 function formatShopStatusLabel(status: string): string {
@@ -73,12 +72,6 @@ export function AdminShopsTab({
   const [editing, setEditing] = useState<AdminTenantRow | null>(null);
 
   const [planTarget, setPlanTarget] = useState<AdminTenantRow | null>(null);
-  const [planStatus, setPlanStatus] = useState<'active' | 'trial' | 'suspended' | 'expired'>('active');
-  const [planSelectionId, setPlanSelectionId] = useState('');
-  const [planCycle, setPlanCycle] = useState<'monthly' | 'yearly'>('monthly');
-  const [planTrialEnds, setPlanTrialEnds] = useState('');
-  const [planRenewsAt, setPlanRenewsAt] = useState('');
-  const [planError, setPlanError] = useState('');
 
   const [viewTarget, setViewTarget] = useState<AdminTenantRow | null>(null);
   const [customersTarget, setCustomersTarget] = useState<AdminTenantRow | null>(null);
@@ -120,12 +113,6 @@ export function AdminShopsTab({
 
   function openPlanModal(t: AdminTenantRow) {
     setPlanTarget(t);
-    setPlanStatus(t.status);
-    setPlanSelectionId(t.planId ? String(t.planId) : '');
-    setPlanCycle(t.billingCycle === 'yearly' ? 'yearly' : 'monthly');
-    setPlanTrialEnds(toDateInputValue(t.trialEndsAt));
-    setPlanRenewsAt(toDateInputValue(t.subscriptionRenewsAt));
-    setPlanError('');
   }
 
   // Exclude the Super Admin's own home workspace from the Shops directory
@@ -171,7 +158,8 @@ export function AdminShopsTab({
         const planMap = new Map(old.plans.map((p) => [p.id, p]));
         const nextTenants = old.tenants.map((t) => {
           if (t.id !== id) return t;
-          const plan = t.planId ? planMap.get(t.planId) : undefined;
+          const custom = t.planSyncEnabled === false && t.customPlan ? t.customPlan : null;
+          const plan = custom ?? (t.planId ? planMap.get(t.planId) : undefined);
           const nextMrr =
             status === 'active' && plan
               ? t.billingCycle === 'yearly'
@@ -216,30 +204,6 @@ export function AdminShopsTab({
         delete next[id];
         return next;
       });
-    },
-  });
-
-  const planMutation = useMutation({
-    mutationFn: () =>
-      apiFetch(`/api/super-admin/tenants/${planTarget!.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          status: planStatus,
-          planId: planSelectionId ? Number(planSelectionId) : null,
-          billingCycle: planCycle,
-          trialEndsAt: planTrialEnds || null,
-          subscriptionRenewsAt: planRenewsAt || null,
-        }),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['super-admin-overview'] });
-      setPlanTarget(null);
-      setPlanError('');
-      addToast({ type: 'success', title: 'Plan updated' });
-    },
-    onError: (err: Error) => {
-      setPlanError(err.message);
-      addToast({ type: 'error', title: err.message });
     },
   });
 
@@ -311,14 +275,6 @@ export function AdminShopsTab({
       setDeleteError(err.message);
     },
   });
-
-  const planOptions = [
-    { value: '', label: 'None' },
-    ...plans.map((p) => ({
-      value: String(p.id),
-      label: `${p.name} (${formatInr(p.monthlyPriceInr)}/mo)`,
-    })),
-  ];
 
   const summaryStats = useMemo(() => {
     const total = visibleTenants.length;
@@ -658,8 +614,15 @@ export function AdminShopsTab({
 
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         {paid ? (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
-                            {t.planName} · {capitalize(t.billingCycle)}
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                            <span>
+                              {t.planName} · {capitalize(t.billingCycle)}
+                            </span>
+                            {t.isCustomPlan && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold uppercase tracking-wide">
+                                Custom
+                              </span>
+                            )}
                           </span>
                         ) : (
                           <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-[11px] font-medium text-slate-400 dark:text-slate-500">
@@ -809,7 +772,7 @@ export function AdminShopsTab({
                 </div>
                 <div className="text-xs text-slate-500 font-mono-num truncate">
                   {hasPurchasedPlan(viewTarget)
-                    ? `${viewTarget.planName} · ${capitalize(viewTarget.billingCycle)} · ${formatInr(viewTarget.mrrInr)}/mo`
+                    ? `${viewTarget.planName}${viewTarget.isCustomPlan ? ' (Custom)' : ''} · ${capitalize(viewTarget.billingCycle)} · ${formatInr(viewTarget.mrrInr)}/mo`
                     : `No Plan · ${formatInr(0)}/mo`}
                 </div>
               </div>
@@ -1166,131 +1129,12 @@ export function AdminShopsTab({
         )}
       </ModalDialog>
 
-      {/* Quick Plan & Billing Modal */}
-      <ModalDialog
-        open={Boolean(planTarget)}
+      {/* Quick Plan & Custom Shop-Specific Plan Modal */}
+      <AdminTenantPlanModal
+        tenant={planTarget}
+        plans={plans}
         onClose={() => setPlanTarget(null)}
-        title={planTarget ? `Plan · ${planTarget.name}` : 'Manage Plan'}
-        subtitle="Update subscription tier, billing cycle, and status"
-        maxWidth="max-w-md"
-      >
-        {planTarget && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setPlanError('');
-              planMutation.mutate();
-            }}
-            noValidate
-            className="space-y-4"
-          >
-            {planError && (
-              <div className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2">
-                {planError}
-              </div>
-            )}
-
-            <div className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 text-xs">
-              <div>
-                <div className="font-semibold text-slate-900 dark:text-slate-100">
-                  {hasPurchasedPlan(planTarget) ? planTarget.planName : 'No Plan'}
-                </div>
-                <div className="text-[11px] text-slate-500 font-mono-num">
-                  {formatInr(planTarget.mrrInr)}/mo · {capitalize(planTarget.billingCycle)}
-                </div>
-              </div>
-              <span className={`font-semibold ${statusTextClass(planTarget.status)}`}>
-                {formatShopStatusLabel(planTarget.status)}
-              </span>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">Plan</label>
-                <CustomSelect
-                  ariaLabel="Plan"
-                  value={planSelectionId}
-                  onChange={setPlanSelectionId}
-                  options={planOptions}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                    Billing Cycle
-                  </label>
-                  <CustomSelect
-                    ariaLabel="Billing Cycle"
-                    value={planCycle}
-                    onChange={(v) => setPlanCycle(v as 'monthly' | 'yearly')}
-                    options={[
-                      { value: 'monthly', label: 'Monthly' },
-                      { value: 'yearly', label: 'Yearly' },
-                    ]}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-500 mb-1">Status</label>
-                  <CustomSelect
-                    ariaLabel="Status"
-                    value={planStatus}
-                    onChange={(v) =>
-                      setPlanStatus(v as 'active' | 'trial' | 'suspended' | 'expired')
-                    }
-                    options={[
-                      { value: 'active', label: 'With Plan (Active)' },
-                      { value: 'trial', label: 'No Plan' },
-                      { value: 'suspended', label: 'Suspended' },
-                      { value: 'expired', label: 'No Plan (Expired)' },
-                    ]}
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                    Trial Ends
-                  </label>
-                  <input
-                    type="date"
-                    value={planTrialEnds}
-                    onChange={(e) => setPlanTrialEnds(e.target.value)}
-                    className="w-full h-9 px-3 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                    Renews On
-                  </label>
-                  <input
-                    type="date"
-                    value={planRenewsAt}
-                    onChange={(e) => setPlanRenewsAt(e.target.value)}
-                    className="w-full h-9 px-3 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setPlanTarget(null)}
-                className="h-9 px-3.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={planMutation.isPending}
-                className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60"
-              >
-                {planMutation.isPending ? 'Saving...' : 'Save Plan'}
-              </button>
-            </div>
-          </form>
-        )}
-      </ModalDialog>
+      />
 
       {/* Edit Account Modal (exact account creation fields only) */}
       <AdminEditShopModal

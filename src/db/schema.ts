@@ -48,6 +48,24 @@ export const tenants = pgTable('tenants', {
   serviceChargePercent: doublePrecision('service_charge_percent').notNull().default(5),
   status: text('status').notNull().default('active'), // active | trial | suspended | expired
   planId: integer('plan_id').references(() => subscriptionPlans.id),
+  planSyncEnabled: boolean('plan_sync_enabled').notNull().default(true),
+  customPlanJson: jsonb('custom_plan_json')
+    .$type<{
+      name: string;
+      tagline?: string;
+      monthlyPriceInr: number;
+      yearlyPriceInr: number;
+      maxBranches: number;
+      maxStaff: number;
+      maxOrdersPerMonth: number;
+      featuresJson: string[];
+      featureKeysJson: string[];
+      limitsJson: Record<string, number>;
+      sourcePlanId?: number | null;
+      sourcePlanName?: string;
+      detachedAt?: string;
+    } | null>()
+    .default(null),
   billingCycle: text('billing_cycle').notNull().default('monthly'), // monthly | yearly
   trialEndsAt: timestamp('trial_ends_at'),
   subscriptionRenewsAt: timestamp('subscription_renews_at'),

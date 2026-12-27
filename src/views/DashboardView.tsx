@@ -515,8 +515,8 @@ export function DashboardView({
                       {effectiveChartMode === 'bar' ? (
                         <BarChart
                           data={data.salesTrend}
-                          margin={{ top: 10, right: 12, left: -8, bottom: 0 }}
-                          barCategoryGap="28%"
+                          margin={{ top: 10, right: 16, left: -8, bottom: 0 }}
+                          barCategoryGap={data.salesTrend.length <= 3 ? '12%' : '24%'}
                         >
                           <defs>
                             <linearGradient id="dashboardBarGrad" x1="0" y1="0" x2="0" y2="1">
@@ -531,6 +531,7 @@ export function DashboardView({
                             tick={{ fontSize: 11, fill: '#78716C', fontWeight: 500 }}
                             axisLine={false}
                             tickLine={false}
+                            padding={{ left: 20, right: 20 }}
                             dy={6}
                           />
                           <YAxis
@@ -541,7 +542,10 @@ export function DashboardView({
                             width={56}
                           />
                           <Tooltip
-                            cursor={{ fill: 'rgba(180,83,9,0.06)' }}
+                            shared
+                            trigger="hover"
+                            isAnimationActive={false}
+                            cursor={{ fill: 'rgba(180,83,9,0.08)', radius: 8 }}
                             content={({ active, payload, label }) => {
                               if (!active || !payload?.length) return null;
                               const row = payload[0]?.payload as { revenueInr: number; orders: number };
@@ -564,7 +568,7 @@ export function DashboardView({
                             dataKey="revenueInr"
                             fill="url(#dashboardBarGrad)"
                             radius={[10, 10, 2, 2]}
-                            maxBarSize={72}
+                            maxBarSize={data.salesTrend.length <= 3 ? 110 : 56}
                           />
                         </BarChart>
                       ) : (
@@ -582,6 +586,7 @@ export function DashboardView({
                             tick={{ fontSize: 11, fill: '#78716C', fontWeight: 500 }}
                             axisLine={false}
                             tickLine={false}
+                            padding={{ left: 16, right: 16 }}
                             dy={6}
                           />
                           <YAxis
@@ -592,6 +597,10 @@ export function DashboardView({
                             width={56}
                           />
                           <Tooltip
+                            shared
+                            trigger="hover"
+                            isAnimationActive={false}
+                            cursor={{ stroke: '#B45309', strokeWidth: 1, strokeDasharray: '4 4' }}
                             content={({ active, payload, label }) => {
                               if (!active || !payload?.length) return null;
                               const row = payload[0]?.payload as { revenueInr: number; orders: number };

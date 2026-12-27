@@ -18,7 +18,7 @@ interface AdminAuthStatus {
 export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => void }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { setFirebaseUser, addToast } = useAppStore();
+  const { setFirebaseUser, setActiveTenantId, addToast } = useAppStore();
 
   const [status, setStatus] = useState<AdminAuthStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
@@ -58,6 +58,9 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
     tenantId: number;
     authProvider: 'google' | 'password';
   }) {
+    if (user.tenantId) {
+      setActiveTenantId(user.tenantId);
+    }
     setFirebaseUser({
       uid: user.uid,
       email: user.email,
@@ -68,7 +71,8 @@ export function AdminAuthGate({ onAuthenticated }: { onAuthenticated?: () => voi
       role: user.role,
       tenantId: user.tenantId,
     });
-    queryClient.clear();
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'bootstrap' });
+    void queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
     addToast({ type: 'success', title: 'Signed in to Admin Console' });
     if (onAuthenticated) {
       onAuthenticated();

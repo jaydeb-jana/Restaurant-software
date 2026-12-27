@@ -126,20 +126,28 @@ interface BootstrapResponse {
 }
 
 function AdminRouteHost() {
-  const { activeTenantId, firebaseUser } = useAppStore();
+  const { activeTenantId, firebaseUser, setFirebaseUser } = useAppStore();
   const isBusinessAuthenticated = Boolean(firebaseUser && firebaseUser.role !== 'customer');
 
-  const { data: bootstrap, isLoading } = useQuery<BootstrapResponse>({
+  const {
+    data: bootstrap,
+    isLoading,
+    isPending,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery<BootstrapResponse>({
     queryKey: ['bootstrap', activeTenantId],
     queryFn: () => apiFetch('/api/bootstrap'),
     enabled: isBusinessAuthenticated,
   });
 
   if (!isBusinessAuthenticated) {
-    return <AdminAuthGate />;
+    return <AdminAuthGate onAuthenticated={() => void refetch()} />;
   }
 
-  if (isLoading && !bootstrap) {
+  if (!bootstrap && (isLoading || isPending || isFetching)) {
     return (
       <RestoCraftLoadingScreen
         message="Opening Admin Console..."
@@ -148,8 +156,39 @@ function AdminRouteHost() {
     );
   }
 
+  if (isError && !bootstrap) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#F5F6F8] dark:bg-[#080C12] p-6">
+        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F1622] border border-slate-200 dark:border-slate-800 p-6 text-center space-y-4 shadow-sm">
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Unable to load Admin Console
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {error instanceof Error ? error.message : 'Session verification failed.'}
+          </p>
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => setFirebaseUser(null)}
+              className="h-9 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              Back to Sign In
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!bootstrap?.auth?.isPlatformAdmin) {
-    return <AdminAuthGate />;
+    return <AdminAuthGate onAuthenticated={() => void refetch()} />;
   }
 
   return (

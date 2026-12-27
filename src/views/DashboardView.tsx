@@ -5,6 +5,8 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   Tooltip,
@@ -131,6 +133,14 @@ function formatCompactYAxis(value: number): string {
   return `₹${value}`;
 }
 
+function formatShortChartDate(dateStr: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (Number.isNaN(dt.getTime())) return dateStr;
+  return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+}
+
 export function DashboardView({
   userRole = 'owner',
   userPermissions,
@@ -145,6 +155,7 @@ export function DashboardView({
   const [dateRange, setDateRange] = useState<DashboardDateRange>(() =>
     resolvePresetDateRange('today')
   );
+  const [chartStyle, setChartStyle] = useState<'auto' | 'area' | 'bar'>('auto');
 
   const rangeLabel = formatDateRangeLabel(dateRange);
   const isTodaySelected = dateRange.preset === 'today';
@@ -194,13 +205,22 @@ export function DashboardView({
 
   const trendSummary = useMemo(() => {
     const rows = data?.salesTrend || [];
-    if (!rows.length) return { total: 0, peak: 0, orders: 0 };
+    if (!rows.length) return { total: 0, peak: 0, avg: 0, orders: 0 };
+    const total = rows.reduce((s, r) => s + (Number(r.revenueInr) || 0), 0);
     return {
-      total: rows.reduce((s, r) => s + (Number(r.revenueInr) || 0), 0),
+      total,
       peak: Math.max(...rows.map((r) => Number(r.revenueInr) || 0)),
+      avg: Math.round(total / rows.length),
       orders: rows.reduce((s, r) => s + (Number(r.orders) || 0), 0),
     };
   }, [data?.salesTrend]);
+
+  const effectiveChartMode: 'area' | 'bar' =
+    chartStyle === 'auto'
+      ? (data?.salesTrend?.length || 0) <= 3
+        ? 'bar'
+        : 'area'
+      : chartStyle;
 
   const orderWord = (count: number) => (count === 1 ? 'order' : 'orders');
 
@@ -429,13 +449,29 @@ export function DashboardView({
               className="xl:col-span-8"
               action={
                 data.salesTrend.length > 0 ? (
-                  <div className="hidden sm:flex items-center gap-4 text-[11px] font-mono-num text-stone-500 dark:text-stone-400">
-                    <span>
-                      Peak <strong className="text-stone-900 dark:text-stone-100">{formatInr(trendSummary.peak)}</strong>
-                    </span>
-                    <span>
-                      Orders <strong className="text-stone-900 dark:text-stone-100">{trendSummary.orders}</strong>
-                    </span>
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-stone-100 dark:bg-stone-800 border border-stone-200/80 dark:border-stone-700/80 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setChartStyle('bar')}
+                      className={`px-2.5 py-1 rounded-md transition-all ${
+                        effectiveChartMode === 'bar'
+                          ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
+                          : 'text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      Bars
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChartStyle('area')}
+                      className={`px-2.5 py-1 rounded-md transition-all ${
+                        effectiveChartMode === 'area'
+                          ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
+                          : 'text-stone-500 hover:text-stone-800 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      Area
+                    </button>
                   </div>
                 ) : undefined
               }
@@ -446,60 +482,147 @@ export function DashboardView({
                   description="Create an order via POS or Customer QR Menu to see live revenue trends."
                 />
               ) : (
-                <div className="h-64 sm:h-72 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data.salesTrend} margin={{ top: 10, right: 12, left: -8, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="dashboardRevGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#B45309" stopOpacity={0.28} />
-                          <stop offset="95%" stopColor="#B45309" stopOpacity={0.01} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.14)" vertical={false} />
-                      <XAxis
-                        dataKey="date"
-                        tick={{ fontSize: 11, fill: '#78716C' }}
-                        axisLine={false}
-                        tickLine={false}
-                        dy={6}
-                      />
-                      <YAxis
-                        tickFormatter={formatCompactYAxis}
-                        tick={{ fontSize: 11, fill: '#78716C' }}
-                        axisLine={false}
-                        tickLine={false}
-                        width={56}
-                      />
-                      <Tooltip
-                        content={({ active, payload, label }) => {
-                          if (!active || !payload?.length) return null;
-                          const row = payload[0]?.payload as { revenueInr: number; orders: number };
-                          return (
-                            <div className="rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#141A21] px-3.5 py-2.5 shadow-lg text-xs space-y-1">
-                              <div className="font-semibold text-stone-500 dark:text-stone-400 font-mono-num">
-                                {label}
-                              </div>
-                              <div className="font-bold font-mono-num text-sm text-stone-900 dark:text-stone-100">
-                                {formatInr(Number(row.revenueInr) || 0)}
-                              </div>
-                              <div className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-num">
-                                {row.orders} {orderWord(row.orders)}
-                              </div>
-                            </div>
-                          );
-                        }}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="revenueInr"
-                        stroke="#B45309"
-                        strokeWidth={2.5}
-                        fill="url(#dashboardRevGrad)"
-                        activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2, fill: '#B45309' }}
-                        dot={{ r: data.salesTrend.length <= 2 ? 4 : 0, fill: '#B45309', stroke: '#fff', strokeWidth: 2 }}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="rounded-xl bg-stone-50/90 dark:bg-stone-900/50 border border-stone-100 dark:border-stone-800 px-3 py-2">
+                      <div className="text-[10.5px] font-medium text-stone-500">Total</div>
+                      <div className="font-mono-num text-sm font-bold text-stone-900 dark:text-stone-100 mt-0.5 truncate">
+                        {formatInr(trendSummary.total)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-stone-50/90 dark:bg-stone-900/50 border border-stone-100 dark:border-stone-800 px-3 py-2">
+                      <div className="text-[10.5px] font-medium text-stone-500">Average</div>
+                      <div className="font-mono-num text-sm font-bold text-stone-900 dark:text-stone-100 mt-0.5 truncate">
+                        {formatInr(trendSummary.avg)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200/60 dark:border-amber-900/50 px-3 py-2">
+                      <div className="text-[10.5px] font-medium text-amber-700/80 dark:text-amber-400/80">Peak</div>
+                      <div className="font-mono-num text-sm font-bold text-amber-800 dark:text-amber-300 mt-0.5 truncate">
+                        {formatInr(trendSummary.peak)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-stone-50/90 dark:bg-stone-900/50 border border-stone-100 dark:border-stone-800 px-3 py-2">
+                      <div className="text-[10.5px] font-medium text-stone-500">Orders</div>
+                      <div className="font-mono-num text-sm font-bold text-stone-900 dark:text-stone-100 mt-0.5 truncate">
+                        {trendSummary.orders}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="h-60 sm:h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      {effectiveChartMode === 'bar' ? (
+                        <BarChart
+                          data={data.salesTrend}
+                          margin={{ top: 10, right: 12, left: -8, bottom: 0 }}
+                          barCategoryGap="28%"
+                        >
+                          <defs>
+                            <linearGradient id="dashboardBarGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#D97706" stopOpacity={1} />
+                              <stop offset="100%" stopColor="#B45309" stopOpacity={0.85} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.14)" vertical={false} />
+                          <XAxis
+                            dataKey="date"
+                            tickFormatter={formatShortChartDate}
+                            tick={{ fontSize: 11, fill: '#78716C', fontWeight: 500 }}
+                            axisLine={false}
+                            tickLine={false}
+                            dy={6}
+                          />
+                          <YAxis
+                            tickFormatter={formatCompactYAxis}
+                            tick={{ fontSize: 11, fill: '#78716C' }}
+                            axisLine={false}
+                            tickLine={false}
+                            width={56}
+                          />
+                          <Tooltip
+                            cursor={{ fill: 'rgba(180,83,9,0.06)' }}
+                            content={({ active, payload, label }) => {
+                              if (!active || !payload?.length) return null;
+                              const row = payload[0]?.payload as { revenueInr: number; orders: number };
+                              return (
+                                <div className="rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#141A21] px-3.5 py-2.5 shadow-lg text-xs space-y-1">
+                                  <div className="font-semibold text-stone-500 dark:text-stone-400">
+                                    {formatShortChartDate(String(label))}
+                                  </div>
+                                  <div className="font-bold font-mono-num text-sm text-stone-900 dark:text-stone-100">
+                                    {formatInr(Number(row.revenueInr) || 0)}
+                                  </div>
+                                  <div className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-num">
+                                    {row.orders} {orderWord(row.orders)}
+                                  </div>
+                                </div>
+                              );
+                            }}
+                          />
+                          <Bar
+                            dataKey="revenueInr"
+                            fill="url(#dashboardBarGrad)"
+                            radius={[10, 10, 2, 2]}
+                            maxBarSize={72}
+                          />
+                        </BarChart>
+                      ) : (
+                        <AreaChart data={data.salesTrend} margin={{ top: 10, right: 12, left: -8, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id="dashboardRevGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#B45309" stopOpacity={0.28} />
+                              <stop offset="95%" stopColor="#B45309" stopOpacity={0.01} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,113,108,0.14)" vertical={false} />
+                          <XAxis
+                            dataKey="date"
+                            tickFormatter={formatShortChartDate}
+                            tick={{ fontSize: 11, fill: '#78716C', fontWeight: 500 }}
+                            axisLine={false}
+                            tickLine={false}
+                            dy={6}
+                          />
+                          <YAxis
+                            tickFormatter={formatCompactYAxis}
+                            tick={{ fontSize: 11, fill: '#78716C' }}
+                            axisLine={false}
+                            tickLine={false}
+                            width={56}
+                          />
+                          <Tooltip
+                            content={({ active, payload, label }) => {
+                              if (!active || !payload?.length) return null;
+                              const row = payload[0]?.payload as { revenueInr: number; orders: number };
+                              return (
+                                <div className="rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#141A21] px-3.5 py-2.5 shadow-lg text-xs space-y-1">
+                                  <div className="font-semibold text-stone-500 dark:text-stone-400">
+                                    {formatShortChartDate(String(label))}
+                                  </div>
+                                  <div className="font-bold font-mono-num text-sm text-stone-900 dark:text-stone-100">
+                                    {formatInr(Number(row.revenueInr) || 0)}
+                                  </div>
+                                  <div className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-num">
+                                    {row.orders} {orderWord(row.orders)}
+                                  </div>
+                                </div>
+                              );
+                            }}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="revenueInr"
+                            stroke="#B45309"
+                            strokeWidth={2.5}
+                            fill="url(#dashboardRevGrad)"
+                            activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2, fill: '#B45309' }}
+                            dot={{ r: data.salesTrend.length <= 2 ? 4 : 0, fill: '#B45309', stroke: '#fff', strokeWidth: 2 }}
+                          />
+                        </AreaChart>
+                      )}
+                    </ResponsiveContainer>
+                  </div>
                 </div>
               )}
             </DataPanel>

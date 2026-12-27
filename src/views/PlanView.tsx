@@ -268,9 +268,9 @@ export function PlanView({
           { label: 'Staff', value: formatPlanLimit(effLimits.maxStaff) },
           { label: 'Tables', value: formatPlanLimit(effLimits.maxTables) },
           { label: 'Menu Items', value: formatPlanLimit(effLimits.maxMenuItems) },
-          { label: 'CRM Customers', value: formatPlanLimit(effLimits.maxCustomers) },
+          { label: 'CRM', value: formatPlanLimit(effLimits.maxCustomers) },
           { label: 'WhatsApp', value: formatPlanLimit(effLimits.maxWhatsAppAccounts) },
-          { label: 'Gallery Photos', value: formatPlanLimit(effLimits.maxGalleryPhotos) },
+          { label: 'Gallery', value: formatPlanLimit(effLimits.maxGalleryPhotos) },
         ];
         const renewalDate = tenant?.subscriptionRenewsAt
           ? new Date(tenant.subscriptionRenewsAt).toLocaleDateString('en-IN', {
@@ -284,16 +284,20 @@ export function PlanView({
             data-testid="active-plan-banner"
             className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
           >
-            {/* Header Row */}
-            <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-4 min-w-0">
-                <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
-                  <CreditCard className="w-5 h-5" />
+            {/* Compact Header Row */}
+            <div className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <CreditCard className="w-4 h-4" />
                 </div>
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400">
-                      Current Active Plan
+                    <h2 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100 leading-tight">
+                      {plan.name}
+                    </h2>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                      <ShieldCheck className="w-3 h-3 shrink-0" />
+                      <span>Active</span>
                     </span>
                     {tenant?.name && (
                       <span className="text-[11px] font-medium text-stone-400 dark:text-stone-500 truncate">
@@ -301,46 +305,37 @@ export function PlanView({
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100 leading-tight">
-                      {plan.name}
-                    </h2>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
-                      <ShieldCheck className="w-3 h-3 shrink-0" />
-                      <span>Active</span>
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
                     {tenant?.billingCycle === 'yearly' ? 'Yearly billing' : 'Monthly billing'}
                     {renewalDate ? ` · Renews ${renewalDate}` : plan.tagline ? ` · ${plan.tagline}` : ''}
                   </p>
                 </div>
               </div>
 
-              <div className="sm:text-right shrink-0 pl-[60px] sm:pl-0">
-                <div className="flex sm:justify-end items-baseline gap-1">
-                  <span className="text-2xl font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100">
+              <div className="sm:text-right shrink-0 pl-12 sm:pl-0 flex sm:block items-baseline gap-2">
+                <div className="flex sm:justify-end items-baseline gap-0.5">
+                  <span className="text-lg font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100">
                     ₹{plan.monthlyPriceInr.toLocaleString('en-IN')}
                   </span>
-                  <span className="text-xs font-medium text-stone-500 dark:text-stone-400">/mo</span>
+                  <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">/mo</span>
                 </div>
-                <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5">
-                  ₹{plan.yearlyPriceInr.toLocaleString('en-IN')}/yr billed annually
+                <div className="text-[10.5px] font-mono-num text-stone-400 dark:text-stone-500">
+                  ₹{plan.yearlyPriceInr.toLocaleString('en-IN')}/yr
                 </div>
               </div>
             </div>
 
-            {/* Clean 4x2 Hairline Metric Grid */}
-            <div className="border-t border-stone-200/80 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-4 gap-px bg-stone-200/70 dark:bg-stone-800">
+            {/* Compact Single-Row Hairline Metric Strip */}
+            <div className="border-t border-stone-200/80 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-px bg-stone-200/70 dark:bg-stone-800">
               {limitTiles.map((tile) => (
                 <div
                   key={tile.label}
-                  className="bg-stone-50/80 dark:bg-[#141A21] px-4 sm:px-5 py-3.5 min-w-0"
+                  className="bg-stone-50/75 dark:bg-[#141A21] px-3 py-2 min-w-0"
                 >
-                  <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
+                  <div className="text-[10px] font-medium text-stone-500 dark:text-stone-400 truncate">
                     {tile.label}
                   </div>
-                  <div className="text-[15px] font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5 truncate">
+                  <div className="text-[13px] font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5 truncate">
                     {tile.value}
                   </div>
                 </div>

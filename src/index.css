@@ -111,6 +111,10 @@ html.rc-desktop body {
   cursor: default;
 }
 
+html.rc-desktop:not(.rc-desktop-fullscreen) body {
+  padding-top: 36px;
+}
+
 html.rc-desktop input,
 html.rc-desktop textarea,
 html.rc-desktop [contenteditable="true"],

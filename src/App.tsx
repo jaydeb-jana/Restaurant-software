@@ -14,6 +14,7 @@ import {
 } from './lib/desktop';
 import { useAppStore } from './store/useAppStore';
 import { AppShell } from './components/layout/AppShell';
+import { DesktopTitlebar } from './components/layout/DesktopTitlebar';
 import { ToastStack } from './components/ui/Primitives';
 import { SkeletonWebsite } from './components/ui/Skeletons';
 import { RestoCraftLoadingScreen } from './components/brand/RestoCraftBrand';
@@ -1384,6 +1385,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <DesktopTitlebar />
       <SubdomainHostShell />
     </QueryClientProvider>
   );

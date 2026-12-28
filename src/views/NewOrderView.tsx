@@ -3113,49 +3113,55 @@ export function NewOrderView({
           data-testid="upi-qr-payment-modal"
         >
           <div className="fixed inset-0 bg-stone-950/70 backdrop-blur-[2px] site-backdrop-enter" />
-          <div className="relative z-10 w-full sm:max-w-[400px] bg-white dark:bg-[#181F26] rounded-t-3xl sm:rounded-2xl shadow-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden rc-sheet-enter">
+          <div className="relative z-10 w-full sm:max-w-[380px] bg-white dark:bg-[#181F26] rounded-t-3xl sm:rounded-2xl shadow-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden rc-sheet-enter">
             <div className="sm:hidden pt-2.5 flex justify-center">
               <div className="w-10 h-1 rounded-full bg-stone-300 dark:bg-stone-700" />
             </div>
 
-            <div className="px-5 pt-4 pb-3 border-b border-stone-100 dark:border-stone-800 text-center">
-              <h2
-                id="upi-qr-modal-title"
-                className="text-base font-semibold tracking-tight text-stone-900 dark:text-stone-100"
-              >
-                UPI QR Payment
-              </h2>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                Choose Not Paid or Payment Received below to continue.
-              </p>
-            </div>
-
-            <div className="px-5 py-5 flex flex-col items-center text-center space-y-4">
-              {/* Locked Payable Amount */}
-              <div className="space-y-0.5">
-                <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-                  Amount to pay
+            <div className="px-5 pt-4 pb-3 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <QrCode className="w-4 h-4" />
                 </div>
-                <div className="text-3xl font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100">
+                <div className="min-w-0">
+                  <h2
+                    id="upi-qr-modal-title"
+                    className="text-sm font-semibold tracking-tight text-stone-900 dark:text-stone-100 leading-tight"
+                  >
+                    UPI QR Payment
+                  </h2>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                    Scan &amp; confirm payment status below
+                  </p>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="text-[10px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                  Payable
+                </div>
+                <div className="text-lg font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100 leading-tight">
                   {formatInr(effectiveCollectAmount)}
                 </div>
-                {collectDiffInr > 0.01 && (
-                  <div className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
-                    Original bill {formatInr(totals.totalInr)} ·{' '}
-                    {shortfallMode === 'waive'
-                      ? `${formatInr(collectDiffInr)} waived`
-                      : `${formatInr(collectDiffInr)} left due`}
-                  </div>
-                )}
               </div>
+            </div>
+
+            <div className="px-5 py-4 flex flex-col items-center text-center space-y-3.5 bg-stone-50/40 dark:bg-stone-900/20">
+              {collectDiffInr > 0.01 && (
+                <div className="w-full px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 text-[11px] text-amber-800 dark:text-amber-300 font-medium">
+                  Original bill {formatInr(totals.totalInr)} ·{' '}
+                  {shortfallMode === 'waive'
+                    ? `${formatInr(collectDiffInr)} waived`
+                    : `${formatInr(collectDiffInr)} left due`}
+                </div>
+              )}
 
               {/* Scannable QR Code */}
               {upiQrSvg && upiUri ? (
                 <div className="flex flex-col items-center space-y-2.5">
-                  <div className="p-3 bg-white rounded-2xl border border-stone-200 shadow-sm inline-block">
+                  <div className="p-3 bg-white rounded-2xl border border-stone-200/90 shadow-[0_6px_20px_-6px_rgba(28,25,23,0.10)] inline-block">
                     <svg
-                      width={200}
-                      height={200}
+                      width={184}
+                      height={184}
                       viewBox={`0 0 ${upiQrSvg.viewBoxSize} ${upiQrSvg.viewBoxSize}`}
                       role="img"
                       aria-label={`UPI Payment QR for ${formatInr(effectiveCollectAmount)}`}
@@ -3169,8 +3175,8 @@ export function NewOrderView({
                       <path d={upiQrSvg.pathData} fill="#1C1917" />
                     </svg>
                   </div>
-                  <div className="space-y-0.5">
-                    <div className="text-xs font-semibold font-mono-num text-stone-800 dark:text-stone-200">
+                  <div className="space-y-1">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-700 text-xs font-semibold font-mono-num text-stone-800 dark:text-stone-200 shadow-2xs">
                       {activeUpiId}
                     </div>
                     <div className="text-[11px] text-stone-400 dark:text-stone-500">
@@ -3179,7 +3185,7 @@ export function NewOrderView({
                   </div>
                 </div>
               ) : (
-                <div className="w-full rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-stone-50 dark:bg-stone-900/50 p-4 space-y-3">
+                <div className="w-full rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900/50 p-4 space-y-3">
                   <QrCode className="w-8 h-8 mx-auto text-stone-400" />
                   <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                     No UPI ID is saved yet. Enter one below to generate the QR now, or add it permanently in Settings.
@@ -3194,9 +3200,9 @@ export function NewOrderView({
                 </div>
               )}
 
-              <div className="w-full flex items-center justify-center gap-1.5 text-[11px] text-stone-500 dark:text-stone-400">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>Amount is pre-filled inside the QR code</span>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900/50 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Amount pre-filled inside QR</span>
               </div>
             </div>
 

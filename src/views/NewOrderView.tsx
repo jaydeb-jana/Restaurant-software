@@ -283,6 +283,7 @@ export function NewOrderView({
   const [shortfallMode, setShortfallMode] = useState<'waive' | 'due'>('waive');
   const [upiQrModalOpen, setUpiQrModalOpen] = useState(false);
   const [upiPaymentConfirmed, setUpiPaymentConfirmed] = useState(false);
+  const [upiPaidAmountInr, setUpiPaidAmountInr] = useState(0);
   const [upiTempIdInput, setUpiTempIdInput] = useState('');
   const [sendToKitchenNow, setSendToKitchenNow] = useState<boolean>(canAcceptOrders);
 
@@ -686,7 +687,20 @@ export function NewOrderView({
   // Note: UPI QR modal intentionally ignores backdrop clicks and Escape key so staff MUST choose "Not Paid" or "Payment Received".
   // Once "Payment Received" is confirmed, payment state stays locked until order placement or full cart clear.
 
-  // UPI QR data locked to exact collect amount
+  // UPI QR data locked to exact collect amount (or remaining balance if more items were added after UPI confirmation)
+  const upiBalanceDueInr = useMemo(
+    () =>
+      upiPaymentConfirmed
+        ? roundInr(Math.max(0, totals.totalInr - upiPaidAmountInr))
+        : 0,
+    [upiPaymentConfirmed, totals.totalInr, upiPaidAmountInr]
+  );
+
+  const upiQrTargetAmount = useMemo(
+    () => (upiPaymentConfirmed && upiBalanceDueInr > 0.01 ? upiBalanceDueInr : effectiveCollectAmount),
+    [upiPaymentConfirmed, upiBalanceDueInr, effectiveCollectAmount]
+  );
+
   const savedUpiId = normalizeUpiId(tenant?.socialLinksJson?.upiId);
   const activeUpiId = isValidUpiId(savedUpiId)
     ? savedUpiId
@@ -695,28 +709,20 @@ export function NewOrderView({
     : '';
 
   const upiUri = useMemo(() => {
-    if (!activeUpiId || effectiveCollectAmount <= 0) return null;
+    if (!activeUpiId || upiQrTargetAmount <= 0) return null;
     return buildUpiPaymentUri({
       upiId: activeUpiId,
       merchantName: tenant?.name || 'Restaurant',
-      amountInr: effectiveCollectAmount,
+      amountInr: upiQrTargetAmount,
       orderNumber: selectedTable
         ? formatTableDisplayName(selectedTable.tableNumber)
         : 'NEW ORDER',
     });
-  }, [activeUpiId, effectiveCollectAmount, tenant?.name, selectedTable]);
+  }, [activeUpiId, upiQrTargetAmount, tenant?.name, selectedTable]);
 
   const upiQrSvg = useMemo(() => buildUpiQrSvgData(upiUri, 2), [upiUri]);
 
   function addSimpleItem(item: MenuItem) {
-    if (upiPaymentConfirmed) {
-      addToast({
-        type: 'info',
-        title: 'Payment already confirmed',
-        description: 'Place the current order first before adding new items.',
-      });
-      return;
-    }
     if (item.availabilityStatus !== 'available') return;
     if (hasCustomOptions(item)) {
       openCustomizeModal(item);
@@ -867,7 +873,6 @@ export function NewOrderView({
   }
 
   function updateLineQty(key: string, delta: number) {
-    if (upiPaymentConfirmed) return;
     setCart((prev) =>
       prev
         .map((line) =>
@@ -886,7 +891,6 @@ export function NewOrderView({
   }
 
   function removeLine(key: string) {
-    if (upiPaymentConfirmed) return;
     setCart((prev) => prev.filter((line) => line.key !== key));
   }
 
@@ -907,6 +911,7 @@ export function NewOrderView({
     setCollectAmountInput('');
     setShortfallMode('waive');
     setUpiPaymentConfirmed(false);
+    setUpiPaidAmountInr(0);
     setUpiQrModalOpen(false);
     setExpandedNoteKey(null);
     setValidationError('');
@@ -1188,27 +1193,21 @@ export function NewOrderView({
                       </button>
                       <button
                         type="button"
-                        disabled={upiPaymentConfirmed}
                         onClick={() => removeLine(line.key)}
                         aria-label={`Delete ${line.itemName}`}
-                        className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-red-200/80 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 text-xs font-medium text-red-600 dark:text-red-400 transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap"
+                        className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-red-200/80 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 text-xs font-medium text-red-600 dark:text-red-400 transition-colors whitespace-nowrap"
                       >
                         <Trash2 className="w-3.5 h-3.5 shrink-0" />
                         <span>Delete</span>
                       </button>
                     </div>
 
-                    <div
-                      className={`inline-flex items-center rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900 p-0.5 ${
-                        upiPaymentConfirmed ? 'opacity-60' : ''
-                      }`}
-                    >
+                    <div className="inline-flex items-center rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900 p-0.5">
                       <button
                         type="button"
-                        disabled={upiPaymentConfirmed}
                         onClick={() => updateLineQty(line.key, -1)}
                         aria-label={`Decrease quantity of ${line.itemName}`}
-                        className="w-7 h-7 inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-white dark:hover:bg-stone-800 rounded-lg transition-colors active:scale-95 disabled:pointer-events-none"
+                        className="w-7 h-7 inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-white dark:hover:bg-stone-800 rounded-lg transition-colors active:scale-95"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
@@ -1217,10 +1216,9 @@ export function NewOrderView({
                       </span>
                       <button
                         type="button"
-                        disabled={upiPaymentConfirmed}
                         onClick={() => updateLineQty(line.key, 1)}
                         aria-label={`Increase quantity of ${line.itemName}`}
-                        className="w-7 h-7 inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-white dark:hover:bg-stone-800 rounded-lg transition-colors active:scale-95 disabled:pointer-events-none"
+                        className="w-7 h-7 inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-white dark:hover:bg-stone-800 rounded-lg transition-colors active:scale-95"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -1776,27 +1774,42 @@ export function NewOrderView({
                 <span
                   className={
                     upiPaymentConfirmed
-                      ? 'font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1'
+                      ? upiBalanceDueInr > 0.01
+                        ? 'font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1'
+                        : 'font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1'
                       : 'font-medium text-amber-700 dark:text-amber-400'
                   }
                 >
                   {upiPaymentConfirmed ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Payment received &amp; locked</span>
-                    </>
+                    upiBalanceDueInr > 0.01 ? (
+                      <>
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Paid {formatInr(upiPaidAmountInr)} · Extra {formatInr(upiBalanceDueInr)} due
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Payment received &amp; locked</span>
+                      </>
+                    )
                   ) : (
                     <span>Verify UPI QR payment to mark paid</span>
                   )}
                 </span>
-                {!upiPaymentConfirmed && (
+                {(!upiPaymentConfirmed || upiBalanceDueInr > 0.01) && (
                   <button
                     type="button"
                     onClick={() => setUpiQrModalOpen(true)}
-                    className="font-semibold text-stone-700 dark:text-stone-300 hover:text-amber-700 dark:hover:text-amber-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                    className="font-semibold text-amber-700 dark:text-amber-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
                     <QrCode className="w-3.5 h-3.5" />
-                    <span>Show QR</span>
+                    <span>
+                      {upiPaymentConfirmed && upiBalanceDueInr > 0.01
+                        ? `Collect ${formatInr(upiBalanceDueInr)}`
+                        : 'Show QR'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -3024,19 +3037,25 @@ export function NewOrderView({
               {/* Locked Payable Amount */}
               <div className="space-y-0.5">
                 <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-                  Amount to pay
+                  {upiPaymentConfirmed && upiBalanceDueInr > 0.01
+                    ? 'Extra amount to pay for added items'
+                    : 'Amount to pay'}
                 </div>
                 <div className="text-3xl font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100">
-                  {formatInr(effectiveCollectAmount)}
+                  {formatInr(upiQrTargetAmount)}
                 </div>
-                {collectDiffInr > 0.01 && (
+                {upiPaymentConfirmed && upiBalanceDueInr > 0.01 ? (
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                    Already paid {formatInr(upiPaidAmountInr)} · New bill {formatInr(totals.totalInr)}
+                  </div>
+                ) : collectDiffInr > 0.01 ? (
                   <div className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
                     Original bill {formatInr(totals.totalInr)} ·{' '}
                     {shortfallMode === 'waive'
                       ? `${formatInr(collectDiffInr)} waived`
                       : `${formatInr(collectDiffInr)} left due`}
                   </div>
-                )}
+                ) : null}
               </div>
 
               {/* Scannable QR Code */}
@@ -3096,31 +3115,45 @@ export function NewOrderView({
                 type="button"
                 data-testid="upi-not-paid-btn"
                 onClick={() => {
-                  setUpiPaymentConfirmed(false);
-                  setPaymentChoice('pay_later');
+                  if (!upiPaymentConfirmed) {
+                    setUpiPaymentConfirmed(false);
+                    setPaymentChoice('pay_later');
+                    addToast({
+                      type: 'info',
+                      title: 'Payment not received',
+                      description: 'Order switched to Pay Later (unpaid).',
+                    });
+                  } else {
+                    addToast({
+                      type: 'info',
+                      title: 'Extra balance kept as due',
+                      description: `${formatInr(upiPaidAmountInr)} remains paid · ${formatInr(upiBalanceDueInr)} due.`,
+                    });
+                  }
                   setUpiQrModalOpen(false);
-                  addToast({
-                    type: 'info',
-                    title: 'Payment not received',
-                    description: 'Order switched to Pay Later (unpaid).',
-                  });
                 }}
                 className="h-11 px-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-800 dark:text-stone-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
               >
-                Not Paid
+                {upiPaymentConfirmed ? 'Keep Due' : 'Not Paid'}
               </button>
 
               <button
                 type="button"
                 data-testid="upi-payment-received-btn"
                 onClick={() => {
+                  const nextPaid = upiPaymentConfirmed
+                    ? roundInr(Math.min(totals.totalInr, upiPaidAmountInr + upiQrTargetAmount))
+                    : effectiveCollectAmount;
                   setPaymentChoice('upi');
                   setUpiPaymentConfirmed(true);
+                  setUpiPaidAmountInr(nextPaid);
+                  setCollectAmountInput(String(nextPaid));
+                  setShortfallMode('due');
                   setUpiQrModalOpen(false);
                   addToast({
                     type: 'success',
                     title: 'UPI payment confirmed',
-                    description: `${formatInr(effectiveCollectAmount)} will be marked as paid.`,
+                    description: `${formatInr(nextPaid)} will be marked as paid.`,
                   });
                 }}
                 className="h-11 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.985] text-white text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap shadow-xs"

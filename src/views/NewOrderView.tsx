@@ -1054,6 +1054,25 @@ export function NewOrderView({
       setValidationError('Add at least one menu item to place an order.');
       return;
     }
+    const phoneDigits = customerPhone.replace(/\D/g, '');
+    const trimmedName = (matchedCustomer?.fullName || customerName).trim();
+    if (manualNameOnly) {
+      if (!trimmedName) {
+        setShowGuestSection(true);
+        setValidationError('Please enter the customer name to place this order.');
+        return;
+      }
+    } else if (phoneDigits.length < 10 || !trimmedName) {
+      setShowGuestSection(true);
+      if (phoneDigits.length < 10) {
+        setValidationError(
+          'Enter a 10-digit mobile number and customer name, or choose "Continue with name".'
+        );
+      } else {
+        setValidationError('Please enter the customer name for this mobile number.');
+      }
+      return;
+    }
     if (orderType === 'dine_in' && !selectedTableId) {
       setDraftTableId(null);
       setPendingPlaceAfterTableModal(true);
@@ -1312,40 +1331,42 @@ export function NewOrderView({
 
             {showGuestSection && (
               <div className="px-3.5 pb-3.5 pt-1 space-y-2.5">
-                {/* Mobile number first — auto-checks once 10 digits are entered */}
-                <div className="relative">
-                  <Phone className="pointer-events-none w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    value={customerPhone}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCustomerPhone(val);
-                      if (matchedCustomer) {
-                        setMatchedCustomer(null);
-                        setCustomerName('');
-                      }
-                      if (customerLookupStatus !== 'idle') {
-                        setCustomerLookupStatus('idle');
-                      }
-                    }}
-                    placeholder="Enter 10-digit mobile number"
-                    maxLength={20}
-                    data-testid="new-order-customer-phone"
-                    className="w-full h-10 pl-8 pr-14 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-stone-900 dark:text-stone-100 placeholder:font-sans placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
-                  />
-                  <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10.5px] font-mono-num">
-                    {customerLookupStatus === 'loading' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700 dark:text-amber-400" />
-                    ) : customerPhone.replace(/\D/g, '').length > 0 &&
-                      customerPhone.replace(/\D/g, '').length < 10 ? (
-                      <span className="text-stone-400 dark:text-stone-500">
-                        {customerPhone.replace(/\D/g, '').length}/10
-                      </span>
-                    ) : null}
+                {/* Mobile number first — hidden when continuing with customer name only */}
+                {!manualNameOnly && (
+                  <div className="relative">
+                    <Phone className="pointer-events-none w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={customerPhone}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomerPhone(val);
+                        if (matchedCustomer) {
+                          setMatchedCustomer(null);
+                          setCustomerName('');
+                        }
+                        if (customerLookupStatus !== 'idle') {
+                          setCustomerLookupStatus('idle');
+                        }
+                      }}
+                      placeholder="Enter 10-digit mobile number"
+                      maxLength={20}
+                      data-testid="new-order-customer-phone"
+                      className="w-full h-10 pl-8 pr-14 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-stone-900 dark:text-stone-100 placeholder:font-sans placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+                    />
+                    <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10.5px] font-mono-num">
+                      {customerLookupStatus === 'loading' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700 dark:text-amber-400" />
+                      ) : customerPhone.replace(/\D/g, '').length > 0 &&
+                        customerPhone.replace(/\D/g, '').length < 10 ? (
+                        <span className="text-stone-400 dark:text-stone-500">
+                          {customerPhone.replace(/\D/g, '').length}/10
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Found Existing Account Card */}
                 {matchedCustomer && customerLookupStatus === 'found' ? (
@@ -1367,22 +1388,9 @@ export function NewOrderView({
                           {matchedCustomer.email ? ` · ${matchedCustomer.email}` : ''}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMatchedCustomer(null);
-                          setCustomerPhone('');
-                          setCustomerName('');
-                          setCustomerLookupStatus('idle');
-                          setManualNameOnly(false);
-                        }}
-                        className="text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap shrink-0"
-                      >
-                        Change
-                      </button>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <div className="rounded-lg bg-white/85 dark:bg-stone-900/70 border border-emerald-200/60 dark:border-emerald-900/40 px-2 py-1.5">
                         <div className="text-[9.5px] text-stone-500 dark:text-stone-400">Orders</div>
                         <div className="text-xs font-bold font-mono-num text-stone-900 dark:text-stone-100">
@@ -1393,12 +1401,6 @@ export function NewOrderView({
                         <div className="text-[9.5px] text-stone-500 dark:text-stone-400">Spent</div>
                         <div className="text-xs font-bold font-mono-num text-stone-900 dark:text-stone-100 truncate">
                           {formatInr(matchedCustomer.totalSpentInr || 0)}
-                        </div>
-                      </div>
-                      <div className="rounded-lg bg-white/85 dark:bg-stone-900/70 border border-emerald-200/60 dark:border-emerald-900/40 px-2 py-1.5">
-                        <div className="text-[9.5px] text-stone-500 dark:text-stone-400">Points</div>
-                        <div className="text-xs font-bold font-mono-num text-amber-700 dark:text-amber-400">
-                          {matchedCustomer.loyaltyPoints || 0}
                         </div>
                       </div>
                       <div className="rounded-lg bg-white/85 dark:bg-stone-900/70 border border-emerald-200/60 dark:border-emerald-900/40 px-2 py-1.5">
@@ -1448,9 +1450,9 @@ export function NewOrderView({
                             setManualNameOnly(false);
                             setCustomerName('');
                           }}
-                          className="text-[11px] font-medium text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 whitespace-nowrap"
+                          className="text-[11px] font-medium text-amber-700 hover:underline dark:text-amber-400 whitespace-nowrap"
                         >
-                          Hide
+                          Use phone number
                         </button>
                       )}
                     </div>
@@ -1469,7 +1471,12 @@ export function NewOrderView({
                     <button
                       type="button"
                       data-testid="new-order-name-only-btn"
-                      onClick={() => setManualNameOnly(true)}
+                      onClick={() => {
+                        setManualNameOnly(true);
+                        setCustomerPhone('');
+                        setMatchedCustomer(null);
+                        setCustomerLookupStatus('idle');
+                      }}
                       className="text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline"
                     >
                       No phone number? Continue with name

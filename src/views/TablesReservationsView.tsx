@@ -1073,7 +1073,13 @@ export function TablesReservationsView({
                               tableNumber={table.tableNumber}
                               capacity={table.capacity}
                               occupiedSeats={0}
-                              tableStatus="available"
+                              tableStatus={
+                                table.status === 'occupied' || (table.currentGuests || 0) > 0
+                                  ? 'occupied'
+                                  : table.status === 'needs_cleaning'
+                                  ? 'needs_cleaning'
+                                  : 'available'
+                              }
                               size="card"
                             />
                           </div>

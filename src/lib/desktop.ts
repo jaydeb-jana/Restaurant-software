@@ -13,8 +13,23 @@ export interface SystemPrinterInfo {
 }
 
 const DESKTOP_SERVER_URL_KEY = 'rasoios_desktop_server_url';
+const DESKTOP_SESSION_TOKEN_KEY = 'rasoios_desktop_session_token';
 const DEFAULT_DESKTOP_SERVER_URL =
   import.meta.env.VITE_DESKTOP_SERVER_URL || 'http://localhost:3000';
+
+export function getDesktopSessionToken(): string {
+  if (typeof window === 'undefined') return '';
+  return window.localStorage.getItem(DESKTOP_SESSION_TOKEN_KEY) || '';
+}
+
+export function setDesktopSessionToken(token: string): void {
+  if (typeof window === 'undefined') return;
+  if (token) {
+    window.localStorage.setItem(DESKTOP_SESSION_TOKEN_KEY, token);
+  } else {
+    window.localStorage.removeItem(DESKTOP_SESSION_TOKEN_KEY);
+  }
+}
 
 let runtimeInstalled = false;
 
@@ -298,20 +313,47 @@ export function installDesktopRuntime(): void {
   });
 
   // Transparently route relative /api/* and /socket.io/* calls to the configured backend
-  // when running from the packaged tauri://localhost bundle.
+  // when running from the packaged tauri://localhost bundle, and persist desktop session tokens
+  // so WebView2 cross-origin cookie restrictions never log the user out.
   if (shouldRewriteDesktopApiUrl()) {
     const nativeFetch = window.fetch.bind(window);
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      if (typeof input === 'string') {
-        return nativeFetch(resolveDesktopUrl(input), init);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl =
+        typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+      const isApiCall = rawUrl.startsWith('/api/') || rawUrl === '/api';
+      const resolvedUrl = typeof input === 'string' ? resolveDesktopUrl(input) : rawUrl;
+
+      let nextInit = init;
+      if (isApiCall) {
+        const headers = new Headers(
+          init?.headers || (input instanceof Request ? input.headers : undefined)
+        );
+        const storedToken = getDesktopSessionToken();
+        if (storedToken && !headers.has('Authorization')) {
+          headers.set('Authorization', `Bearer ${storedToken}`);
+        }
+        nextInit = { ...init, headers };
       }
-      if (input instanceof Request) {
-        const resolved = resolveDesktopUrl(input.url);
-        if (resolved !== input.url) {
-          return nativeFetch(new Request(resolved, input), init);
+
+      const response =
+        typeof input === 'string'
+          ? await nativeFetch(resolvedUrl, nextInit)
+          : input instanceof Request && resolveDesktopUrl(input.url) !== input.url
+            ? await nativeFetch(new Request(resolveDesktopUrl(input.url), input), nextInit)
+            : await nativeFetch(input, nextInit);
+
+      if (isApiCall) {
+        if (rawUrl.startsWith('/api/auth/logout')) {
+          setDesktopSessionToken('');
+        } else {
+          const freshToken = response.headers.get('X-Rasoi-Session');
+          if (freshToken && freshToken.startsWith('ros_')) {
+            setDesktopSessionToken(freshToken);
+          }
         }
       }
-      return nativeFetch(input, init);
+
+      return response;
     };
   }
 

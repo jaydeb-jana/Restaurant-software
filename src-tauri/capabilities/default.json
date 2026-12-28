@@ -20,6 +20,7 @@
     "core:window:allow-close",
     "core:window:allow-destroy",
     "core:window:allow-start-dragging",
+    "core:webview:allow-print",
     "notification:default",
     "opener:default",
     "os:default",

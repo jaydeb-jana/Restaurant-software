@@ -220,6 +220,15 @@ export function setSessionCookie(req: Request, res: Response, token: string) {
     ...(isHttps ? ['Secure'] : []),
   ];
   res.setHeader('Set-Cookie', attrs.join('; '));
+
+  const origin = String(req.headers.origin || '');
+  if (
+    origin === 'http://tauri.localhost' ||
+    origin === 'https://tauri.localhost' ||
+    origin === 'tauri://localhost'
+  ) {
+    res.setHeader('X-Rasoi-Session', token);
+  }
 }
 
 export function clearSessionCookie(req: Request, res: Response) {

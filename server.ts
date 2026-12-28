@@ -94,6 +94,7 @@ async function startServer() {
         'Access-Control-Allow-Headers',
         'Content-Type, Authorization, x-tenant-id, x-device-id, x-client-device, x-requested-with'
       );
+      res.setHeader('Access-Control-Expose-Headers', 'X-Rasoi-Session');
       res.setHeader('Vary', 'Origin');
       if (req.method === 'OPTIONS') {
         return res.sendStatus(204);
@@ -107,7 +108,7 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=*, microphone=(self), geolocation=()');
     res.setHeader(
       'Accept-CH',
       'Sec-CH-UA-Model, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Mobile, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch'

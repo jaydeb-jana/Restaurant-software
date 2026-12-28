@@ -292,7 +292,6 @@ export function NewOrderView({
   const [upiQrModalOpen, setUpiQrModalOpen] = useState(false);
   const [upiPaymentConfirmed, setUpiPaymentConfirmed] = useState(false);
   const [upiTempIdInput, setUpiTempIdInput] = useState('');
-  const [sendToKitchenNow, setSendToKitchenNow] = useState<boolean>(canAcceptOrders);
 
   // Menu browsing state
   const [selectedCat, setSelectedCat] = useState<number | 'all'>('all');
@@ -986,7 +985,7 @@ export function NewOrderView({
       });
 
       // Immediately accept & push to Kitchen Display if staff chose to dispatch now
-      if (sendToKitchenNow && canAcceptOrders && created.status === 'new') {
+      if (canAcceptOrders && created.status === 'new') {
         try {
           created = await apiFetch<OrderRecord>(`/api/orders/${created.id}/status`, {
             method: 'PATCH',
@@ -1306,7 +1305,7 @@ export function NewOrderView({
                     ? `${customerName.trim()}${customerPhone.trim() ? ` · ${customerPhone.trim()}` : ''}`
                     : customerPhone.trim()
                     ? `Mobile · ${customerPhone.trim()}`
-                    : 'Customer details & notes'}
+                    : 'Customer details'}
                 </span>
               </span>
             </div>
@@ -1507,15 +1506,6 @@ export function NewOrderView({
                     );
                   })}
                 </div>
-
-                <input
-                  type="text"
-                  value={orderNotes}
-                  onChange={(e) => setOrderNotes(e.target.value)}
-                  placeholder="Order note for kitchen or waiter"
-                  maxLength={400}
-                  className="w-full h-10 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
-                />
               </div>
             )}
           </div>
@@ -1908,28 +1898,12 @@ export function NewOrderView({
           </div>
         )}
 
-        {/* Crisp Amber Checkbox for Auto-dispatch to Kitchen */}
+        {/* Fixed Info Notice: Orders Placed Here Always Go Directly to Kitchen */}
         {canAcceptOrders && (
-          <label className="flex items-center gap-2.5 text-xs font-medium text-stone-700 dark:text-stone-300 cursor-pointer select-none px-0.5 pt-0.5 pb-1 min-h-[36px]">
-            <input
-              type="checkbox"
-              checked={sendToKitchenNow}
-              onChange={(e) => setSendToKitchenNow(e.target.checked)}
-              className="sr-only"
-            />
-            <span
-              aria-hidden="true"
-              className={`w-4 h-4 min-w-4 min-h-4 rounded border inline-flex items-center justify-center shrink-0 transition-colors ${
-                sendToKitchenNow
-                  ? 'border-amber-700 dark:border-amber-500 bg-amber-700 dark:bg-amber-600 text-white'
-                  : 'border-stone-400 dark:border-stone-500 bg-white dark:bg-stone-900'
-              }`}
-            >
-              {sendToKitchenNow && <Check className="w-3 h-3 stroke-[3]" />}
-            </span>
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 text-xs font-medium text-amber-800 dark:text-amber-300">
             <ChefHat className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-            <span>Send straight to Kitchen (KDS)</span>
-          </label>
+            <span>Orders placed here go directly to Kitchen (KDS).</span>
+          </div>
         )}
       </div>
 

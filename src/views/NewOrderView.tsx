@@ -1734,7 +1734,7 @@ export function NewOrderView({
                       : roundInr(totals.totalInr).toFixed(2)
                   }
                   onChange={(e) => setCollectAmountInput(e.target.value)}
-                  className="w-full h-9 pl-6 pr-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-right text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 focus:outline-none focus:bg-white dark:focus:bg-stone-900 focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 disabled:opacity-75 disabled:cursor-not-allowed"
+                  className="w-full h-9 pl-6 pr-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-right text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 focus:outline-none focus:bg-white dark:focus:bg-stone-900 focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 disabled:opacity-75 disabled:cursor-not-allowed [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
               </div>
             </div>

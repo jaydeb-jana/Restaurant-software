@@ -505,8 +505,8 @@ export function AutoAcceptModal({
                   </label>
                 </div>
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
-                  Allows up to {maxOrdersLabel} order{maxOrdersLabel === 1 ? '' : 's'} within{' '}
-                  {cooldownLabel} for add-ons; order #{maxOrdersLabel + 1}+ holds for check.
+                  Counts separate orders (not items inside one order). Allows up to {maxOrdersLabel} order{maxOrdersLabel === 1 ? '' : 's'} within{' '}
+                  {cooldownLabel}; order #{maxOrdersLabel + 1}+ is held for manual accept with an alert even if Auto Accept is ON.
                 </p>
               </div>
             </div>

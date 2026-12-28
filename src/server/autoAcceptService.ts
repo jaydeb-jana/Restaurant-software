@@ -254,6 +254,12 @@ export async function handleNewOrderAutoAccept(params: {
   try {
     const config = await getTenantAutoAcceptConfig(params.tenantId);
     if (!config.enabled) return;
+    // Never schedule auto-accept for an order flagged by Auto Filter
+    const flagged = await isOrderFlaggedForVerification(params.tenantId, params.orderId);
+    if (flagged) {
+      cancelAutoAcceptTimer(params.orderId);
+      return;
+    }
     scheduleAutoAcceptForOrder({
       tenantId: params.tenantId,
       orderId: params.orderId,
@@ -284,6 +290,11 @@ export async function syncAutoAcceptForTenant(
     .where(and(eq(orders.tenantId, tenantId), eq(orders.status, 'new')));
 
   for (const ord of pendingOrders) {
+    const flagged = await isOrderFlaggedForVerification(tenantId, ord.id);
+    if (flagged) {
+      cancelAutoAcceptTimer(ord.id);
+      continue;
+    }
     scheduleAutoAcceptForOrder({
       tenantId,
       orderId: ord.id,

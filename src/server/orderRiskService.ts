@@ -166,7 +166,7 @@ export async function evaluateIncomingOrderRisk(params: {
           )
         )
         .orderBy(desc(orderRiskAssessments.createdAt))
-        .limit(50);
+        .limit(250);
 
       for (const row of recentAssessments) {
         if (tableKey && row.tableKey === tableKey) sameTable++;

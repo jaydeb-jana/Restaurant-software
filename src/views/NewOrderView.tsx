@@ -1296,11 +1296,7 @@ export function NewOrderView({
         {/* Customer Phone Lookup & Coupon Code */}
         <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/40 divide-y divide-stone-200/70 dark:divide-stone-800 overflow-hidden">
           <div>
-            <button
-              type="button"
-              onClick={() => setShowGuestSection((v) => !v)}
-              className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-stone-800 dark:text-stone-200 hover:bg-stone-100/70 dark:hover:bg-stone-800/40 transition-colors"
-            >
+            <div className="w-full min-h-[40px] flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-stone-800 dark:text-stone-200">
               <span className="inline-flex items-center gap-2 min-w-0">
                 <User className="w-4 h-4 text-stone-400 shrink-0" />
                 <span className="truncate">
@@ -1313,23 +1309,9 @@ export function NewOrderView({
                     : 'Customer details & notes'}
                 </span>
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400 shrink-0">
-                <span>
-                  {showGuestSection
-                    ? 'Hide'
-                    : matchedCustomer || customerName.trim() || customerPhone.trim() || orderNotes.trim()
-                    ? 'Edit'
-                    : 'Add'}
-                </span>
-                {showGuestSection ? (
-                  <ChevronUp className="w-3.5 h-3.5 text-stone-400" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5 text-stone-400" />
-                )}
-              </span>
-            </button>
+            </div>
 
-            {showGuestSection && (
+            {true && (
               <div className="px-3.5 pb-3.5 pt-1 space-y-2.5">
                 {/* Mobile number first — hidden when continuing with customer name only */}
                 {!manualNameOnly && (

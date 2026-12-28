@@ -608,7 +608,7 @@ export function NewOrderView({
     }
     const timer = window.setTimeout(() => {
       void lookupCustomerByPhone(customerPhone);
-    }, 320);
+    }, 80);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerPhone]);
@@ -1296,43 +1296,39 @@ export function NewOrderView({
 
             {showGuestSection && (
               <div className="px-3.5 pb-3.5 pt-1 space-y-2.5">
-                {/* Mobile number first for automatic account lookup */}
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1 min-w-0">
-                    <Phone className="pointer-events-none w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      value={customerPhone}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCustomerPhone(val);
-                        if (matchedCustomer) {
-                          setMatchedCustomer(null);
-                          setCustomerName('');
-                        }
-                        if (customerLookupStatus !== 'idle') {
-                          setCustomerLookupStatus('idle');
-                        }
-                      }}
-                      placeholder="Enter customer mobile number"
-                      maxLength={20}
-                      data-testid="new-order-customer-phone"
-                      className="w-full h-10 pl-8 pr-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-stone-900 dark:text-stone-100 placeholder:font-sans placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
-                    />
+                {/* Mobile number first — auto-checks once 10 digits are entered */}
+                <div className="relative">
+                  <Phone className="pointer-events-none w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={customerPhone}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomerPhone(val);
+                      if (matchedCustomer) {
+                        setMatchedCustomer(null);
+                        setCustomerName('');
+                      }
+                      if (customerLookupStatus !== 'idle') {
+                        setCustomerLookupStatus('idle');
+                      }
+                    }}
+                    placeholder="Enter 10-digit mobile number"
+                    maxLength={20}
+                    data-testid="new-order-customer-phone"
+                    className="w-full h-10 pl-8 pr-14 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-stone-900 dark:text-stone-100 placeholder:font-sans placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+                  />
+                  <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10.5px] font-mono-num">
+                    {customerLookupStatus === 'loading' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700 dark:text-amber-400" />
+                    ) : customerPhone.replace(/\D/g, '').length > 0 &&
+                      customerPhone.replace(/\D/g, '').length < 10 ? (
+                      <span className="text-stone-400 dark:text-stone-500">
+                        {customerPhone.replace(/\D/g, '').length}/10
+                      </span>
+                    ) : null}
                   </div>
-                  <button
-                    type="button"
-                    disabled={customerLookupStatus === 'loading' || customerPhone.replace(/\D/g, '').length < 6}
-                    onClick={() => void lookupCustomerByPhone(customerPhone)}
-                    data-testid="new-order-customer-find-btn"
-                    className="h-10 px-3.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-200 whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 disabled:opacity-45"
-                  >
-                    {customerLookupStatus === 'loading' && (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    )}
-                    <span>Find</span>
-                  </button>
                 </div>
 
                 {/* Found Existing Account Card */}
@@ -1353,6 +1349,11 @@ export function NewOrderView({
                           ? ` · Wallet ${formatInr(matchedCustomer.walletBalanceInr)}`
                           : ''}
                       </div>
+                      {matchedCustomer.email && (
+                        <div className="text-[10.5px] text-stone-500 dark:text-stone-400 truncate">
+                          {matchedCustomer.email}
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"

@@ -1785,34 +1785,26 @@ export function NewOrderView({
             )}
 
             {paymentChoice === 'upi' && (
-              <div className="pt-1 flex items-center justify-between gap-2 text-[11px]">
-                <span
-                  className={
-                    upiPaymentConfirmed
-                      ? 'font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1'
-                      : 'font-medium text-amber-700 dark:text-amber-400'
-                  }
+              upiPaymentConfirmed ? (
+                <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Payment received &amp; locked</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setUpiQrModalOpen(true)}
+                  className="w-full mt-1 px-3 py-2 rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 flex items-center justify-between gap-2 text-left transition-colors group"
                 >
-                  {upiPaymentConfirmed ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Payment received &amp; locked</span>
-                    </>
-                  ) : (
-                    <span>Verify UPI QR payment to mark paid</span>
-                  )}
-                </span>
-                {!upiPaymentConfirmed && (
-                  <button
-                    type="button"
-                    onClick={() => setUpiQrModalOpen(true)}
-                    className="font-semibold text-stone-700 dark:text-stone-300 hover:text-amber-700 dark:hover:text-amber-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-                  >
+                  <span className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                    Verify UPI QR payment to mark paid
+                  </span>
+                  <span className="h-7 px-2.5 rounded-lg bg-amber-700 group-hover:bg-amber-800 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs transition-colors">
                     <QrCode className="w-3.5 h-3.5" />
                     <span>Show QR</span>
-                  </button>
-                )}
-              </div>
+                  </span>
+                </button>
+              )
             )}
           </div>
         )}

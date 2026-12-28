@@ -1383,9 +1383,14 @@ export function NewOrderView({
                             {matchedCustomer.membershipTier}
                           </span>
                         </div>
-                        <div className="text-[11px] text-stone-600 dark:text-stone-400 font-mono-num truncate">
-                          {matchedCustomer.phone}
-                          {matchedCustomer.email ? ` · ${matchedCustomer.email}` : ''}
+                        <div className="text-[11px] text-stone-600 dark:text-stone-400 font-mono-num flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug">
+                          <span className="whitespace-nowrap">{matchedCustomer.phone}</span>
+                          {matchedCustomer.email && (
+                            <>
+                              <span className="text-stone-400">·</span>
+                              <span className="break-all">{matchedCustomer.email}</span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>

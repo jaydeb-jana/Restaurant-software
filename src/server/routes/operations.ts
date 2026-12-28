@@ -3110,7 +3110,7 @@ operationsRouter.patch('/orders/:id', async (req: AuthedRequest, res) => {
         if (remainingOnOld.length === 0) {
           await db
             .update(diningTables)
-            .set({ status: 'available' })
+            .set({ status: 'available', currentGuests: 0 })
             .where(and(eq(diningTables.id, existing.tableId), eq(diningTables.tenantId, tenantId)));
         }
       }
@@ -3222,7 +3222,7 @@ operationsRouter.delete('/orders/:id', async (req: AuthedRequest, res) => {
       if (remainingOnTable.length === 0) {
         await db
           .update(diningTables)
-          .set({ status: 'available' })
+          .set({ status: 'available', currentGuests: 0 })
           .where(and(eq(diningTables.id, existing.tableId), eq(diningTables.tenantId, tenantId)));
         emitTenantEvent(tenantId, 'table:updated', { tableId: existing.tableId });
       }
@@ -4311,7 +4311,7 @@ operationsRouter.post(
         if (remainingOnTable.length === 0) {
           await db
             .update(diningTables)
-            .set({ status: 'available' })
+            .set({ status: 'available', currentGuests: 0 })
             .where(and(eq(diningTables.id, order.tableId), eq(diningTables.tenantId, tenantId)));
           emitTenantEvent(tenantId, 'table:updated', { tableId: order.tableId });
         }

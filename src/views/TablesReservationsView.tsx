@@ -104,9 +104,6 @@ export function TablesReservationsView({
   const [deletingTable, setDeletingTable] = useState<DiningTable | null>(null);
   const [deletingTableInFlight, setDeletingTableInFlight] = useState(false);
 
-  // Simple Table Status Modal (shows occupied vs empty without guest count)
-  const [inspectingTable, setInspectingTable] = useState<DiningTable | null>(null);
-
   // Active 3-dots dropdown menu key (e.g. "zone-1" or "table-12")
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
 
@@ -982,18 +979,46 @@ export function TablesReservationsView({
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
                   {group.tables.map((table) => {
                     const displayName = formatTableDisplayName(table.tableNumber);
+                    const isOccupied = table.status === 'occupied';
+                    const isCleaning = table.status === 'needs_cleaning';
+
+                    const cardStyle = isOccupied
+                      ? 'border-amber-300 dark:border-amber-600/70 bg-amber-50/75 dark:bg-amber-950/30 shadow-[0_2px_12px_-3px_rgba(217,119,6,0.18)] hover:border-amber-400 dark:hover:border-amber-500/80'
+                      : isCleaning
+                      ? 'border-sky-300/90 dark:border-sky-700/70 bg-sky-50/60 dark:bg-sky-950/25 shadow-[0_2px_10px_-3px_rgba(14,165,233,0.14)] hover:border-sky-400 dark:hover:border-sky-600'
+                      : 'border-stone-200/75 dark:border-stone-800/90 bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:shadow-[0_8px_24px_-8px_rgba(28,25,23,0.08)] dark:hover:shadow-[0_8px_24px_-8px_rgba(0,0,0,0.35)] hover:border-stone-300/80 dark:hover:border-stone-700';
+
+                    const stageStyle = isOccupied
+                      ? 'bg-amber-100/55 dark:bg-amber-950/40 bg-[radial-gradient(#f59e0b55_1px,transparent_1px)] dark:bg-[radial-gradient(#b4530966_1px,transparent_1px)]'
+                      : isCleaning
+                      ? 'bg-sky-100/55 dark:bg-sky-950/40 bg-[radial-gradient(#38bdf855_1px,transparent_1px)] dark:bg-[radial-gradient(#0369a166_1px,transparent_1px)]'
+                      : 'bg-stone-50/70 dark:bg-stone-950/45 bg-[radial-gradient(#e7e5e4_1px,transparent_1px)] dark:bg-[radial-gradient(#2c2825_1px,transparent_1px)]';
 
                     return (
                       <article
                         key={table.id}
-                        className="group rounded-2xl border border-stone-200/75 dark:border-stone-800/90 bg-white dark:bg-[#181F26] p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:shadow-[0_8px_24px_-8px_rgba(28,25,23,0.08)] dark:hover:shadow-[0_8px_24px_-8px_rgba(0,0,0,0.35)] hover:border-stone-300/80 dark:hover:border-stone-700 transition-all duration-200"
+                        className={`group rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 transition-all duration-200 ${cardStyle}`}
                       >
                         {/* Clean Top Identity Row */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <h3 className="font-display text-[15px] font-bold tracking-tight text-stone-900 dark:text-stone-100 truncate">
-                              {displayName}
-                            </h3>
+                            <div className="flex items-center gap-2">
+                              <h3 className="font-display text-[15px] font-bold tracking-tight text-stone-900 dark:text-stone-100 truncate">
+                                {displayName}
+                              </h3>
+                              {isOccupied && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 dark:bg-amber-500/20 border border-amber-400/50 dark:border-amber-500/40 text-[10px] font-semibold text-amber-800 dark:text-amber-200 shrink-0">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                  Occupied
+                                </span>
+                              )}
+                              {isCleaning && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 dark:bg-sky-500/20 border border-sky-400/50 dark:border-sky-500/40 text-[10px] font-semibold text-sky-800 dark:text-sky-200 shrink-0">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+                                  Cleaning
+                                </span>
+                              )}
+                            </div>
                             <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-medium text-stone-500 dark:text-stone-400 tabular-nums">
                               <span className="inline-flex items-center gap-1 whitespace-nowrap">
                                 <Users className="w-3 h-3 text-stone-400 dark:text-stone-500 shrink-0" />
@@ -1059,13 +1084,9 @@ export function TablesReservationsView({
                           )}
                         </div>
 
-                        {/* Subtle Dotted Architectural Table Blueprint Stage — click to view status */}
-                        <button
-                          type="button"
-                          onClick={() => setInspectingTable(table)}
-                          aria-label={`View status for ${displayName}`}
-                          data-testid={`table-inspect-btn-${table.id}`}
-                          className="w-full rounded-xl bg-stone-50/70 hover:bg-stone-100/80 dark:bg-stone-950/45 dark:hover:bg-stone-900/60 bg-[radial-gradient(#e7e5e4_1px,transparent_1px)] dark:bg-[radial-gradient(#2c2825_1px,transparent_1px)] [background-size:14px_14px] px-3 py-5 flex items-center justify-center min-h-[136px] overflow-hidden cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+                        {/* Subtle Dotted Architectural Table Blueprint Stage — colored card & border when occupied */}
+                        <div
+                          className={`w-full rounded-xl ${stageStyle} [background-size:14px_14px] px-3 py-5 flex items-center justify-center min-h-[136px] overflow-hidden`}
                         >
                           <div className="transition-transform duration-200 ease-out group-hover:scale-[1.03]">
                             <TableVisual
@@ -1074,16 +1095,16 @@ export function TablesReservationsView({
                               capacity={table.capacity}
                               occupiedSeats={0}
                               tableStatus={
-                                table.status === 'occupied'
+                                isOccupied
                                   ? 'occupied'
-                                  : table.status === 'needs_cleaning'
+                                  : isCleaning
                                   ? 'needs_cleaning'
                                   : 'available'
                               }
                               size="card"
                             />
                           </div>
-                        </button>
+                        </div>
 
                         {/* Minimal Balanced Action Footer */}
                         <div className="flex items-center gap-2">
@@ -1880,102 +1901,6 @@ export function TablesReservationsView({
             </div>
           </div>
         )}
-      </ModalDialog>
-
-      {/* Simple Table Status Modal (Occupied vs Available — no guest count) */}
-      <ModalDialog
-        open={Boolean(inspectingTable)}
-        onClose={() => setInspectingTable(null)}
-        title={inspectingTable ? formatTableDisplayName(inspectingTable.tableNumber) : 'Table'}
-        subtitle={inspectingTable ? inspectingTable.zone : undefined}
-        maxWidthClass="max-w-sm"
-      >
-        {inspectingTable && (() => {
-          const isOccupied = inspectingTable.status === 'occupied';
-          const isCleaning = inspectingTable.status === 'needs_cleaning';
-          const isReserved = inspectingTable.status === 'reserved';
-
-          const statusLabel = isOccupied
-            ? 'Occupied'
-            : isCleaning
-            ? 'Needs Cleaning'
-            : isReserved
-            ? 'Reserved'
-            : 'Available';
-
-          const statusSubtext = isOccupied
-            ? 'Active order on this table. It clears automatically when completed or cancelled.'
-            : isCleaning
-            ? 'Table is waiting to be cleaned.'
-            : isReserved
-            ? 'Table is currently reserved.'
-            : 'Table is empty and ready for a new order.';
-
-          const statusClass = isOccupied
-            ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
-            : isCleaning
-            ? 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800'
-            : isReserved
-            ? 'bg-violet-50 text-violet-800 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800'
-            : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800';
-
-          return (
-            <div className="space-y-4">
-              <div className="rounded-xl bg-stone-50/70 dark:bg-stone-950/45 bg-[radial-gradient(#e7e5e4_1px,transparent_1px)] dark:bg-[radial-gradient(#2c2825_1px,transparent_1px)] [background-size:14px_14px] px-4 py-6 flex items-center justify-center">
-                <TableVisual
-                  shape={inspectingTable.shape}
-                  tableNumber={inspectingTable.tableNumber}
-                  capacity={inspectingTable.capacity}
-                  occupiedSeats={0}
-                  tableStatus={
-                    isOccupied ? 'occupied' : isCleaning ? 'needs_cleaning' : 'available'
-                  }
-                  size="preview"
-                />
-              </div>
-
-              <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#141A21] p-3.5 text-center space-y-1.5">
-                <span
-                  className={`inline-flex items-center px-3 py-1 rounded-full border text-xs font-semibold ${statusClass}`}
-                >
-                  {statusLabel}
-                </span>
-                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
-                  {statusSubtext}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = inspectingTable;
-                    setInspectingTable(null);
-                    handleOpenQr(target);
-                  }}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 text-xs font-semibold"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>Table QR</span>
-                </button>
-                {canManageTables && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = inspectingTable;
-                      setInspectingTable(null);
-                      openEditTableModal(target);
-                    }}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Edit Table</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })()}
       </ModalDialog>
     </div>
   );

@@ -994,6 +994,9 @@ operationsRouter.get('/qr/:token', async (req, res) => {
         taxRatePercent: tenant.taxRatePercent,
         taxInclusive: Boolean((tenant.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive),
         serviceChargePercent: tenant.serviceChargePercent,
+        serviceChargeLabel:
+          String((tenant.socialLinksJson as Record<string, unknown> | undefined)?.serviceChargeLabel || '').trim() ||
+          'Service Charge',
         deliveryChargeInr: tenant.deliveryChargeInr,
         loyaltyPointsPer100Inr: tenant.loyaltyPointsPer100Inr,
       },
@@ -5335,4 +5338,256 @@ operationsRouter.post('/tts/order-alert', async (req: AuthedRequest, res) => {
     return res.status(502).json({ error: msg });
   }
 });
+
+// ---------- POS HELPERS: COUPONS & CUSTOMER PHONE LOOKUP ----------
+
+operationsRouter.get('/pos/coupons', async (req: AuthedRequest, res) => {
+  try {
+    if (!req.auth?.tenantId) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const tenantId = req.auth.tenantId;
+    const rawBranchId = req.query.branchId ? Number(req.query.branchId) : null;
+    const branchId = rawBranchId && Number.isInteger(rawBranchId) && rawBranchId > 0 ? rawBranchId : null;
+
+    const rows = await db
+      .select({
+        id: coupons.id,
+        branchId: coupons.branchId,
+        code: coupons.code,
+        title: coupons.title,
+        discountType: coupons.discountType,
+        discountValue: coupons.discountValue,
+        minOrderInr: coupons.minOrderInr,
+        maxOrderInr: coupons.maxOrderInr,
+        maxDiscountInr: coupons.maxDiscountInr,
+        usageLimit: coupons.usageLimit,
+        usageCount: coupons.usageCount,
+        perUserLimit: coupons.perUserLimit,
+        rewardMode: coupons.rewardMode,
+        isActive: coupons.isActive,
+        expiresAt: coupons.expiresAt,
+      })
+      .from(coupons)
+      .where(and(eq(coupons.tenantId, tenantId), eq(coupons.isActive, true)))
+      .orderBy(desc(coupons.createdAt));
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const filtered = rows.filter((c) => {
+      if (branchId && c.branchId && c.branchId !== branchId) return false;
+      if (c.expiresAt && c.expiresAt < todayStr) return false;
+      if (c.usageLimit > 0 && c.usageCount >= c.usageLimit) return false;
+      return true;
+    });
+
+    return res.json(filtered);
+  } catch (error) {
+    console.error('POS coupons load failed:', error);
+    return res.status(500).json({ error: 'Failed to load coupons.' });
+  }
+});
+
+operationsRouter.post('/pos/coupons/validate', async (req: AuthedRequest, res) => {
+  try {
+    if (!req.auth?.tenantId) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const tenantId = req.auth.tenantId;
+    const schema = z.object({
+      code: z.string().trim().min(1, 'Enter a coupon code.').max(40),
+      subtotalInr: z.number().min(0),
+      branchId: z.number().int().positive().nullable().optional(),
+      customerId: z.number().int().positive().nullable().optional(),
+      customerPhone: z.string().trim().max(30).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        valid: false,
+        reason: parsed.error.issues[0]?.message || 'Enter a valid coupon code.',
+      });
+    }
+
+    const codeUpper = parsed.data.code.toUpperCase();
+    const [foundCoupon] = await db
+      .select()
+      .from(coupons)
+      .where(and(eq(coupons.tenantId, tenantId), eq(coupons.code, codeUpper)))
+      .limit(1);
+
+    if (!foundCoupon) {
+      return res.json({
+        valid: false,
+        reason: `Coupon "${codeUpper}" not found.`,
+      });
+    }
+
+    if (parsed.data.branchId && foundCoupon.branchId && foundCoupon.branchId !== parsed.data.branchId) {
+      return res.json({
+        valid: false,
+        reason: `Coupon "${codeUpper}" is not valid for this branch.`,
+      });
+    }
+
+    const check = calculateCouponDiscount(parsed.data.subtotalInr, {
+      discountType: foundCoupon.discountType as 'percentage' | 'fixed',
+      discountValue: foundCoupon.discountValue,
+      minOrderInr: foundCoupon.minOrderInr,
+      maxOrderInr: foundCoupon.maxOrderInr ?? null,
+      maxDiscountInr: foundCoupon.maxDiscountInr,
+      isActive: foundCoupon.isActive,
+      usageLimit: foundCoupon.usageLimit,
+      usageCount: foundCoupon.usageCount,
+      perUserLimit: foundCoupon.perUserLimit ?? 0,
+      rewardMode:
+        foundCoupon.rewardMode === 'wallet_cashback' ? 'wallet_cashback' : 'direct_discount',
+      expiresAt: foundCoupon.expiresAt,
+    });
+
+    if (!check.valid) {
+      return res.json({
+        valid: false,
+        reason: check.reason || 'Coupon cannot be applied.',
+      });
+    }
+
+    const hasCustomer =
+      Boolean(parsed.data.customerId) ||
+      Boolean(parsed.data.customerPhone && parsed.data.customerPhone.replace(/\D/g, '').length >= 6);
+
+    if (foundCoupon.rewardMode === 'wallet_cashback' && !hasCustomer) {
+      return res.json({
+        valid: false,
+        reason: `Coupon "${codeUpper}" gives wallet cashback. Add customer mobile number first.`,
+      });
+    }
+
+    const perUserCap = Number(foundCoupon.perUserLimit || 0);
+    if (perUserCap > 0 && hasCustomer) {
+      const normalizedPhone = (parsed.data.customerPhone || '').trim();
+      const matchCond = parsed.data.customerId
+        ? normalizedPhone
+          ? or(eq(orders.customerId, parsed.data.customerId), eq(orders.customerPhone, normalizedPhone))
+          : eq(orders.customerId, parsed.data.customerId)
+        : normalizedPhone.length >= 6
+        ? eq(orders.customerPhone, normalizedPhone)
+        : null;
+
+      if (matchCond) {
+        const [usageRow] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.tenantId, tenantId),
+              eq(orders.couponCode, codeUpper),
+              ne(orders.status, 'cancelled'),
+              matchCond
+            )
+          );
+        const priorUses = Number(usageRow?.count || 0);
+        if (priorUses >= perUserCap) {
+          return res.json({
+            valid: false,
+            reason:
+              perUserCap === 1
+                ? `Coupon "${codeUpper}" can only be used once per customer.`
+                : `Usage limit reached (${perUserCap}× per customer) for "${codeUpper}".`,
+          });
+        }
+      }
+    }
+
+    const rewardMode =
+      foundCoupon.rewardMode === 'wallet_cashback' ? 'wallet_cashback' : 'direct_discount';
+    return res.json({
+      valid: true,
+      discountInr: rewardMode === 'direct_discount' ? check.discountInr : 0,
+      cashbackInr: rewardMode === 'wallet_cashback' ? check.discountInr : 0,
+      rewardMode,
+      coupon: {
+        id: foundCoupon.id,
+        branchId: foundCoupon.branchId,
+        code: foundCoupon.code,
+        title: foundCoupon.title,
+        discountType: foundCoupon.discountType,
+        discountValue: foundCoupon.discountValue,
+        minOrderInr: foundCoupon.minOrderInr,
+        maxOrderInr: foundCoupon.maxOrderInr,
+        maxDiscountInr: foundCoupon.maxDiscountInr,
+        usageLimit: foundCoupon.usageLimit,
+        usageCount: foundCoupon.usageCount,
+        perUserLimit: foundCoupon.perUserLimit,
+        rewardMode: foundCoupon.rewardMode,
+        isActive: foundCoupon.isActive,
+        expiresAt: foundCoupon.expiresAt,
+      },
+    });
+  } catch (error) {
+    console.error('POS coupon validation failed:', error);
+    return res.status(500).json({ valid: false, reason: 'Could not validate coupon right now.' });
+  }
+});
+
+operationsRouter.get('/pos/customers/lookup', async (req: AuthedRequest, res) => {
+  try {
+    if (!req.auth?.tenantId) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const tenantId = req.auth.tenantId;
+    const rawPhone = String(req.query.phone || '').trim();
+    const digits = rawPhone.replace(/\D/g, '');
+    if (digits.length < 6) {
+      return res.json({ found: false, customer: null });
+    }
+
+    const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+
+    // Match exact phone OR normalized digit suffix within tenant scope
+    const rows = await db
+      .select({
+        id: customers.id,
+        fullName: customers.fullName,
+        phone: customers.phone,
+        email: customers.email,
+        walletBalanceInr: customers.walletBalanceInr,
+        orderCount: customers.orderCount,
+        membershipTier: customers.membershipTier,
+      })
+      .from(customers)
+      .where(
+        and(
+          eq(customers.tenantId, tenantId),
+          or(
+            eq(customers.phone, rawPhone),
+            sql`right(regexp_replace(${customers.phone}, '[^0-9]', '', 'g'), ${last10.length}) = ${last10}`
+          )
+        )
+      )
+      .orderBy(desc(customers.orderCount), desc(customers.id))
+      .limit(1);
+
+    const match = rows[0];
+    if (!match) {
+      return res.json({ found: false, customer: null });
+    }
+
+    return res.json({
+      found: true,
+      customer: {
+        id: match.id,
+        fullName: match.fullName,
+        phone: match.phone,
+        email: match.email,
+        walletBalanceInr: roundInr(Number(match.walletBalanceInr || 0)),
+        orderCount: Number(match.orderCount || 0),
+        membershipTier: match.membershipTier || 'Bronze',
+      },
+    });
+  } catch (error) {
+    console.error('POS customer lookup failed:', error);
+    return res.status(500).json({ error: 'Failed to look up customer.' });
+  }
+});
+
 

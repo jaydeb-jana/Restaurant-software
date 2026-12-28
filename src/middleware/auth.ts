@@ -388,7 +388,7 @@ export async function resolveOptionalSession(
             businessHours: '11:00 AM – 11:00 PM',
             currency: 'INR',
             taxRatePercent: 5,
-            serviceChargePercent: 5,
+            serviceChargePercent: 0,
             status: 'trial',
             planId: starterPlan?.id ?? null,
             billingCycle: 'monthly',

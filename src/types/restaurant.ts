@@ -69,6 +69,7 @@ export interface Tenant {
     whatsapp?: string;
     upiId?: string;
     taxInclusive?: boolean;
+    serviceChargeLabel?: string;
     whatsappAccount?: WhatsAppAccountConfig;
     paymentGateways?: PaymentGatewaysConfig;
     websiteGallery?: WebsiteGalleryItem[];

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Plus,
   Search,
   Eye,
   Trash2,
@@ -21,6 +20,7 @@ import {
   Smartphone,
   RotateCcw,
   SlidersHorizontal,
+  Plus,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
@@ -214,13 +214,10 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
   // Track seen order IDs so live incoming orders chime automatically
   const seenOrderIdsRef = useRef<Set<number> | null>(null);
 
+  const canPlaceOrders = userHasPermission(userRole, userPermissions, 'orders:place');
   const canAcceptOrders = userHasPermission(userRole, userPermissions, 'orders:accept');
   const canCancelOrders = userHasPermission(userRole, userPermissions, 'orders:cancel');
   const canCollectPayment = userHasPermission(userRole, userPermissions, 'payments:collect');
-  const canOpenPos =
-    userHasPermission(userRole, userPermissions, 'orders:place') ||
-    canAcceptOrders ||
-    canCollectPayment;
   const canDelete = canDeleteOrders(userRole, userPermissions);
   const canRefund = canRefundRole(userRole, userPermissions);
   const canConfigureAutoAccept = canAcceptOrders;
@@ -750,6 +747,17 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {(canPlaceOrders || canAcceptOrders) && (
+              <button
+                type="button"
+                onClick={() => navigate('/new-order')}
+                data-testid="orders-new-order-btn"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shadow-[0_1px_2px_rgba(120,53,15,0.28)]"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>New Order</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => refetch()}
@@ -805,17 +813,6 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                     aria-label="Auto Accept active"
                   />
                 )}
-              </button>
-            )}
-
-            {canOpenPos && (
-              <button
-                type="button"
-                onClick={() => navigate('/pos')}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Order</span>
               </button>
             )}
           </div>
@@ -1057,32 +1054,20 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                     : statusTab === 'new'
                     ? 'Any new incoming order will automatically appear at the top with Accept and Reject controls.'
                     : allOrders.length === 0
-                    ? 'Orders placed from POS Billing, Table QR menus, or your storefront appear here immediately with an audio chime. Switch the date filter or create a new order.'
+                    ? 'Orders placed from Table QR menus or your storefront appear here immediately with an audio chime. Switch the date filter to view past orders.'
                     : 'Try another status tab, date range, or clear your search query.'
                 }
                 action={
                   allOrders.length === 0 ? (
-                    <div className="inline-flex flex-wrap items-center justify-center gap-2">
-                      {dateRange.preset !== 'all_time' && (
-                        <button
-                          type="button"
-                          onClick={() => setDateRange(resolvePresetDateRange('all_time'))}
-                          className="px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
-                        >
-                          View All Time
-                        </button>
-                      )}
-                      {canOpenPos && (
-                        <button
-                          type="button"
-                          onClick={() => navigate('/pos')}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Create Order in POS</span>
-                        </button>
-                      )}
-                    </div>
+                    dateRange.preset !== 'all_time' ? (
+                      <button
+                        type="button"
+                        onClick={() => setDateRange(resolvePresetDateRange('all_time'))}
+                        className="px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
+                      >
+                        View All Time
+                      </button>
+                    ) : undefined
                   ) : (
                     <button
                       type="button"

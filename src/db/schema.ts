@@ -45,7 +45,7 @@ export const tenants = pgTable('tenants', {
   businessHours: text('business_hours').notNull().default('11:00 AM – 11:30 PM'),
   currency: text('currency').notNull().default('INR'),
   taxRatePercent: doublePrecision('tax_rate_percent').notNull().default(5),
-  serviceChargePercent: doublePrecision('service_charge_percent').notNull().default(5),
+  serviceChargePercent: doublePrecision('service_charge_percent').notNull().default(0),
   status: text('status').notNull().default('active'), // active | trial | suspended | expired
   planId: integer('plan_id').references(() => subscriptionPlans.id),
   planSyncEnabled: boolean('plan_sync_enabled').notNull().default(true),
@@ -103,6 +103,7 @@ export const tenants = pgTable('tenants', {
       whatsapp?: string;
       upiId?: string;
       taxInclusive?: boolean;
+      serviceChargeLabel?: string;
       whatsappAccount?: {
         connected: boolean;
         countryCode: string;

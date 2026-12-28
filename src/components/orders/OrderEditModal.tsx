@@ -52,6 +52,7 @@ interface OrderEditModalProps {
   tables: DiningTable[];
   menuItems: MenuItem[];
   taxRatePercent: number;
+  taxInclusive?: boolean;
   saving: boolean;
   onClose: () => void;
   onSave: (orderId: number, payload: OrderEditPayload) => Promise<void> | void;
@@ -77,6 +78,7 @@ export function OrderEditModal({
   tables,
   menuItems,
   taxRatePercent,
+  taxInclusive = false,
   saving,
   onClose,
   onSave,
@@ -162,9 +164,10 @@ export function OrderEditModal({
         deliveryChargeInr: Number(deliveryChargeStr) || 0,
         serviceChargeInr: Number(serviceChargeStr) || 0,
         taxRatePercent,
+        taxInclusive,
         paidInr: order?.paidInr || 0,
       }),
-    [lines, discountStr, deliveryChargeStr, serviceChargeStr, taxRatePercent, order?.paidInr]
+    [lines, discountStr, deliveryChargeStr, serviceChargeStr, taxRatePercent, taxInclusive, order?.paidInr]
   );
 
   if (!order) return null;
@@ -589,8 +592,12 @@ export function OrderEditModal({
             </div>
           )}
           <div className="flex justify-between text-stone-600 dark:text-stone-400">
-            <span>GST ({taxRatePercent}%)</span>
-            <span className="font-mono-num font-medium">{formatInr(totals.taxInr)}</span>
+            <span>
+              {taxInclusive ? `Includes GST (${taxRatePercent}%)` : `GST (${taxRatePercent}%)`}
+            </span>
+            <span className="font-mono-num font-medium">
+              {taxInclusive ? formatInr(totals.taxInr) : `+${formatInr(totals.taxInr)}`}
+            </span>
           </div>
           {(totals.deliveryChargeInr > 0 || totals.serviceChargeInr > 0) && (
             <div className="flex justify-between text-stone-600 dark:text-stone-400">

@@ -533,7 +533,7 @@ superAdminRouter.post('/super-admin/tenants', async (req: AuthedRequest, res) =>
         businessHours: parsed.data.businessHours || '11:00 AM – 11:30 PM',
         currency: settings.defaultCurrency || 'INR',
         taxRatePercent: parsed.data.taxRatePercent,
-        serviceChargePercent: 5,
+        serviceChargePercent: 0,
         status: parsed.data.status,
         planId: resolvedPlanId,
         billingCycle: parsed.data.billingCycle,

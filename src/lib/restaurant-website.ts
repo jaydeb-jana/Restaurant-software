@@ -390,7 +390,11 @@ export function filterPublicMenuItems(
   const q = opts.search.trim().toLowerCase();
   return items.filter((item) => {
     if (opts.categoryId !== 'all' && item.categoryId !== opts.categoryId) return false;
-    if (opts.dietary !== 'all' && item.dietaryType !== opts.dietary) return false;
+    if (opts.dietary !== 'all') {
+      const normalized =
+        item.dietaryType === 'non_veg' || item.dietaryType === 'egg' ? 'non_veg' : 'veg';
+      if (normalized !== opts.dietary) return false;
+    }
     if (q) {
       const hay = `${item.name} ${item.description} ${item.categoryName} ${item.ingredientsSummary}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -475,18 +479,10 @@ export function buildGoogleMapsDirectionsUrl(name: string, address: string): str
 }
 
 export function getDietaryLabel(dietaryType?: string | null): string {
-  switch ((dietaryType || '').toLowerCase()) {
-    case 'veg':
-      return 'Vegetarian';
-    case 'non_veg':
-      return 'Non-Veg';
-    case 'vegan':
-      return 'Vegan';
-    case 'egg':
-      return 'Contains Egg';
-    default:
-      return 'Kitchen Special';
-  }
+  const dt = (dietaryType || '').toLowerCase();
+  if (dt === 'non_veg' || dt === 'egg') return 'Non-Veg';
+  if (dt === 'veg' || dt === 'vegan') return 'Vegetarian';
+  return 'Kitchen Special';
 }
 
 export function validateWebsiteReservationInput(input: {
@@ -613,7 +609,7 @@ export function buildPrivacyPolicySections(restaurant: {
       summary: `${brand} follows strict data minimization — we collect only the details genuinely required to prepare your food accurately, communicate with you, and issue compliant dining receipts.`,
       points: [
         'Identity & Contact Details: Your full name, mobile phone number, email address (when provided), and delivery address if you place a takeaway or delivery request.',
-        'Dining & Order Preferences: Selected dishes, portion variants, dietary preferences (Vegetarian, Non-Veg, Egg, Vegan), allergen or spice-level notes, table numbers, and special celebration instructions.',
+        'Dining & Order Preferences: Selected dishes, portion variants, dietary preferences (Vegetarian, Non-Veg), allergen or spice-level notes, table numbers, and special celebration instructions.',
         loyaltyPointText,
         'Direct Inquiries & Guest Feedback: Messages, event or group dining details, service ratings, food ratings, and voluntary reviews you submit via our Contact page or post-dining feedback forms.',
         'Essential Technical & Security Logs: Basic browser request metadata, IP-based rate-limiting counters to prevent automated spam, and essential session identifiers required to keep your active cart and digital menu functioning smoothly.',
@@ -785,7 +781,8 @@ export function buildHomeExperiencePillars(
     stats.vegDishCount ||
     menuItems.filter((i) => i.dietaryType === 'veg' || i.dietaryType === 'vegan').length;
   const nonVegCount =
-    stats.nonVegDishCount || menuItems.filter((i) => i.dietaryType === 'non_veg').length;
+    stats.nonVegDishCount ||
+    menuItems.filter((i) => i.dietaryType === 'non_veg' || i.dietaryType === 'egg').length;
 
   const dietaryNote =
     vegCount > 0 && nonVegCount > 0
@@ -862,9 +859,10 @@ export function buildHomeDiningFacts(site: PublicRestaurantSitePayload): HomeDin
 
   if (stats.totalDishes > 0) {
     const parts: string[] = [];
-    if (stats.vegDishCount > 0) parts.push(`${stats.vegDishCount} Veg`);
-    if (stats.nonVegDishCount > 0) parts.push(`${stats.nonVegDishCount} Non-Veg`);
-    if (stats.eggDishCount > 0) parts.push(`${stats.eggDishCount} Egg`);
+    const vegTotal = stats.vegDishCount || 0;
+    const nonVegTotal = (stats.nonVegDishCount || 0) + (stats.eggDishCount || 0);
+    if (vegTotal > 0) parts.push(`${vegTotal} Veg`);
+    if (nonVegTotal > 0) parts.push(`${nonVegTotal} Non-Veg`);
 
     const priceRange =
       stats.minDishPriceInr != null && stats.maxDishPriceInr != null

@@ -174,6 +174,38 @@ export function calculateOrderTotals(params: {
   };
 }
 
+export function deriveOrderTaxMeta(
+  order: {
+    subtotalInr: number;
+    discountInr: number;
+    taxInr: number;
+    deliveryChargeInr: number;
+    serviceChargeInr: number;
+    totalInr: number;
+  },
+  fallbackTaxInclusive?: boolean
+): { isInclusive: boolean; effectiveRatePercent: number; baseExTaxInr: number } {
+  const taxable = Math.max(0, roundInr((order.subtotalInr || 0) - (order.discountInr || 0)));
+  const tax = Math.max(0, Number(order.taxInr) || 0);
+  const baseWithCharges =
+    taxable + (Number(order.deliveryChargeInr) || 0) + (Number(order.serviceChargeInr) || 0);
+  const diffInclusive = Math.abs((Number(order.totalInr) || 0) - baseWithCharges);
+  const diffExclusive = Math.abs((Number(order.totalInr) || 0) - (baseWithCharges + tax));
+
+  const isInclusive =
+    tax > 0
+      ? diffInclusive <= 0.5 && diffInclusive < diffExclusive
+      : Boolean(fallbackTaxInclusive);
+
+  const baseExTaxInr = isInclusive ? Math.max(0, roundInr(taxable - tax)) : taxable;
+  const effectiveRatePercent =
+    tax > 0 && baseExTaxInr > 0
+      ? Math.round((tax / baseExTaxInr) * 1000) / 10
+      : 0;
+
+  return { isInclusive, effectiveRatePercent, baseExTaxInr };
+}
+
 export function timeStringToMinutes(timeStr: string): number {
   const [hStr, mStr] = timeStr.split(':');
   const h = Number(hStr);

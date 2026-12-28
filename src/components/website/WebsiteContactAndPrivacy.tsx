@@ -90,7 +90,7 @@ export function WebsiteContactPage({ site }: { site: PublicRestaurantSitePayload
       },
       {
         q: 'Can I preview your live menu and dietary options before visiting?',
-        a: `Yes — our live menu showcases ${stats.totalDishes > 0 ? `all ${stats.totalDishes} freshly prepared dishes` : 'all seasonal dishes'} with Vegetarian, Non-Veg, Egg, and Vegan filters, plus portion pricing and preparation times.`,
+        a: `Yes — our live menu showcases ${stats.totalDishes > 0 ? `all ${stats.totalDishes} freshly prepared dishes` : 'all seasonal dishes'} with Vegetarian and Non-Veg filters, plus portion pricing and preparation times.`,
       },
       {
         q: 'How is my personal contact information protected?',

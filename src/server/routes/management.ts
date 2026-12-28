@@ -1915,7 +1915,10 @@ managementRouter.post('/menu/items', requirePermission('menu:manage'), async (re
       description: z.string().trim().max(500).optional(),
       priceInr: z.number().positive(),
       offerPriceInr: z.number().positive().nullable().optional(),
-      dietaryType: z.enum(['veg', 'non_veg', 'vegan', 'egg']).default('veg'),
+      dietaryType: z
+        .enum(['veg', 'non_veg', 'vegan', 'egg'])
+        .default('veg')
+        .transform((v): 'veg' | 'non_veg' => (v === 'non_veg' || v === 'egg' ? 'non_veg' : 'veg')),
       allergensJson: z.array(z.string()).optional(),
       ingredientsSummary: z.string().trim().max(300).optional(),
       prepTimeMins: z.number().int().min(0).max(180).default(15),
@@ -2051,7 +2054,10 @@ managementRouter.patch(
       categoryId: z.number().int().positive().optional(),
       name: z.string().trim().min(1, 'Dish name is required').max(120).optional(),
       description: z.string().trim().max(500).optional(),
-      dietaryType: z.enum(['veg', 'non_veg', 'vegan', 'egg']).optional(),
+      dietaryType: z
+        .enum(['veg', 'non_veg', 'vegan', 'egg'])
+        .transform((v): 'veg' | 'non_veg' => (v === 'non_veg' || v === 'egg' ? 'non_veg' : 'veg'))
+        .optional(),
       prepTimeMins: z.number().int().min(0).max(180).optional(),
       requiresCooking: z.boolean().optional(),
       availabilityStatus: z
@@ -5004,6 +5010,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       taxRatePercent: z.number().min(0).max(28).optional(),
       taxInclusive: z.boolean().optional(),
       serviceChargePercent: z.number().min(0).max(20).optional(),
+      serviceChargeLabel: z.string().trim().max(40).optional(),
       deliveryChargeInr: z.number().int().min(0).max(500).optional(),
       onlineOrderingEnabled: z.boolean().optional(),
       loyaltyPointsPer100Inr: z.number().int().min(0).max(100).optional(),
@@ -5070,7 +5077,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       }
     }
 
-    const { websiteGallery, seo, upiId, taxInclusive, instagram, slug, state, city, ...directFields } = parsed.data;
+    const { websiteGallery, seo, upiId, taxInclusive, serviceChargeLabel, instagram, slug, state, city, ...directFields } = parsed.data;
     const updatePayload: Record<string, unknown> = { ...directFields };
 
     if (slug !== undefined) {
@@ -5096,6 +5103,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       seo !== undefined ||
       upiId !== undefined ||
       taxInclusive !== undefined ||
+      serviceChargeLabel !== undefined ||
       instagram !== undefined
     ) {
       const [existingTenant] = await db
@@ -5114,6 +5122,15 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
 
       if (taxInclusive !== undefined) {
         currentSocial.taxInclusive = taxInclusive;
+      }
+
+      if (serviceChargeLabel !== undefined) {
+        const cleanLabel = serviceChargeLabel.trim();
+        if (cleanLabel) {
+          currentSocial.serviceChargeLabel = cleanLabel;
+        } else {
+          delete currentSocial.serviceChargeLabel;
+        }
       }
 
       if (instagram !== undefined) {
@@ -5175,6 +5192,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       upiId !== undefined ||
       directFields.taxRatePercent !== undefined ||
       directFields.serviceChargePercent !== undefined ||
+      serviceChargeLabel !== undefined ||
       directFields.deliveryChargeInr !== undefined ||
       taxInclusive !== undefined
     ) {
@@ -5182,6 +5200,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       if (upiId !== undefined) changed.push(`UPI → ${upiId.trim().toLowerCase() || 'cleared'}`);
       if (directFields.taxRatePercent !== undefined) changed.push(`tax → ${directFields.taxRatePercent}%`);
       if (directFields.serviceChargePercent !== undefined) changed.push(`service → ${directFields.serviceChargePercent}%`);
+      if (serviceChargeLabel !== undefined) changed.push(`serviceLabel → ${serviceChargeLabel.trim() || 'Service Charge'}`);
       if (directFields.deliveryChargeInr !== undefined) changed.push(`delivery → ₹${directFields.deliveryChargeInr}`);
       if (taxInclusive !== undefined) changed.push(`taxInclusive → ${taxInclusive ? 'yes' : 'no'}`);
       void recordAuditLog({

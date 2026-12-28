@@ -7,7 +7,7 @@ export interface QrFilterableDish {
   dietaryType: string;
 }
 
-export type QrDietFilter = 'all' | 'veg' | 'non_veg' | 'vegan';
+export type QrDietFilter = 'all' | 'veg' | 'non_veg';
 
 const INTERNAL_WORKSPACE_PREFIX = /^official (?:rasoios|restocraft) workspace for\b/i;
 
@@ -84,13 +84,11 @@ export function filterQrMenuItems<T extends QrFilterableDish>(
     if (criteria.categoryId !== 'all' && item.categoryId !== criteria.categoryId) {
       return false;
     }
-    if (criteria.dietary === 'veg' && item.dietaryType !== 'veg' && item.dietaryType !== 'vegan') {
+    const isNonVeg = item.dietaryType === 'non_veg' || item.dietaryType === 'egg';
+    if (criteria.dietary === 'veg' && isNonVeg) {
       return false;
     }
-    if (criteria.dietary === 'non_veg' && item.dietaryType !== 'non_veg') {
-      return false;
-    }
-    if (criteria.dietary === 'vegan' && item.dietaryType !== 'vegan') {
+    if (criteria.dietary === 'non_veg' && !isNonVeg) {
       return false;
     }
     if (query) {

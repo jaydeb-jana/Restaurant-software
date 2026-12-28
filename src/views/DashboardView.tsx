@@ -11,10 +11,8 @@ import {
   CartesianGrid,
 } from 'recharts';
 import {
-  Plus,
   ArrowUpRight,
   Users,
-  ShoppingBag,
   ClipboardList,
   ChefHat,
   BellRing,
@@ -150,13 +148,11 @@ export function DashboardView({
   const isTodaySelected = dateRange.preset === 'today';
 
   const roleMeta = getRoleMeta(userRole);
-  const canOpenPos = canAccessRoute(userRole, '/pos', userPermissions);
   const canOpenOrders = canAccessRoute(userRole, '/orders', userPermissions);
   const canOpenCrm = canAccessRoute(userRole, '/crm', userPermissions);
   const canOpenMenu = canAccessRoute(userRole, '/menu', userPermissions);
 
   const quickActions = [
-    { to: '/pos', label: 'POS Billing', icon: ShoppingBag },
     { to: '/orders', label: 'Live Orders', icon: ClipboardList },
     { to: '/kds', label: 'Kitchen Display', icon: ChefHat },
     { to: '/waiter', label: 'Waiter Service', icon: BellRing },
@@ -230,16 +226,6 @@ export function DashboardView({
         actions={
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <DashboardDateFilter value={dateRange} onChange={setDateRange} />
-            {canOpenPos && (
-              <button
-                type="button"
-                onClick={() => navigate('/pos')}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-sm transition-all active:scale-[0.98] whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New POS Order</span>
-              </button>
-            )}
           </div>
         }
       />
@@ -693,14 +679,6 @@ export function DashboardView({
                   >
                     <span>View All</span>
                     <ArrowUpRight className="w-3 h-3" />
-                  </button>
-                ) : canOpenPos ? (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/pos')}
-                    className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline"
-                  >
-                    Open POS
                   </button>
                 ) : undefined
               }

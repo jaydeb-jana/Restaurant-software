@@ -221,7 +221,7 @@ test('menu filtering, signature selection, gallery assembly, and maps link work 
     dietary: 'veg',
     search: '',
   });
-  assert.equal(vegOnly.length, 1);
+  assert.equal(vegOnly.length, 2);
   assert.equal(vegOnly[0].name, 'Smoked Paneer Tikka');
 
   const searchHits = filterPublicMenuItems(SAMPLE_ITEMS, {

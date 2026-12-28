@@ -174,7 +174,7 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     allowedRoutes: [
       '/',
       '/dashboard',
-      '/pos',
+      '/new-order',
       '/orders',
       '/kds',
       '/waiter',
@@ -204,7 +204,7 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     allowedRoutes: [
       '/',
       '/dashboard',
-      '/pos',
+      '/new-order',
       '/orders',
       '/kds',
       '/waiter',
@@ -228,9 +228,9 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     label: 'Cashier',
     shortLabel: 'Cashier',
     description:
-      'Takes new orders, handles POS billing, collects payments, issues receipts, and manages tables and customers.',
-    accessSummary: 'Take Orders · Payments · POS',
-    allowedRoutes: ['/', '/dashboard', '/pos', '/orders', '/tables', '/crm'],
+      'Takes new orders, handles billing, collects payments, issues receipts, and manages tables and customers.',
+    accessSummary: 'Take Orders · Payments · Tables',
+    allowedRoutes: ['/', '/dashboard', '/new-order', '/orders', '/tables', '/crm'],
     defaultPermissions: [
       'orders:place',
       'orders:accept',
@@ -263,7 +263,7 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
     description:
       'Places new orders, receives kitchen pickup alerts, delivers food to tables, and collects payments.',
     accessSummary: 'Place Orders · Serve Food · Payments',
-    allowedRoutes: ['/waiter', '/tables', '/pos', '/orders'],
+    allowedRoutes: ['/waiter', '/tables', '/new-order', '/orders'],
     defaultPermissions: ['orders:place', 'waiter:serve', 'tables:view', 'payments:collect'],
     badgeClass:
       'bg-violet-100 text-violet-900 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800/70',
@@ -441,8 +441,8 @@ export function canAccessRoute(
   if (cleanPath === '/' || matches('/dashboard')) {
     return permSet.has('analytics:view');
   }
-  if (matches('/pos')) {
-    return permSet.has('orders:place') || permSet.has('orders:accept') || permSet.has('payments:collect');
+  if (matches('/new-order')) {
+    return permSet.has('orders:place') || permSet.has('orders:accept');
   }
   if (matches('/orders')) {
     return (
@@ -503,7 +503,6 @@ export function getDefaultRouteForRole(
   const candidateOrder = [
     ...meta.allowedRoutes,
     '/',
-    '/pos',
     '/orders',
     '/kds',
     '/waiter',

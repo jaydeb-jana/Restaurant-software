@@ -258,19 +258,14 @@ export function DishImage({
 }
 
 export function DietaryMark({ type }: { type: string }) {
-  const isNonVeg = type === 'non_veg';
-  const isEgg = type === 'egg';
+  const isNonVeg = type === 'non_veg' || type === 'egg';
   const borderColor = isNonVeg
     ? 'border-red-700 dark:border-red-500'
-    : isEgg
-    ? 'border-amber-600 dark:border-amber-400'
     : 'border-emerald-700 dark:border-emerald-500';
   const fillColor = isNonVeg
     ? 'bg-red-700 dark:bg-red-500'
-    : isEgg
-    ? 'bg-amber-600 dark:bg-amber-400'
     : 'bg-emerald-700 dark:bg-emerald-500';
-  const label = isNonVeg ? 'Non-Veg' : isEgg ? 'Egg' : type === 'vegan' ? 'Vegan' : 'Veg';
+  const label = isNonVeg ? 'Non-Veg' : 'Veg';
 
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">

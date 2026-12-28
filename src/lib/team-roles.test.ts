@@ -40,13 +40,13 @@ test('route access aligns with each operational role', () => {
   assert.equal(canAccessRoute('manager', '/website'), true);
   assert.equal(canAccessRoute('manager', '/settings'), true);
   assert.equal(canAccessRoute('manager', '/plan'), false);
-  assert.equal(canAccessRoute('cashier', '/pos'), true);
+  assert.equal(canAccessRoute('cashier', '/orders'), true);
   assert.equal(canAccessRoute('cashier', '/website'), false);
   assert.equal(canAccessRoute('cashier', '/settings'), false);
   assert.equal(canAccessRoute('cashier', '/plan'), false);
   assert.equal(canAccessRoute('chef', '/kds'), true);
   assert.equal(canAccessRoute('chef', '/menu'), true);
-  assert.equal(canAccessRoute('chef', '/pos'), false);
+  assert.equal(canAccessRoute('chef', '/orders'), false);
   assert.equal(canAccessRoute('chef', '/website'), false);
   assert.equal(canAccessRoute('chef', '/settings'), false);
   assert.equal(canAccessRoute('chef', '/plan'), false);
@@ -442,10 +442,10 @@ test('granting and revoking every module permission dynamically updates route ac
     ['guest:calls', ['/waiter', '/tables']],
     ['tables:view', ['/tables']],
     ['tables:manage', ['/tables']],
-    ['orders:place', ['/pos', '/orders', '/tables']],
-    ['orders:accept', ['/pos', '/orders', '/tables']],
+    ['orders:place', ['/orders', '/tables']],
+    ['orders:accept', ['/orders', '/tables']],
     ['orders:cancel', ['/orders']],
-    ['payments:collect', ['/pos', '/orders']],
+    ['payments:collect', ['/orders']],
     ['payments:refund', ['/orders']],
     ['crm:manage', ['/crm']],
     ['whatsapp:manage', ['/whatsapp', '/integrations']],

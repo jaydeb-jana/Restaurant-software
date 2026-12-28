@@ -75,16 +75,29 @@ test('filterQrMenuItems filters accurately by category, dietary preference, and 
     },
   ];
 
-  // Veg includes both veg and vegan
+  // Veg includes legacy vegan
   assert.deepEqual(
     filterQrMenuItems(dishes, { categoryId: 'all', dietary: 'veg', searchQuery: '' }).map((d) => d.id),
     [1, 3]
   );
 
-  // Vegan only
+  // Non-Veg includes legacy egg
   assert.deepEqual(
-    filterQrMenuItems(dishes, { categoryId: 'all', dietary: 'vegan', searchQuery: '' }).map((d) => d.id),
-    [3]
+    filterQrMenuItems(
+      [
+        ...dishes,
+        {
+          id: 4,
+          categoryId: 20,
+          name: 'Egg Curry',
+          description: 'Spiced boiled egg curry',
+          ingredientsSummary: 'Egg, tomato, onion',
+          dietaryType: 'egg',
+        },
+      ],
+      { categoryId: 'all', dietary: 'non_veg', searchQuery: '' }
+    ).map((d) => d.id),
+    [2, 4]
   );
 
   // Category + search text

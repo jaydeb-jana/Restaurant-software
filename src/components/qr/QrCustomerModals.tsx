@@ -171,6 +171,7 @@ export function QrCheckoutModal({
   cart,
   cartCount,
   pricing,
+  serviceChargeLabel = 'Service Charge',
   isGoogleSignedIn,
   googleUser,
   googleSigningIn,
@@ -210,6 +211,7 @@ export function QrCheckoutModal({
   cart: QrCartLineView[];
   cartCount: number;
   pricing: OrderPricingBreakdown;
+  serviceChargeLabel?: string;
   isGoogleSignedIn: boolean;
   googleUser: QrGoogleProfileView | null;
   googleSigningIn: boolean;
@@ -899,7 +901,7 @@ export function QrCheckoutModal({
               <>
                 {pricing.serviceChargeInr > 0 && (
                   <div className="flex justify-between text-stone-600 dark:text-stone-400">
-                    <span>Service Charge</span>
+                    <span>{serviceChargeLabel}</span>
                     <span className="font-mono-num tabular-nums">
                       {formatInr(pricing.serviceChargeInr)}
                     </span>
@@ -916,7 +918,9 @@ export function QrCheckoutModal({
               </>
             ) : (
               <div className="flex justify-between text-stone-600 dark:text-stone-400">
-                <span>Service Charge & GST</span>
+                <span>
+                  {pricing.serviceChargeInr > 0 ? `${serviceChargeLabel} & GST` : 'GST / Tax'}
+                </span>
                 <span className="font-mono-num tabular-nums">
                   {formatInr(pricing.serviceChargeInr + pricing.taxInr)}
                 </span>

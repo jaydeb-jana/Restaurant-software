@@ -13,6 +13,7 @@ import {
   type SystemPrinterInfo,
 } from '../../lib/desktop';
 import { compressShopLogoFile } from '../../lib/image-upload';
+import { formatInr, roundInr } from '../../lib/restaurant-engine';
 import { useAppStore } from '../../store/useAppStore';
 import type { Tenant } from '../../types/restaurant';
 
@@ -249,6 +250,15 @@ export function GeneralSettingsPanel({
   const [gstin, setGstin] = useState(tenant?.gstin || '');
   const [taxRatePercent, setTaxRatePercent] = useState(String(tenant?.taxRatePercent ?? 5));
   const [taxInclusive, setTaxInclusive] = useState(Boolean(tenant?.socialLinksJson?.taxInclusive));
+  const [serviceChargeEnabled, setServiceChargeEnabled] = useState(
+    (tenant?.serviceChargePercent ?? 0) > 0
+  );
+  const [serviceChargeLabel, setServiceChargeLabel] = useState(
+    tenant?.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge'
+  );
+  const [serviceChargePercent, setServiceChargePercent] = useState(
+    String(tenant?.serviceChargePercent ?? 0)
+  );
   const [businessHours, setBusinessHours] = useState(tenant?.businessHours || '');
   const [onlineOrderingEnabled, setOnlineOrderingEnabled] = useState(
     tenant?.onlineOrderingEnabled ?? true
@@ -267,6 +277,9 @@ export function GeneralSettingsPanel({
     setGstin(src.gstin);
     setTaxRatePercent(String(src.taxRatePercent ?? 5));
     setTaxInclusive(Boolean(src.socialLinksJson?.taxInclusive));
+    setServiceChargeEnabled((src.serviceChargePercent ?? 0) > 0);
+    setServiceChargeLabel(src.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge');
+    setServiceChargePercent(String(src.serviceChargePercent ?? 0));
     setBusinessHours(src.businessHours);
     setOnlineOrderingEnabled(src.onlineOrderingEnabled);
     setLogoError('');
@@ -279,6 +292,15 @@ export function GeneralSettingsPanel({
 
   const isDirty = useMemo(() => {
     if (!tenant) return false;
+    const savedChargePct = tenant.serviceChargePercent ?? 0;
+    const parsedDraftCharge = Number(serviceChargePercent);
+    const draftChargePct = serviceChargeEnabled
+      ? Number.isFinite(parsedDraftCharge)
+        ? Math.min(20, Math.max(0, parsedDraftCharge))
+        : 0
+      : 0;
+    const savedChargeLabel = tenant.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge';
+    const draftChargeLabel = serviceChargeLabel.trim() || 'Service Charge';
     return (
       name !== tenant.name ||
       tagline !== tenant.tagline ||
@@ -291,6 +313,8 @@ export function GeneralSettingsPanel({
       gstin !== tenant.gstin ||
       taxRatePercent !== String(tenant.taxRatePercent ?? 5) ||
       taxInclusive !== Boolean(tenant.socialLinksJson?.taxInclusive) ||
+      draftChargePct !== savedChargePct ||
+      draftChargeLabel !== savedChargeLabel ||
       businessHours !== tenant.businessHours ||
       onlineOrderingEnabled !== tenant.onlineOrderingEnabled
     );
@@ -307,6 +331,9 @@ export function GeneralSettingsPanel({
     gstin,
     taxRatePercent,
     taxInclusive,
+    serviceChargeEnabled,
+    serviceChargeLabel,
+    serviceChargePercent,
     businessHours,
     onlineOrderingEnabled,
   ]);
@@ -358,6 +385,13 @@ export function GeneralSettingsPanel({
     e.preventDefault();
     const parsedTax = Number(taxRatePercent);
     const safeTaxRate = Number.isFinite(parsedTax) ? Math.min(28, Math.max(0, parsedTax)) : 5;
+    const parsedCharge = Number(serviceChargePercent);
+    const safeChargeRate = serviceChargeEnabled
+      ? Number.isFinite(parsedCharge)
+        ? Math.min(20, Math.max(0, parsedCharge))
+        : 0
+      : 0;
+    const cleanChargeLabel = serviceChargeLabel.trim() || 'Service Charge';
     saveSettingsMutation.mutate({
       name,
       tagline,
@@ -370,6 +404,8 @@ export function GeneralSettingsPanel({
       gstin,
       taxRatePercent: safeTaxRate,
       taxInclusive,
+      serviceChargePercent: safeChargeRate,
+      serviceChargeLabel: cleanChargeLabel,
       businessHours,
       onlineOrderingEnabled,
     });
@@ -707,7 +743,7 @@ export function GeneralSettingsPanel({
 
             <div>
               <label htmlFor="storefront-tax-rate" className={LABEL_CLASS}>
-                Default GST rate
+                Default GST / Tax rate
               </label>
               <div className="relative">
                 <input
@@ -727,18 +763,194 @@ export function GeneralSettingsPanel({
             </div>
           </div>
 
-          <div className="border-t border-stone-100 dark:border-stone-800/80 divide-y divide-stone-100 dark:divide-stone-800/80 pt-4">
+          {/* Explicit Tax-Inclusive Checkbox + Live Example Calculation */}
+          {(() => {
+            const parsed = Number(taxRatePercent);
+            const rate = Number.isFinite(parsed) ? Math.min(28, Math.max(0, parsed)) : 0;
+            const sampleFoodPrice = 1000;
+            const extractedTax =
+              rate > 0 ? roundInr(sampleFoodPrice - sampleFoodPrice / (1 + rate / 100)) : 0;
+            const baseExTax = roundInr(sampleFoodPrice - extractedTax);
+            const extraTax = rate > 0 ? roundInr((sampleFoodPrice * rate) / 100) : 0;
+            const exclusiveTotal = roundInr(sampleFoodPrice + extraTax);
+
+            return (
+              <div className="space-y-3">
+                <label
+                  htmlFor="storefront-tax-inclusive"
+                  className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors select-none ${
+                    taxInclusive
+                      ? 'border-amber-600/60 dark:border-amber-500/60 bg-amber-50/70 dark:bg-amber-950/30'
+                      : 'border-stone-200 dark:border-stone-700/80 bg-stone-50/60 dark:bg-stone-900/40 hover:border-stone-300 dark:hover:border-stone-600'
+                  }`}
+                >
+                  <input
+                    id="storefront-tax-inclusive"
+                    type="checkbox"
+                    checked={taxInclusive}
+                    onChange={(e) => setTaxInclusive(e.target.checked)}
+                    data-testid="tax-inclusive-checkbox"
+                    className="sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 w-[18px] h-[18px] rounded-[5px] border-2 inline-flex items-center justify-center shrink-0 transition-colors ${
+                      taxInclusive
+                        ? 'border-amber-700 dark:border-amber-500 bg-amber-700 dark:bg-amber-600 text-white'
+                        : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900'
+                    }`}
+                  >
+                    {taxInclusive && <Check className="w-3 h-3 stroke-[3]" />}
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="block text-sm font-medium text-stone-900 dark:text-stone-100">
+                      Tax is already included in food prices
+                    </span>
+                    <span className="block text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                      {taxInclusive
+                        ? `Menu prices include ${rate}% GST/tax. Bills will show the included ${rate}% tax breakdown without adding extra on top.`
+                        : `Unchecked: ${rate}% GST/tax will be calculated and added extra on top of food prices at billing.`}
+                    </span>
+                  </div>
+                </label>
+
+                <div
+                  data-testid="tax-calculation-preview"
+                  className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 px-4 py-3 space-y-1.5 text-xs"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-medium text-stone-500 dark:text-stone-400 pb-1 border-b border-stone-200/70 dark:border-stone-800">
+                    <span>Example calculation (on {formatInr(sampleFoodPrice)} food bill)</span>
+                    <span className="font-semibold text-stone-700 dark:text-stone-300">
+                      {rate === 0 ? 'No tax' : taxInclusive ? 'Inclusive' : 'Exclusive'}
+                    </span>
+                  </div>
+
+                  {rate === 0 ? (
+                    <div className="flex justify-between pt-0.5 text-stone-700 dark:text-stone-300">
+                      <span>Customer pays</span>
+                      <span className="font-mono-num font-semibold">{formatInr(sampleFoodPrice)}</span>
+                    </div>
+                  ) : taxInclusive ? (
+                    <>
+                      <div className="flex justify-between text-stone-600 dark:text-stone-400">
+                        <span>Base food value (excl. tax)</span>
+                        <span className="font-mono-num">{formatInr(baseExTax)}</span>
+                      </div>
+                      <div className="flex justify-between text-amber-800 dark:text-amber-300">
+                        <span>Included tax ({rate}%)</span>
+                        <span className="font-mono-num font-medium">{formatInr(extractedTax)}</span>
+                      </div>
+                      <div className="flex justify-between pt-1 border-t border-stone-200/70 dark:border-stone-800 font-semibold text-stone-900 dark:text-stone-100">
+                        <span>Customer pays (same as menu price)</span>
+                        <span className="font-mono-num">{formatInr(sampleFoodPrice)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex justify-between text-stone-600 dark:text-stone-400">
+                        <span>Food subtotal</span>
+                        <span className="font-mono-num">{formatInr(sampleFoodPrice)}</span>
+                      </div>
+                      <div className="flex justify-between text-amber-800 dark:text-amber-300">
+                        <span>Tax added ({rate}%)</span>
+                        <span className="font-mono-num font-medium">+{formatInr(extraTax)}</span>
+                      </div>
+                      <div className="flex justify-between pt-1 border-t border-stone-200/70 dark:border-stone-800 font-semibold text-stone-900 dark:text-stone-100">
+                        <span>Customer pays</span>
+                        <span className="font-mono-num">{formatInr(exclusiveTotal)}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Additional Dine-In Charge (Disabled by default; custom name & rate) */}
+          <div className="border-t border-stone-100 dark:border-stone-800/80 pt-4 space-y-4">
             <ToggleSwitch
-              checked={taxInclusive}
-              onChange={setTaxInclusive}
-              label="Tax-inclusive menu prices"
+              checked={serviceChargeEnabled}
+              onChange={(next) => {
+                setServiceChargeEnabled(next);
+                if (next && !(Number(serviceChargePercent) > 0)) {
+                  setServiceChargePercent('5');
+                }
+              }}
+              label="Extra dine-in charge"
               description={
-                taxInclusive
-                  ? `Menu prices already include ${taxRatePercent || 0}% GST. No extra tax is added at checkout.`
-                  : `${taxRatePercent || 0}% GST is calculated and added on top of food prices at billing.`
+                serviceChargeEnabled
+                  ? 'Optional charge applied to dine-in and table QR orders with your chosen name and rate.'
+                  : 'Off — no extra service or table charge is added to customer bills.'
               }
             />
 
+            {serviceChargeEnabled && (() => {
+              const parsed = Number(serviceChargePercent);
+              const rate = Number.isFinite(parsed) ? Math.min(20, Math.max(0, parsed)) : 0;
+              const displayLabel = serviceChargeLabel.trim() || 'Service Charge';
+              const sampleCharge = roundInr((1000 * rate) / 100);
+              return (
+                <div
+                  data-testid="service-charge-config"
+                  className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 p-4 space-y-3"
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="storefront-service-charge-label" className={LABEL_CLASS}>
+                        Charge name
+                      </label>
+                      <input
+                        id="storefront-service-charge-label"
+                        type="text"
+                        maxLength={40}
+                        value={serviceChargeLabel}
+                        onChange={(e) => setServiceChargeLabel(e.target.value)}
+                        placeholder="e.g. Service Charge, Table Fee"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="storefront-service-charge-rate" className={LABEL_CLASS}>
+                        Charge rate
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="storefront-service-charge-rate"
+                          type="number"
+                          min={0}
+                          max={20}
+                          step="0.5"
+                          value={serviceChargePercent}
+                          onChange={(e) => setServiceChargePercent(e.target.value)}
+                          className={`${INPUT_CLASS} font-mono-num pr-9`}
+                        />
+                        <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-stone-400 dark:text-stone-500">
+                          %
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                    {rate > 0 ? (
+                      <>
+                        Added on dine-in orders: <span className="font-mono-num font-medium text-stone-700 dark:text-stone-200">+{formatInr(sampleCharge)}</span> as{' '}
+                        <span className="font-medium text-stone-700 dark:text-stone-200">
+                          {displayLabel} ({rate}%)
+                        </span>{' '}
+                        on a {formatInr(1000)} food bill.
+                      </>
+                    ) : (
+                      'Set a percentage above 0% to apply this charge on dine-in orders.'
+                    )}
+                  </p>
+                </div>
+              );
+            })()}
+          </div>
+
+          <div className="border-t border-stone-100 dark:border-stone-800/80 pt-4">
             <ToggleSwitch
               checked={onlineOrderingEnabled}
               onChange={setOnlineOrderingEnabled}

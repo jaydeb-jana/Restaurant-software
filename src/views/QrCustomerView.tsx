@@ -94,6 +94,7 @@ interface QrContextResponse {
     taxRatePercent: number;
     taxInclusive?: boolean;
     serviceChargePercent: number;
+    serviceChargeLabel?: string;
     deliveryChargeInr: number;
     loyaltyPointsPer100Inr: number;
   };
@@ -396,7 +397,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       orderType: 'qr_table',
       taxRatePercent: data?.tenant.taxRatePercent ?? 5,
       taxInclusive: Boolean(data?.tenant.taxInclusive),
-      serviceChargePercent: data?.tenant.serviceChargePercent ?? 5,
+      serviceChargePercent: data?.tenant.serviceChargePercent ?? 0,
       deliveryChargeInr: 0,
       coupon: matchedCoupon
         ? {
@@ -1603,14 +1604,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             <div
               role="group"
               aria-label="Dietary preference"
-              className="grid grid-cols-4 sm:inline-flex items-center p-1 bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 rounded-2xl shrink-0 shadow-[0_1px_4px_rgba(13,27,42,0.03)]"
+              className="grid grid-cols-3 sm:inline-flex items-center p-1 bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 rounded-2xl shrink-0 shadow-[0_1px_4px_rgba(13,27,42,0.03)]"
             >
               {(
                 [
                   { id: 'all', label: 'All', dot: '' },
                   { id: 'veg', label: 'Veg', dot: 'bg-emerald-600' },
                   { id: 'non_veg', label: 'Non-Veg', dot: 'bg-red-600' },
-                  { id: 'vegan', label: 'Vegan', dot: 'bg-emerald-500' },
                 ] as const
               ).map((d) => {
                 const active = dietFilter === d.id;
@@ -2145,6 +2145,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         cart={cart}
         cartCount={cartCount}
         pricing={pricing}
+        serviceChargeLabel={data.tenant.serviceChargeLabel || 'Service Charge'}
         isGoogleSignedIn={isGoogleSignedIn}
         googleUser={
           isGoogleSignedIn && firebaseUser

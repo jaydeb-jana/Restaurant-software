@@ -50,7 +50,11 @@ import { SkeletonCardGrid } from '../components/ui/Skeletons';
 import { userHasAnyPermission, userHasPermission } from '../lib/team-roles';
 import type { MenuCategory, MenuItem } from '../types/restaurant';
 
-type DietaryType = 'veg' | 'non_veg' | 'vegan' | 'egg';
+type DietaryType = 'veg' | 'non_veg';
+
+function normalizeDietaryType(value?: string | null): DietaryType {
+  return value === 'non_veg' || value === 'egg' ? 'non_veg' : 'veg';
+}
 
 export function MenuCatalogView({
   userRole = 'owner',
@@ -153,7 +157,7 @@ export function MenuCatalogView({
     const q = searchQuery.trim().toLowerCase();
     return allItems.filter((item) => {
       if (selectedCat !== 'all' && item.categoryId !== selectedCat) return false;
-      if (dietFilter !== 'all' && item.dietaryType !== dietFilter) return false;
+      if (dietFilter !== 'all' && normalizeDietaryType(item.dietaryType) !== dietFilter) return false;
       if (q) {
         const hay = `${item.name} ${item.description || ''} ${categoryMap.get(item.categoryId) || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -189,7 +193,7 @@ export function MenuCatalogView({
     setItemName(item.name);
     setItemCatId(item.categoryId);
     setItemPrice(String(item.priceInr));
-    setItemDiet((item.dietaryType as DietaryType) || 'veg');
+    setItemDiet(normalizeDietaryType(item.dietaryType));
     setItemDesc(item.description || '');
     const isNonCooked = item.requiresCooking === false;
     setNoCookingRequired(isNonCooked);
@@ -790,8 +794,6 @@ export function MenuCatalogView({
               { value: 'all', label: 'All Dietary Types' },
               { value: 'veg', label: 'Vegetarian' },
               { value: 'non_veg', label: 'Non-Vegetarian' },
-              { value: 'vegan', label: 'Vegan' },
-              { value: 'egg', label: 'Contains Egg' },
             ]}
           />
         </div>
@@ -1523,8 +1525,6 @@ export function MenuCatalogView({
               options={[
                 { value: 'veg', label: 'Vegetarian' },
                 { value: 'non_veg', label: 'Non-Vegetarian' },
-                { value: 'vegan', label: 'Vegan' },
-                { value: 'egg', label: 'Contains Egg' },
               ]}
             />
           </div>
@@ -1536,11 +1536,11 @@ export function MenuCatalogView({
             </label>
             <textarea
               id="dish-desc"
-              rows={2}
+              rows={3}
               value={itemDesc}
               onChange={(e) => setItemDesc(e.target.value)}
               placeholder="Key flavors, preparation method, accompaniments..."
-              className="w-full px-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
+              className="w-full min-h-[84px] leading-relaxed px-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900"
             />
           </div>
 

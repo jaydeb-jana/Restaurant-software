@@ -298,8 +298,7 @@ publicWebsiteRouter.get('/public/site/:slug', async (req, res) => {
     for (const item of itemRows) {
       const dt = (item.dietaryType || 'veg').toLowerCase();
       if (dt === 'veg' || dt === 'vegan') vegDishCount += 1;
-      else if (dt === 'non_veg') nonVegDishCount += 1;
-      else if (dt === 'egg') eggDishCount += 1;
+      else if (dt === 'non_veg' || dt === 'egg') nonVegDishCount += 1;
 
       const price = Number(item.priceInr);
       if (Number.isFinite(price) && price > 0) {

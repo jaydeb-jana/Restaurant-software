@@ -16,6 +16,7 @@ import { useAppStore } from './store/useAppStore';
 import { AppShell } from './components/layout/AppShell';
 import { DesktopTitlebar } from './components/layout/DesktopTitlebar';
 import { ToastStack } from './components/ui/Primitives';
+import { AutoGrowTextareas } from './components/ui/AutoGrowTextareas';
 import { SkeletonWebsite } from './components/ui/Skeletons';
 import { RestoCraftLoadingScreen } from './components/brand/RestoCraftBrand';
 import { AuthView } from './views/AuthView';
@@ -27,8 +28,8 @@ const CustomerPortalView = lazy(() =>
 const DashboardView = lazy(() =>
   import('./views/DashboardView').then((m) => ({ default: m.DashboardView }))
 );
-const PosView = lazy(() =>
-  import('./views/PosView').then((m) => ({ default: m.PosView }))
+const NewOrderView = lazy(() =>
+  import('./views/NewOrderView').then((m) => ({ default: m.NewOrderView }))
 );
 const OrdersView = lazy(() =>
   import('./views/OrdersView').then((m) => ({ default: m.OrdersView }))
@@ -859,22 +860,10 @@ function AuthenticatedWorkspace() {
           )}
         />
         <Route
-          path="/pos"
+          path="/new-order"
           element={guardRoute(
-            '/pos',
-            <PosView
-              tenant={tenant}
-              branches={branches}
-              userRole={effectiveRole}
-              userPermissions={effectivePermissions}
-            />
-          )}
-        />
-        <Route
-          path="/pos/:tab"
-          element={guardRoute(
-            '/pos',
-            <PosView
+            '/new-order',
+            <NewOrderView
               tenant={tenant}
               branches={branches}
               userRole={effectiveRole}
@@ -1385,6 +1374,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <AutoGrowTextareas />
       <DesktopTitlebar />
       <SubdomainHostShell />
     </QueryClientProvider>

@@ -13,7 +13,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { ModalDialog } from '../ui/Primitives';
-import { formatInr } from '../../lib/restaurant-engine';
+import { deriveOrderTaxMeta, formatInr } from '../../lib/restaurant-engine';
 import {
   ORDER_STATUS_META,
   canCollectOrderPayment,
@@ -432,10 +432,23 @@ export function OrderDetailsModal({
                   <span className="font-mono-num font-medium">-{formatInr(order.discountInr)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-stone-600 dark:text-stone-400">
-                <span>GST / Tax</span>
-                <span className="font-mono-num font-medium">{formatInr(order.taxInr)}</span>
-              </div>
+              {(() => {
+                const taxMeta = deriveOrderTaxMeta(order, tenant?.socialLinksJson?.taxInclusive);
+                return (
+                  <div className="flex justify-between text-stone-600 dark:text-stone-400">
+                    <span>
+                      {taxMeta.isInclusive
+                        ? `Includes GST / Tax${taxMeta.effectiveRatePercent > 0 ? ` (${taxMeta.effectiveRatePercent}%)` : ''}`
+                        : `GST / Tax${taxMeta.effectiveRatePercent > 0 ? ` (${taxMeta.effectiveRatePercent}%)` : ''}`}
+                    </span>
+                    <span className="font-mono-num font-medium">
+                      {taxMeta.isInclusive || order.taxInr <= 0
+                        ? formatInr(order.taxInr)
+                        : `+${formatInr(order.taxInr)}`}
+                    </span>
+                  </div>
+                );
+              })()}
               {order.deliveryChargeInr > 0 && (
                 <div className="flex justify-between text-stone-600 dark:text-stone-400">
                   <span>Delivery Charge</span>
@@ -446,7 +459,7 @@ export function OrderDetailsModal({
               )}
               {order.serviceChargeInr > 0 && (
                 <div className="flex justify-between text-stone-600 dark:text-stone-400">
-                  <span>Service Charge</span>
+                  <span>{tenant?.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge'}</span>
                   <span className="font-mono-num font-medium">
                     {formatInr(order.serviceChargeInr)}
                   </span>

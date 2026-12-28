@@ -872,8 +872,6 @@ export function WebsiteMenuPage({ site }: { site: PublicRestaurantSitePayload })
                 { id: 'all', label: 'All' },
                 { id: 'veg', label: 'Veg' },
                 { id: 'non_veg', label: 'Non-Veg' },
-                { id: 'egg', label: 'Egg' },
-                { id: 'vegan', label: 'Vegan' },
               ].map((opt) => {
                 const active = dietary === opt.id;
                 return (

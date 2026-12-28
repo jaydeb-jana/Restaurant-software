@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { formatInr } from '../../lib/restaurant-engine';
+import { deriveOrderTaxMeta, formatInr } from '../../lib/restaurant-engine';
 import {
   formatOrderTypeDisplay,
   formatPaymentStatusLabel,
@@ -55,6 +55,8 @@ export function OrderPrintReceipt({ order, tenant }: OrderPrintReceiptProps) {
     Array.isArray(order.payments) && order.payments.length > 0
       ? order.payments[order.payments.length - 1]
       : null;
+
+  const taxMeta = deriveOrderTaxMeta(order, tenant?.socialLinksJson?.taxInclusive);
 
   return (
     <div
@@ -139,8 +141,16 @@ export function OrderPrintReceipt({ order, tenant }: OrderPrintReceiptProps) {
           </div>
         )}
         <div className="flex justify-between">
-          <span>GST / Tax</span>
-          <span>{formatInr(order.taxInr)}</span>
+          <span>
+            {taxMeta.isInclusive
+              ? `Includes GST${taxMeta.effectiveRatePercent > 0 ? ` (${taxMeta.effectiveRatePercent}%)` : ''}`
+              : `GST / Tax${taxMeta.effectiveRatePercent > 0 ? ` (${taxMeta.effectiveRatePercent}%)` : ''}`}
+          </span>
+          <span>
+            {taxMeta.isInclusive || order.taxInr <= 0
+              ? formatInr(order.taxInr)
+              : `+${formatInr(order.taxInr)}`}
+          </span>
         </div>
         {order.deliveryChargeInr > 0 && (
           <div className="flex justify-between">
@@ -150,7 +160,7 @@ export function OrderPrintReceipt({ order, tenant }: OrderPrintReceiptProps) {
         )}
         {order.serviceChargeInr > 0 && (
           <div className="flex justify-between">
-            <span>Service Charge</span>
+            <span>{tenant?.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge'}</span>
             <span>{formatInr(order.serviceChargeInr)}</span>
           </div>
         )}

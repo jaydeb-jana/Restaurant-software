@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
-  ShoppingBag,
   ChefHat,
   Grid2x2,
   UtensilsCrossed,
@@ -27,6 +26,7 @@ import {
   Blocks,
   BarChart3,
   UserCog,
+  PlusCircle,
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { useQueryClient } from '@tanstack/react-query';
@@ -63,7 +63,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Live Operations',
     items: [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-      { to: '/pos', label: 'POS Billing', icon: ShoppingBag },
+      { to: '/new-order', label: 'New Order', icon: PlusCircle },
       { to: '/orders', label: 'Live Orders', icon: ClipboardList },
       { to: '/kds', label: 'Kitchen Display', icon: ChefHat },
       { to: '/waiter', label: 'Waiter Service', icon: BellRing },
@@ -187,7 +187,6 @@ export function AppShell({
   const visibleMobileQuickNav = [
     { to: '/', label: 'Home', icon: LayoutDashboard },
     ...(canUseWaiterQuickNav ? [{ to: '/waiter', label: 'Waiter', icon: BellRing }] : []),
-    { to: '/pos', label: 'POS', icon: ShoppingBag },
     { to: '/kds', label: 'Kitchen', icon: ChefHat },
     { to: '/orders', label: 'Orders', icon: ClipboardList },
     { to: '/tables', label: 'Tables', icon: Grid2x2 },

@@ -558,7 +558,7 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
         businessHours: parsed.data.businessHours || '11:00 AM – 11:30 PM',
         currency: 'INR',
         taxRatePercent: parsed.data.taxRatePercent,
-        serviceChargePercent: 5,
+        serviceChargePercent: 0,
         status: 'trial',
         planId: chosenPlan?.id ?? null,
         billingCycle: 'monthly',

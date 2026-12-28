@@ -297,6 +297,7 @@ export function NewOrderView({
   const [showGuestSection, setShowGuestSection] = useState(false);
   const [showDiscountSection, setShowDiscountSection] = useState(false);
   const [tableModalOpen, setTableModalOpen] = useState(false);
+  const [pendingPlaceAfterTableModal, setPendingPlaceAfterTableModal] = useState(false);
   const [tableZoneFilter, setTableZoneFilter] = useState<string>('all');
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [validationError, setValidationError] = useState('');
@@ -914,7 +915,9 @@ export function NewOrderView({
   }
 
   const placeOrderMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (tableIdOverride?: number | null) => {
+      const resolvedTableId =
+        tableIdOverride !== undefined ? tableIdOverride : selectedTableId;
       const payload: Record<string, unknown> = {
         branchId,
         orderType,
@@ -928,8 +931,8 @@ export function NewOrderView({
         })),
       };
 
-      if (orderType === 'dine_in' && selectedTableId) {
-        payload.tableId = selectedTableId;
+      if (orderType === 'dine_in' && resolvedTableId) {
+        payload.tableId = resolvedTableId;
       }
       if (matchedCustomer?.id) {
         payload.customerId = matchedCustomer.id;
@@ -1016,6 +1019,14 @@ export function NewOrderView({
     },
   });
 
+  function proceedPlaceOrder(tableIdOverride?: number | null) {
+    if (paymentChoice === 'upi' && effectiveCollectAmount > 0 && !upiPaymentConfirmed) {
+      setUpiQrModalOpen(true);
+      return;
+    }
+    placeOrderMutation.mutate(tableIdOverride);
+  }
+
   function handlePlaceOrder() {
     setValidationError('');
     if (!branchId) {
@@ -1026,11 +1037,12 @@ export function NewOrderView({
       setValidationError('Add at least one menu item to place an order.');
       return;
     }
-    if (paymentChoice === 'upi' && effectiveCollectAmount > 0 && !upiPaymentConfirmed) {
-      setUpiQrModalOpen(true);
+    if (orderType === 'dine_in' && !selectedTableId) {
+      setPendingPlaceAfterTableModal(true);
+      setTableModalOpen(true);
       return;
     }
-    placeOrderMutation.mutate();
+    proceedPlaceOrder();
   }
 
   function handlePrintOrder(ord: OrderRecord) {
@@ -2438,7 +2450,10 @@ export function NewOrderView({
       {/* Select Dining Table Modal */}
       <ModalDialog
         open={tableModalOpen}
-        onClose={() => setTableModalOpen(false)}
+        onClose={() => {
+          setTableModalOpen(false);
+          setPendingPlaceAfterTableModal(false);
+        }}
         title="Select Dining Table"
         subtitle="Choose which table the guests are seated at. Occupied tables can also accept additional orders."
         maxWidth="max-w-2xl"
@@ -2556,6 +2571,10 @@ export function NewOrderView({
                               setSelectedTableId(tbl.id);
                               setValidationError('');
                               setTableModalOpen(false);
+                              if (pendingPlaceAfterTableModal) {
+                                setPendingPlaceAfterTableModal(false);
+                                proceedPlaceOrder(tbl.id);
+                              }
                             }}
                             data-testid={`pick-table-${tbl.id}`}
                             className={`p-3 rounded-xl border text-left transition-all space-y-2 ${cardTone}`}
@@ -2599,6 +2618,10 @@ export function NewOrderView({
                     setSelectedTableId(null);
                     setValidationError('');
                     setTableModalOpen(false);
+                    if (pendingPlaceAfterTableModal) {
+                      setPendingPlaceAfterTableModal(false);
+                      proceedPlaceOrder(null);
+                    }
                   }}
                   className="px-3.5 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 whitespace-nowrap transition-colors"
                 >

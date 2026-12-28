@@ -724,7 +724,13 @@ export function AppShell({
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
+        <main
+          className={
+            location.pathname === '/pos'
+              ? 'flex-1 p-4 sm:p-5 lg:px-6 lg:py-4 pb-24 lg:pb-4 w-full'
+              : 'flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto'
+          }
+        >
           {children}
         </main>
       </div>

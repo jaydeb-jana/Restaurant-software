@@ -1865,9 +1865,13 @@ export function NewOrderView({
 
   return (
     <>
-      <div className={`no-print ${cart.length > 0 ? 'pb-24 lg:pb-0' : 'pb-6 lg:pb-0'}`}>
+      <div
+        className={`no-print lg:h-[calc(100vh-6rem)] lg:flex lg:flex-col lg:overflow-hidden ${
+          cart.length > 0 ? 'pb-24 lg:pb-0' : 'pb-6 lg:pb-0'
+        }`}
+      >
         {/* Page Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-stone-200/80 dark:border-stone-800 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3.5 border-b border-stone-200/80 dark:border-stone-800 mb-4 shrink-0">
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
               New Order
@@ -1879,9 +1883,9 @@ export function NewOrderView({
         </div>
 
         {/* Main 2-Column Workspace */}
-        <div className="flex flex-col lg:flex-row gap-5 items-start">
+        <div className="flex flex-col lg:flex-row gap-5 items-start lg:items-stretch lg:flex-1 lg:min-h-0">
           {/* Left: Order Setup + Category Menu + Dish Grid */}
-          <div className="flex-1 min-w-0 w-full space-y-4">
+          <div className="flex-1 min-w-0 w-full lg:h-full lg:overflow-y-auto lg:pr-1.5 space-y-4">
             {/* Order Type Segmented Control */}
             <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200/80 dark:border-stone-700/60 w-full sm:max-w-[320px]">
               {(
@@ -1965,12 +1969,12 @@ export function NewOrderView({
 
             {/* Sticky Category Filter Bar */}
             {activeCategories.length > 0 && (
-              <div className="sticky top-14 lg:top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-2.5 bg-[#F8F7F4]/95 dark:bg-[#0F1419]/95 backdrop-blur-md border-b border-stone-200/70 dark:border-stone-800/80">
+              <div className="sticky top-14 lg:top-0 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-2.5 bg-[#F8F7F4]/95 dark:bg-[#0F1419]/95 backdrop-blur-md border-b border-stone-200/70 dark:border-stone-800/80">
                 <div className="relative">
                   <div
                     role="tablist"
                     aria-label="Menu categories"
-                    className="flex items-center gap-2 overflow-x-auto no-scrollbar pr-6"
+                    className="flex items-center gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap no-scrollbar pr-6 sm:pr-0"
                   >
                     <button
                       type="button"
@@ -2027,7 +2031,7 @@ export function NewOrderView({
                   </div>
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#F8F7F4] dark:from-[#0F1419] to-transparent"
+                    className="pointer-events-none sm:hidden absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#F8F7F4] dark:from-[#0F1419] to-transparent"
                   />
                 </div>
               </div>
@@ -2230,7 +2234,7 @@ export function NewOrderView({
                     </div>
 
                     {/* Tablet & Desktop: Spacious Full-Bleed Photo Card Grid */}
-                    <div className="hidden md:grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <div className="hidden md:grid md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5">
                       {group.items.map((item) => {
                         const isAvailable = item.availabilityStatus === 'available';
                         const priceInfo = resolveCompactDishPrice(item, branchId);
@@ -2376,10 +2380,10 @@ export function NewOrderView({
             )}
           </div>
 
-          {/* Right: Desktop Sticky Order Cart Panel */}
+          {/* Right: Desktop Fixed Order Cart Panel */}
           <aside
             aria-label="Order summary"
-            className="hidden lg:flex flex-col min-h-0 w-[380px] shrink-0 lg:sticky lg:top-20 max-h-[calc(100vh-6rem)] rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
+            className="hidden lg:flex flex-col min-h-0 w-[380px] xl:w-[410px] shrink-0 lg:h-full rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
           >
             {renderOrderSummaryPanel(false)}
           </aside>

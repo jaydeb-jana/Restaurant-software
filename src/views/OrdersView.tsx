@@ -21,6 +21,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Plus,
+  UserCheck,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
@@ -132,6 +133,53 @@ function formatShortTime(iso: string): string {
   } catch {
     return '';
   }
+}
+
+function getOrderPlacedByEmployee(ord: OrderRecord): string | null {
+  const history = ord.statusHistory || [];
+  const created =
+    history.find((h) => !h.fromStatus || h.fromStatus === '') ||
+    (history.length > 0 ? history[history.length - 1] : null);
+  const name = (created?.changedByName || '').trim();
+  if (!name) return null;
+  const note = (created?.note || '').toLowerCase();
+  if (
+    note.includes('qr menu') ||
+    /^(auto[- ]?accept|auto filter|online payment|system|guest|customer|walk-in)/i.test(name)
+  ) {
+    return null;
+  }
+  return name;
+}
+
+function getOrderPriorityBadge(priority?: string): {
+  label: string;
+  className: string;
+  dot: string;
+} {
+  const p = (priority || 'normal').toLowerCase();
+  if (p === 'vip') {
+    return {
+      label: 'VIP',
+      className:
+        'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300',
+      dot: 'bg-rose-500',
+    };
+  }
+  if (p === 'high') {
+    return {
+      label: 'High Priority',
+      className:
+        'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300',
+      dot: 'bg-amber-500',
+    };
+  }
+  return {
+    label: 'Normal',
+    className:
+      'bg-stone-100 dark:bg-stone-800/90 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300',
+    dot: 'bg-stone-400',
+  };
 }
 
 function getLatestPayment(ord: OrderRecord) {
@@ -1147,12 +1195,27 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                                 Auto-Accepted · Clean
                               </div>
                             )}
-                            {ord.priority !== 'normal' && (
-                              <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-                                {ord.priority} Priority
-                              </div>
-                            )}
+                            {(() => {
+                              const placedBy = getOrderPlacedByEmployee(ord);
+                              const prio = getOrderPriorityBadge(ord.priority);
+                              if (!placedBy && ord.priority === 'normal') return null;
+                              return (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                  {placedBy && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800/60 text-[10px] font-semibold text-sky-800 dark:text-sky-300 max-w-[160px] truncate">
+                                      <UserCheck className="w-2.5 h-2.5 shrink-0" />
+                                      <span className="truncate">By {placedBy}</span>
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${prio.className}`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${prio.dot}`} aria-hidden="true" />
+                                    {prio.label}
+                                  </span>
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* 2. CUSTOMER & TYPE */}
@@ -1534,6 +1597,27 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                         <div className="text-[11px] font-mono-num text-stone-500 dark:text-stone-400 mt-0.5">
                           {formatFullTimestamp(ord.createdAt)}
                         </div>
+                        {(() => {
+                          const placedBy = getOrderPlacedByEmployee(ord);
+                          const prio = getOrderPriorityBadge(ord.priority);
+                          if (!placedBy && ord.priority === 'normal') return null;
+                          return (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                              {placedBy && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800/60 text-[10px] font-semibold text-sky-800 dark:text-sky-300">
+                                  <UserCheck className="w-2.5 h-2.5 shrink-0" />
+                                  <span>By {placedBy}</span>
+                                </span>
+                              )}
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${prio.className}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${prio.dot}`} aria-hidden="true" />
+                                {prio.label}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="text-right shrink-0">

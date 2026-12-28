@@ -168,12 +168,109 @@ export async function closeDesktopSplashscreen(): Promise<void> {
   }
 }
 
+export async function hideDesktopToTray(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('hide_to_tray');
+  } catch {
+    // ignore
+  }
+}
+
+export async function exitDesktopApp(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('exit_desktop_app');
+  } catch {
+    try {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      await getCurrentWindow().destroy();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function getDesktopAutostart(): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('get_autostart_enabled');
+  } catch {
+    return false;
+  }
+}
+
+export async function setDesktopAutostart(enabled: boolean): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('set_autostart_enabled', { enabled });
+  } catch {
+    return false;
+  }
+}
+
+export async function setDesktopHighPerformance(enabled: boolean): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('set_high_performance_mode', { enabled });
+  } catch {
+    return false;
+  }
+}
+
+export interface DesktopWindowPrefs {
+  confirmOnClose: boolean;
+  confirmOnMinimize: boolean;
+  backgroundSyncTray: boolean;
+  highPerformanceMode: boolean;
+}
+
+const DESKTOP_WINDOW_PREFS_KEY = 'rasoios_desktop_window_prefs';
+
+export function loadDesktopWindowPrefs(): DesktopWindowPrefs {
+  const defaults: DesktopWindowPrefs = {
+    confirmOnClose: true,
+    confirmOnMinimize: false,
+    backgroundSyncTray: true,
+    highPerformanceMode: true,
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(DESKTOP_WINDOW_PREFS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<DesktopWindowPrefs>;
+    return {
+      confirmOnClose: parsed.confirmOnClose ?? defaults.confirmOnClose,
+      confirmOnMinimize: parsed.confirmOnMinimize ?? defaults.confirmOnMinimize,
+      backgroundSyncTray: parsed.backgroundSyncTray ?? defaults.backgroundSyncTray,
+      highPerformanceMode: parsed.highPerformanceMode ?? defaults.highPerformanceMode,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveDesktopWindowPrefs(prefs: DesktopWindowPrefs): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(DESKTOP_WINDOW_PREFS_KEY, JSON.stringify(prefs));
+  window.dispatchEvent(new CustomEvent('rasoios:desktop-prefs-changed', { detail: prefs }));
+}
+
 export function installDesktopRuntime(): void {
   if (runtimeInstalled || typeof window === 'undefined' || !isTauriDesktop()) {
     return;
   }
   runtimeInstalled = true;
   document.documentElement.classList.add('rc-desktop');
+
+  // Apply saved CPU performance priority preference on launch
+  const initialPrefs = loadDesktopWindowPrefs();
+  void setDesktopHighPerformance(initialPrefs.highPerformanceMode);
 
   // Block trackpad / Ctrl+wheel pinch-to-zoom so the UI never zooms like a browser
   window.addEventListener(

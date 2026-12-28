@@ -149,6 +149,85 @@ fn exit_desktop_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+#[tauri::command]
+fn hide_to_tray(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
+#[tauri::command]
+fn get_autostart_enabled() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        if let Ok(run_key) = hkcu.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run") {
+            return run_key.get_value::<String, _>("RestoCraft").is_ok();
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
+        use winreg::RegKey;
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let run_key = hkcu
+            .open_subkey_with_flags("Software\\Microsoft\\Windows\\CurrentVersion\\Run", KEY_WRITE)
+            .map_err(|e| e.to_string())?;
+        if enabled {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let cmd = format!("\"{}\"", exe.display());
+            run_key
+                .set_value("RestoCraft", &cmd)
+                .map_err(|e| e.to_string())?;
+            Ok(true)
+        } else {
+            let _ = run_key.delete_value("RestoCraft");
+            Ok(false)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enabled;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn set_high_performance_mode(enabled: bool) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x00008000;
+        const NORMAL_PRIORITY_CLASS: u32 = 0x00000020;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> isize;
+            fn SetPriorityClass(h_process: isize, dw_priority_class: u32) -> i32;
+        }
+        let class = if enabled {
+            ABOVE_NORMAL_PRIORITY_CLASS
+        } else {
+            NORMAL_PRIORITY_CLASS
+        };
+        unsafe { SetPriorityClass(GetCurrentProcess(), class) != 0 }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enabled;
+        true
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -177,9 +256,15 @@ pub fn run() {
             request_window_attention,
             list_system_printers,
             close_splashscreen,
-            exit_desktop_app
+            exit_desktop_app,
+            hide_to_tray,
+            get_autostart_enabled,
+            set_autostart_enabled,
+            set_high_performance_mode
         ])
         .setup(|app| {
+            // Apply safe above-normal CPU priority for smooth POS/KDS UI without starving OS tasks
+            let _ = set_high_performance_mode(true);
             let show_item = MenuItem::with_id(app, "show", "Open RestoCraft", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let pos_item = MenuItem::with_id(app, "nav_pos", "POS Terminal", true, None::<&str>)?;

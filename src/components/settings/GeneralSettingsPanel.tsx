@@ -3,13 +3,19 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, Loader2, Lock, Monitor, Printer, RefreshCw, Store, Trash2, Upload, User } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import {
+  getDesktopAutostart,
   getDesktopInfo,
   getDesktopServerUrl,
   isTauriDesktop,
   listSystemPrinters,
+  loadDesktopWindowPrefs,
+  saveDesktopWindowPrefs,
+  setDesktopAutostart,
+  setDesktopHighPerformance,
   setDesktopServerUrl,
   toggleDesktopFullscreen,
   type DesktopInfo,
+  type DesktopWindowPrefs,
   type SystemPrinterInfo,
 } from '../../lib/desktop';
 import { compressShopLogoFile } from '../../lib/image-upload';
@@ -88,6 +94,8 @@ function DesktopSettingsSection() {
   const [loadingPrinters, setLoadingPrinters] = useState(false);
   const [serverUrl, setServerUrl] = useState(() => getDesktopServerUrl());
   const [testingServer, setTestingServer] = useState(false);
+  const [autostart, setAutostart] = useState(false);
+  const [prefs, setPrefs] = useState<DesktopWindowPrefs>(() => loadDesktopWindowPrefs());
 
   const refreshPrinters = async () => {
     setLoadingPrinters(true);
@@ -101,8 +109,35 @@ function DesktopSettingsSection() {
 
   useEffect(() => {
     void getDesktopInfo().then(setDesktopInfo);
+    void getDesktopAutostart().then(setAutostart);
     void refreshPrinters();
+
+    const onPrefsSync = (e: Event) => {
+      const next = (e as CustomEvent<DesktopWindowPrefs>).detail;
+      if (next) setPrefs(next);
+    };
+    window.addEventListener('rasoios:desktop-prefs-changed', onPrefsSync);
+    return () => window.removeEventListener('rasoios:desktop-prefs-changed', onPrefsSync);
   }, []);
+
+  const handleToggleAutostart = async (next: boolean) => {
+    const applied = await setDesktopAutostart(next);
+    setAutostart(applied);
+    addToast({
+      type: 'success',
+      title: applied ? 'Auto-start Enabled' : 'Auto-start Disabled',
+      description: applied
+        ? 'RestoCraft will launch automatically when Windows starts.'
+        : 'RestoCraft will no longer launch automatically on boot.',
+    });
+  };
+
+  const handleUpdatePrefs = async (updater: (prev: DesktopWindowPrefs) => DesktopWindowPrefs) => {
+    const next = updater(prefs);
+    setPrefs(next);
+    saveDesktopWindowPrefs(next);
+    await setDesktopHighPerformance(next.highPerformanceMode);
+  };
 
   const handleSaveServerUrl = async () => {
     const normalized = setDesktopServerUrl(serverUrl);
@@ -152,7 +187,32 @@ function DesktopSettingsSection() {
       </div>
 
       <div className={`${SECTION_CARD_CLASS} p-5 space-y-5`}>
-        <div>
+        <div className="divide-y divide-stone-100 dark:divide-stone-800">
+          <ToggleSwitch
+            checked={autostart}
+            onChange={(next) => void handleToggleAutostart(next)}
+            label="Launch automatically on Windows startup"
+            description="Automatically start RestoCraft Desktop as soon as your computer turns on."
+          />
+          <ToggleSwitch
+            checked={prefs.backgroundSyncTray}
+            onChange={(next) =>
+              void handleUpdatePrefs((prev) => ({ ...prev, backgroundSyncTray: next }))
+            }
+            label="Background sync & tray notifications"
+            description="Keep Socket.IO order sync and native Windows notifications active in the system tray when closed."
+          />
+          <ToggleSwitch
+            checked={prefs.highPerformanceMode}
+            onChange={(next) =>
+              void handleUpdatePrefs((prev) => ({ ...prev, highPerformanceMode: next }))
+            }
+            label="High Performance Mode (CPU & GPU Boost)"
+            description="Prioritize RestoCraft CPU scheduling and GPU acceleration for smooth POS & KDS responsiveness without affecting OS stability."
+          />
+        </div>
+
+        <div className="border-t border-stone-100 dark:border-stone-800 pt-4">
           <label className={LABEL_CLASS}>Backend Server URL</label>
           <div className="flex flex-col sm:flex-row gap-2">
             <input

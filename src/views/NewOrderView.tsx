@@ -1477,27 +1477,41 @@ export function NewOrderView({
                   </div>
                 )}
 
-                <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-200/60 dark:bg-stone-800/80">
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200/80 dark:border-stone-700/60">
                   {(
                     [
-                      { value: 'normal', label: 'Normal' },
-                      { value: 'high', label: 'High Priority' },
-                      { value: 'vip', label: 'VIP' },
+                      { value: 'normal', label: 'Normal', dot: 'bg-stone-400' },
+                      { value: 'high', label: 'High Priority', dot: 'bg-amber-500' },
+                      { value: 'vip', label: 'VIP', dot: 'bg-rose-500' },
                     ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setPriority(opt.value)}
-                      className={`flex-1 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                        priority === opt.value
-                          ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
-                          : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                  ).map((opt) => {
+                    const active = priority === opt.value;
+                    const activeClass =
+                      opt.value === 'high'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : opt.value === 'vip'
+                        ? 'bg-stone-900 dark:bg-amber-700 text-white shadow-xs'
+                        : 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs';
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setPriority(opt.value)}
+                        className={`h-8 px-2 text-[11px] font-semibold rounded-lg transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
+                          active
+                            ? activeClass
+                            : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-white/50 dark:hover:bg-stone-900/40'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            active ? 'bg-white/90' : opt.dot
+                          }`}
+                        />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <input

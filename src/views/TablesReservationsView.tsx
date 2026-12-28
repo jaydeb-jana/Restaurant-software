@@ -104,6 +104,9 @@ export function TablesReservationsView({
   const [deletingTable, setDeletingTable] = useState<DiningTable | null>(null);
   const [deletingTableInFlight, setDeletingTableInFlight] = useState(false);
 
+  // Inspect Table Modal (shows live seated count on click)
+  const [inspectingTable, setInspectingTable] = useState<DiningTable | null>(null);
+
   // Active 3-dots dropdown menu key (e.g. "zone-1" or "table-12")
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
 
@@ -1056,19 +1059,25 @@ export function TablesReservationsView({
                           )}
                         </div>
 
-                        {/* Subtle Dotted Architectural Table Blueprint Stage */}
-                        <div className="rounded-xl bg-stone-50/70 dark:bg-stone-950/45 bg-[radial-gradient(#e7e5e4_1px,transparent_1px)] dark:bg-[radial-gradient(#2c2825_1px,transparent_1px)] [background-size:14px_14px] px-3 py-5 flex items-center justify-center min-h-[136px] overflow-hidden">
+                        {/* Subtle Dotted Architectural Table Blueprint Stage (click to view live seated guests) */}
+                        <button
+                          type="button"
+                          onClick={() => setInspectingTable(table)}
+                          aria-label={`View seated guests for ${displayName}`}
+                          data-testid={`table-inspect-btn-${table.id}`}
+                          className="w-full rounded-xl bg-stone-50/70 hover:bg-stone-100/80 dark:bg-stone-950/45 dark:hover:bg-stone-900/60 bg-[radial-gradient(#e7e5e4_1px,transparent_1px)] dark:bg-[radial-gradient(#2c2825_1px,transparent_1px)] [background-size:14px_14px] px-3 py-5 flex items-center justify-center min-h-[136px] overflow-hidden cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+                        >
                           <div className="transition-transform duration-200 ease-out group-hover:scale-[1.03]">
                             <TableVisual
                               shape={table.shape}
                               tableNumber={table.tableNumber}
                               capacity={table.capacity}
-                              occupiedSeats={tableOccupancyMap.get(table.id) ?? 0}
-                              tableStatus={table.status}
+                              occupiedSeats={0}
+                              tableStatus="available"
                               size="card"
                             />
                           </div>
-                        </div>
+                        </button>
 
                         {/* Minimal Balanced Action Footer */}
                         <div className="flex items-center gap-2">
@@ -1865,6 +1874,113 @@ export function TablesReservationsView({
             </div>
           </div>
         )}
+      </ModalDialog>
+
+      {/* Inspect Table Modal (shows live seated guests count on click) */}
+      <ModalDialog
+        open={Boolean(inspectingTable)}
+        onClose={() => setInspectingTable(null)}
+        title={inspectingTable ? formatTableDisplayName(inspectingTable.tableNumber) : 'Table Details'}
+        subtitle={inspectingTable ? inspectingTable.zone : undefined}
+        maxWidth="max-w-md"
+      >
+        {inspectingTable && (() => {
+          const liveGuests =
+            inspectingTable.status === 'occupied'
+              ? Math.max(0, inspectingTable.currentGuests || 0)
+              : 0;
+          const cap = Math.max(1, inspectingTable.capacity || 4);
+          const displayStatus =
+            inspectingTable.status === 'occupied'
+              ? 'Occupied'
+              : inspectingTable.status === 'needs_cleaning'
+              ? 'Needs Cleaning'
+              : inspectingTable.status === 'reserved'
+              ? 'Reserved'
+              : 'Available';
+          const statusClass =
+            inspectingTable.status === 'occupied'
+              ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+              : inspectingTable.status === 'needs_cleaning'
+              ? 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800'
+              : inspectingTable.status === 'reserved'
+              ? 'bg-violet-50 text-violet-800 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800'
+              : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800';
+
+          return (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-stone-50/70 dark:bg-stone-950/45 bg-[radial-gradient(#e7e5e4_1px,transparent_1px)] dark:bg-[radial-gradient(#2c2825_1px,transparent_1px)] [background-size:14px_14px] px-4 py-6 flex items-center justify-center">
+                <TableVisual
+                  shape={inspectingTable.shape}
+                  tableNumber={inspectingTable.tableNumber}
+                  capacity={cap}
+                  occupiedSeats={liveGuests}
+                  tableStatus={inspectingTable.status}
+                  size="preview"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#141A21] p-3">
+                  <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                    Currently Seated
+                  </div>
+                  <div className="mt-1 text-lg font-bold font-mono-num text-stone-900 dark:text-stone-100">
+                    {liveGuests} <span className="text-xs font-medium text-stone-400">/ {cap}</span>
+                  </div>
+                  <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                    {liveGuests === 0
+                      ? 'Table is currently empty'
+                      : `${liveGuests} guest${liveGuests === 1 ? '' : 's'} seated now`}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#141A21] p-3">
+                  <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                    Current Status
+                  </div>
+                  <div className="mt-1.5">
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold ${statusClass}`}>
+                      {displayStatus}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-1.5">
+                    Capacity: {cap} seats
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = inspectingTable;
+                    setInspectingTable(null);
+                    handleOpenQr(target);
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 text-xs font-semibold"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>Table QR</span>
+                </button>
+                {canManageTables && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = inspectingTable;
+                      setInspectingTable(null);
+                      openEditTableModal(target);
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Table</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </ModalDialog>
     </div>
   );

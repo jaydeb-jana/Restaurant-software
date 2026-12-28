@@ -297,6 +297,7 @@ export function NewOrderView({
   const [showGuestSection, setShowGuestSection] = useState(false);
   const [showDiscountSection, setShowDiscountSection] = useState(false);
   const [tableModalOpen, setTableModalOpen] = useState(false);
+  const [draftTableId, setDraftTableId] = useState<number | null>(null);
   const [pendingPlaceAfterTableModal, setPendingPlaceAfterTableModal] = useState(false);
   const [tableZoneFilter, setTableZoneFilter] = useState<string>('all');
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
@@ -1038,6 +1039,7 @@ export function NewOrderView({
       return;
     }
     if (orderType === 'dine_in' && !selectedTableId) {
+      setDraftTableId(null);
       setPendingPlaceAfterTableModal(true);
       setTableModalOpen(true);
       return;
@@ -1102,7 +1104,11 @@ export function NewOrderView({
         {orderType === 'dine_in' && (
           <button
             type="button"
-            onClick={() => setTableModalOpen(true)}
+            onClick={() => {
+              setDraftTableId(selectedTableId);
+              setPendingPlaceAfterTableModal(false);
+              setTableModalOpen(true);
+            }}
             data-testid="new-order-select-table-btn"
             className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-all ${
               selectedTable
@@ -2544,10 +2550,10 @@ export function NewOrderView({
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                       {group.tables.map((tbl) => {
-                        const isSelected = selectedTableId === tbl.id;
+                        const isSelected = draftTableId === tbl.id;
                         const statusMeta = getTableStatusText(tbl.status);
                         const cardTone = isSelected
-                          ? 'border-amber-700 bg-amber-50/90 dark:bg-amber-950/40 ring-1 ring-amber-700/20'
+                          ? 'border-amber-700 bg-amber-50/90 dark:bg-amber-950/40 ring-2 ring-amber-700/25'
                           : tbl.status === 'available'
                           ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/35 dark:bg-emerald-950/15 hover:border-emerald-400 dark:hover:border-emerald-700'
                           : tbl.status === 'occupied'
@@ -2567,15 +2573,9 @@ export function NewOrderView({
                           <button
                             key={tbl.id}
                             type="button"
-                            onClick={() => {
-                              setSelectedTableId(tbl.id);
-                              setValidationError('');
-                              setTableModalOpen(false);
-                              if (pendingPlaceAfterTableModal) {
-                                setPendingPlaceAfterTableModal(false);
-                                proceedPlaceOrder(tbl.id);
-                              }
-                            }}
+                            onClick={() =>
+                              setDraftTableId((prev) => (prev === tbl.id ? null : tbl.id))
+                            }
                             data-testid={`pick-table-${tbl.id}`}
                             className={`p-3 rounded-xl border text-left transition-all space-y-2 ${cardTone}`}
                           >
@@ -2607,27 +2607,78 @@ export function NewOrderView({
                   </div>
                 ))}
               </div>
-              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between gap-3">
-                <span className="text-[11px] text-stone-500 dark:text-stone-400">
-                  Table assignment is optional for Dine-In orders.
-                </span>
-                <button
-                  type="button"
-                  data-testid="pick-no-table-btn"
-                  onClick={() => {
-                    setSelectedTableId(null);
-                    setValidationError('');
-                    setTableModalOpen(false);
-                    if (pendingPlaceAfterTableModal) {
-                      setPendingPlaceAfterTableModal(false);
-                      proceedPlaceOrder(null);
-                    }
-                  }}
-                  className="px-3.5 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 whitespace-nowrap transition-colors"
-                >
-                  Continue without table
-                </button>
-              </div>
+              {(() => {
+                const draftTable = tables.find((t) => t.id === draftTableId) || null;
+                return (
+                  <div className="pt-3 border-t border-stone-200/80 dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 text-xs text-stone-600 dark:text-stone-300">
+                      {draftTable ? (
+                        <>
+                          <span>
+                            Selected:{' '}
+                            <strong className="font-semibold text-stone-900 dark:text-stone-100">
+                              {formatTableDisplayName(draftTable.tableNumber)}
+                            </strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDraftTableId(null)}
+                            className="text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline"
+                          >
+                            Clear
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                          No table selected — optional for Dine-In
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 justify-end">
+                      {draftTable && (
+                        <button
+                          type="button"
+                          data-testid="pick-no-table-btn"
+                          onClick={() => {
+                            setSelectedTableId(null);
+                            setDraftTableId(null);
+                            setValidationError('');
+                            setTableModalOpen(false);
+                            if (pendingPlaceAfterTableModal) {
+                              setPendingPlaceAfterTableModal(false);
+                              proceedPlaceOrder(null);
+                            }
+                          }}
+                          className="h-9 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 whitespace-nowrap transition-colors"
+                        >
+                          Without Table
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="table-modal-continue-btn"
+                        onClick={() => {
+                          setSelectedTableId(draftTableId);
+                          setValidationError('');
+                          setTableModalOpen(false);
+                          if (pendingPlaceAfterTableModal) {
+                            setPendingPlaceAfterTableModal(false);
+                            proceedPlaceOrder(draftTableId);
+                          }
+                        }}
+                        className="h-9 px-4 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs transition-colors"
+                      >
+                        <span>
+                          {draftTable
+                            ? `Continue (${formatTableDisplayName(draftTable.tableNumber)})`
+                            : 'Continue without table'}
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
         </div>

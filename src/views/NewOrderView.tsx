@@ -265,8 +265,15 @@ export function NewOrderView({
     phone: string;
     email: string;
     walletBalanceInr: number;
+    loyaltyPoints?: number;
+    totalSpentInr?: number;
     orderCount: number;
     membershipTier: string;
+    preferences?: string;
+    birthday?: string;
+    accessStatus?: string;
+    lastOrderAt?: string | null;
+    lastOrderTotalInr?: number | null;
   } | null>(null);
   const [customerLookupStatus, setCustomerLookupStatus] = useState<
     'idle' | 'loading' | 'found' | 'not_found'
@@ -571,8 +578,15 @@ export function NewOrderView({
           phone: string;
           email: string;
           walletBalanceInr: number;
+          loyaltyPoints?: number;
+          totalSpentInr?: number;
           orderCount: number;
           membershipTier: string;
+          preferences?: string;
+          birthday?: string;
+          accessStatus?: string;
+          lastOrderAt?: string | null;
+          lastOrderTotalInr?: number | null;
         } | null;
       }>(`/api/pos/customers/lookup?phone=${encodeURIComponent(cleaned)}`);
       if (res.found && res.customer) {
@@ -1335,46 +1349,92 @@ export function NewOrderView({
                 {matchedCustomer && customerLookupStatus === 'found' ? (
                   <div
                     data-testid="new-order-customer-found-card"
-                    className="rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2.5 flex items-start justify-between gap-2"
+                    className="rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-3 space-y-2.5"
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span className="truncate">{matchedCustomer.fullName}</span>
-                      </div>
-                      <div className="text-[11px] text-stone-600 dark:text-stone-400">
-                        {matchedCustomer.membershipTier} · {matchedCustomer.orderCount} order
-                        {matchedCustomer.orderCount === 1 ? '' : 's'}
-                        {matchedCustomer.walletBalanceInr > 0
-                          ? ` · Wallet ${formatInr(matchedCustomer.walletBalanceInr)}`
-                          : ''}
-                      </div>
-                      {matchedCustomer.email && (
-                        <div className="text-[10.5px] text-stone-500 dark:text-stone-400 truncate">
-                          {matchedCustomer.email}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-xs font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-1.5 flex-wrap">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span className="truncate">{matchedCustomer.fullName}</span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                            {matchedCustomer.membershipTier}
+                          </span>
                         </div>
-                      )}
+                        <div className="text-[11px] text-stone-600 dark:text-stone-400 font-mono-num truncate">
+                          {matchedCustomer.phone}
+                          {matchedCustomer.email ? ` · ${matchedCustomer.email}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMatchedCustomer(null);
+                          setCustomerPhone('');
+                          setCustomerName('');
+                          setCustomerLookupStatus('idle');
+                        }}
+                        className="text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap shrink-0"
+                      >
+                        Change
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMatchedCustomer(null);
-                        setCustomerPhone('');
-                        setCustomerName('');
-                        setCustomerLookupStatus('idle');
-                      }}
-                      className="text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap shrink-0"
-                    >
-                      Change
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {customerLookupStatus === 'not_found' && (
-                      <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                        No existing account found for this number. Enter customer name below.
-                      </p>
+
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <div className="rounded-lg bg-white/85 dark:bg-stone-900/70 border border-emerald-200/60 dark:border-emerald-900/40 px-2 py-1.5">
+                        <div className="text-[9.5px] text-stone-500 dark:text-stone-400">Orders</div>
+                        <div className="text-xs font-bold font-mono-num text-stone-900 dark:text-stone-100">
+                          {matchedCustomer.orderCount}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white/85 dark:bg-stone-900/70 border border-emerald-200/60 dark:border-emerald-900/40 px-2 py-1.5">
+                        <div className="text-[9.5px] text-stone-500 dark:text-stone-400">Spent</div>
+                        <div className="text-xs font-bold font-mono-num text-stone-900 dark:text-stone-100 truncate">
+                          {formatInr(matchedCustomer.totalSpentInr || 0)}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white/85 dark:bg-stone-900/70 border border-emerald-200/60 dark:border-emerald-900/40 px-2 py-1.5">
+                        <div className="text-[9.5px] text-stone-500 dark:text-stone-400">Points</div>
+                        <div className="text-xs font-bold font-mono-num text-amber-700 dark:text-amber-400">
+                          {matchedCustomer.loyaltyPoints || 0}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white/85 dark:bg-stone-900/70 border border-emerald-200/60 dark:border-emerald-900/40 px-2 py-1.5">
+                        <div className="text-[9.5px] text-stone-500 dark:text-stone-400">Wallet</div>
+                        <div className="text-xs font-bold font-mono-num text-emerald-700 dark:text-emerald-400 truncate">
+                          {formatInr(matchedCustomer.walletBalanceInr || 0)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {(matchedCustomer.lastOrderAt || matchedCustomer.preferences || matchedCustomer.birthday) && (
+                      <div className="pt-1 border-t border-emerald-200/60 dark:border-emerald-900/40 text-[10.5px] text-stone-600 dark:text-stone-400 space-y-0.5">
+                        {matchedCustomer.lastOrderAt && (
+                          <div className="font-mono-num">
+                            Last order:{' '}
+                            {new Date(matchedCustomer.lastOrderAt).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                            {matchedCustomer.lastOrderTotalInr != null
+                              ? ` (${formatInr(matchedCustomer.lastOrderTotalInr)})`
+                              : ''}
+                          </div>
+                        )}
+                        {matchedCustomer.preferences && (
+                          <div className="truncate">Pref: {matchedCustomer.preferences}</div>
+                        )}
+                        {matchedCustomer.birthday && (
+                          <div>Birthday: {matchedCustomer.birthday}</div>
+                        )}
+                      </div>
                     )}
+                  </div>
+                ) : customerLookupStatus === 'not_found' ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                      No existing account found. Enter customer name below:
+                    </p>
                     <input
                       type="text"
                       value={customerName}
@@ -1385,7 +1445,7 @@ export function NewOrderView({
                       className="w-full h-10 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
                     />
                   </div>
-                )}
+                ) : null}
 
                 <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-200/60 dark:bg-stone-800/80">
                   {(

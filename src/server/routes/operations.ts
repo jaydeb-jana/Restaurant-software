@@ -5551,8 +5551,13 @@ operationsRouter.get('/pos/customers/lookup', async (req: AuthedRequest, res) =>
         phone: customers.phone,
         email: customers.email,
         walletBalanceInr: customers.walletBalanceInr,
+        loyaltyPoints: customers.loyaltyPoints,
+        totalSpentInr: customers.totalSpentInr,
         orderCount: customers.orderCount,
         membershipTier: customers.membershipTier,
+        preferences: customers.preferences,
+        birthday: customers.birthday,
+        accessStatus: customers.accessStatus,
       })
       .from(customers)
       .where(
@@ -5572,6 +5577,16 @@ operationsRouter.get('/pos/customers/lookup', async (req: AuthedRequest, res) =>
       return res.json({ found: false, customer: null });
     }
 
+    const [latestOrder] = await db
+      .select({
+        createdAt: orders.createdAt,
+        totalInr: orders.totalInr,
+      })
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), eq(orders.customerId, match.id)))
+      .orderBy(desc(orders.createdAt))
+      .limit(1);
+
     return res.json({
       found: true,
       customer: {
@@ -5580,8 +5595,15 @@ operationsRouter.get('/pos/customers/lookup', async (req: AuthedRequest, res) =>
         phone: match.phone,
         email: match.email,
         walletBalanceInr: roundInr(Number(match.walletBalanceInr || 0)),
+        loyaltyPoints: Number(match.loyaltyPoints || 0),
+        totalSpentInr: roundInr(Number(match.totalSpentInr || 0)),
         orderCount: Number(match.orderCount || 0),
         membershipTier: match.membershipTier || 'Bronze',
+        preferences: match.preferences || '',
+        birthday: match.birthday || '',
+        accessStatus: match.accessStatus || 'active',
+        lastOrderAt: latestOrder?.createdAt ? new Date(latestOrder.createdAt).toISOString() : null,
+        lastOrderTotalInr: latestOrder?.totalInr != null ? roundInr(Number(latestOrder.totalInr)) : null,
       },
     });
   } catch (error) {

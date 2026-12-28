@@ -278,6 +278,7 @@ export function NewOrderView({
   const [customerLookupStatus, setCustomerLookupStatus] = useState<
     'idle' | 'loading' | 'found' | 'not_found'
   >('idle');
+  const [manualNameOnly, setManualNameOnly] = useState(false);
   const [priority, setPriority] = useState<'normal' | 'high' | 'vip'>('normal');
   const [orderNotes, setOrderNotes] = useState('');
   const [couponCode, setCouponCode] = useState('');
@@ -913,6 +914,7 @@ export function NewOrderView({
     setCustomerPhone('');
     setMatchedCustomer(null);
     setCustomerLookupStatus('idle');
+    setManualNameOnly(false);
     setPriority('normal');
     setOrderNotes('');
     setCouponCode('');
@@ -1372,6 +1374,7 @@ export function NewOrderView({
                           setCustomerPhone('');
                           setCustomerName('');
                           setCustomerLookupStatus('idle');
+                          setManualNameOnly(false);
                         }}
                         className="text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap shrink-0"
                       >
@@ -1430,11 +1433,27 @@ export function NewOrderView({
                       </div>
                     )}
                   </div>
-                ) : customerLookupStatus === 'not_found' ? (
+                ) : customerLookupStatus === 'not_found' || manualNameOnly ? (
                   <div className="space-y-1.5">
-                    <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                      No existing account found. Enter customer name below:
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                        {customerLookupStatus === 'not_found'
+                          ? 'No existing account found. Enter customer name:'
+                          : 'Continue with customer name only:'}
+                      </p>
+                      {manualNameOnly && customerLookupStatus !== 'not_found' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManualNameOnly(false);
+                            setCustomerName('');
+                          }}
+                          className="text-[11px] font-medium text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 whitespace-nowrap"
+                        >
+                          Hide
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={customerName}
@@ -1445,7 +1464,18 @@ export function NewOrderView({
                       className="w-full h-10 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
                     />
                   </div>
-                ) : null}
+                ) : (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      data-testid="new-order-name-only-btn"
+                      onClick={() => setManualNameOnly(true)}
+                      className="text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline"
+                    >
+                      No phone number? Continue with name
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-200/60 dark:bg-stone-800/80">
                   {(

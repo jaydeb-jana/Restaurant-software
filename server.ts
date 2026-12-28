@@ -85,6 +85,7 @@ async function startServer() {
       (origin === 'http://tauri.localhost' ||
         origin === 'https://tauri.localhost' ||
         origin === 'tauri://localhost' ||
+        origin === 'capacitor://localhost' ||
         /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin))
     ) {
       res.setHeader('Access-Control-Allow-Origin', origin);

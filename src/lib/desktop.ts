@@ -1,3 +1,9 @@
+import {
+  getMobileSocketServerUrl,
+  isCapacitorMobile,
+  openMobileExternalUrl,
+} from './mobile';
+
 export interface DesktopInfo {
   appName: string;
   appVersion: string;
@@ -84,7 +90,8 @@ export function resolveDesktopUrl(input: string): string {
 }
 
 export function getSocketServerUrl(): string | undefined {
-  return shouldRewriteDesktopApiUrl() ? getDesktopServerUrl() : undefined;
+  if (shouldRewriteDesktopApiUrl()) return getDesktopServerUrl();
+  return getMobileSocketServerUrl();
 }
 
 export async function toggleDesktopFullscreen(): Promise<boolean> {
@@ -146,6 +153,10 @@ export async function openExternalUrl(url: string): Promise<void> {
     } catch {
       // fallback to window.open
     }
+  }
+  if (isCapacitorMobile()) {
+    const opened = await openMobileExternalUrl(url);
+    if (opened) return;
   }
   window.open(url, '_blank', 'noopener,noreferrer');
 }

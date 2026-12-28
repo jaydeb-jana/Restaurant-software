@@ -12,6 +12,7 @@ import {
   isTauriDesktop,
   notifyDesktop,
 } from './lib/desktop';
+import { isCapacitorMobile, notifyMobile } from './lib/mobile';
 import { useAppStore } from './store/useAppStore';
 import { AppShell } from './components/layout/AppShell';
 import { DesktopTitlebar } from './components/layout/DesktopTitlebar';
@@ -417,6 +418,12 @@ function AuthenticatedWorkspace() {
 
       if (isTauriDesktop()) {
         void notifyDesktop(
+          `New Order #${incoming.orderNumber || incoming.id || ''}`,
+          `${(incoming.orderType === 'dine_in' || incoming.orderType === 'qr_table') && incoming.tableNumber ? `Table ${incoming.tableNumber}` : incoming.customerName || 'Guest'} • ${formatInr(Number(incoming.totalInr || 0))}`,
+          { critical: true }
+        );
+      } else if (isCapacitorMobile()) {
+        void notifyMobile(
           `New Order #${incoming.orderNumber || incoming.id || ''}`,
           `${(incoming.orderType === 'dine_in' || incoming.orderType === 'qr_table') && incoming.tableNumber ? `Table ${incoming.tableNumber}` : incoming.customerName || 'Guest'} • ${formatInr(Number(incoming.totalInr || 0))}`,
           { critical: true }

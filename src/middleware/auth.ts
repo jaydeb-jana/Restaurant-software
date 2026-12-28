@@ -225,7 +225,10 @@ export function setSessionCookie(req: Request, res: Response, token: string) {
   if (
     origin === 'http://tauri.localhost' ||
     origin === 'https://tauri.localhost' ||
-    origin === 'tauri://localhost'
+    origin === 'tauri://localhost' ||
+    origin === 'capacitor://localhost' ||
+    origin === 'https://localhost' ||
+    origin === 'http://localhost'
   ) {
     res.setHeader('X-Rasoi-Session', token);
   }

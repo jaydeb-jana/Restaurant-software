@@ -357,3 +357,25 @@ textarea:not([data-no-autogrow="true"]) {
   overflow-y: hidden;
   resize: none;
 }
+
+/* Capacitor Mobile Native Shell Ergonomics */
+html.rc-mobile,
+html.rc-mobile body {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  overscroll-behavior-y: contain;
+}
+
+html.rc-mobile body {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+html.rc-mobile input,
+html.rc-mobile textarea,
+html.rc-mobile [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}

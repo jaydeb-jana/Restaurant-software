@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RestoCraft</string>
+    <string name="title_activity_main">RestoCraft</string>
+    <string name="package_name">com.restocraft.mobile</string>
+    <string name="custom_url_scheme">com.restocraft.mobile</string>
+</resources>

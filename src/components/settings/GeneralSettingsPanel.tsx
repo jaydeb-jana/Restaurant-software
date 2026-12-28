@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, Loader2, Lock, Monitor, Printer, RefreshCw, Store, Trash2, Upload, User } from 'lucide-react';
+import { Check, Loader2, Lock, Monitor, Printer, RefreshCw, Smartphone, Store, Trash2, Upload, User } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import {
   getDesktopAutostart,
@@ -18,6 +18,14 @@ import {
   type DesktopWindowPrefs,
   type SystemPrinterInfo,
 } from '../../lib/desktop';
+import {
+  getMobileInfo,
+  getMobileServerUrl,
+  hapticNotification,
+  isCapacitorMobile,
+  setMobileServerUrl,
+  type MobileInfo,
+} from '../../lib/mobile';
 import { compressShopLogoFile } from '../../lib/image-upload';
 import { formatInr, roundInr } from '../../lib/restaurant-engine';
 import { useAppStore } from '../../store/useAppStore';
@@ -280,6 +288,91 @@ function DesktopSettingsSection() {
               ))}
             </ul>
           )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function MobileSettingsSection() {
+  const addToast = useAppStore((s) => s.addToast);
+  const [mobileInfo, setMobileInfo] = useState<MobileInfo | null>(null);
+  const [serverUrl, setServerUrl] = useState(() => getMobileServerUrl());
+  const [testingServer, setTestingServer] = useState(false);
+
+  useEffect(() => {
+    void getMobileInfo().then(setMobileInfo);
+  }, []);
+
+  const handleSaveServerUrl = async () => {
+    const normalized = setMobileServerUrl(serverUrl);
+    setServerUrl(normalized);
+    setTestingServer(true);
+    try {
+      const res = await fetch(`${normalized}/api/health`);
+      if (res.ok) {
+        void hapticNotification('success');
+        addToast({
+          type: 'success',
+          title: 'Mobile Server Connected',
+          description: `Connected to ${normalized}`,
+        });
+      } else {
+        addToast({
+          type: 'info',
+          title: 'Server Saved',
+          description: `Saved ${normalized} (health check returned ${res.status})`,
+        });
+      }
+    } catch {
+      void hapticNotification('warning');
+      addToast({
+        type: 'info',
+        title: 'Server Saved',
+        description: `Saved ${normalized}, but server is currently unreachable.`,
+      });
+    } finally {
+      setTestingServer(false);
+    }
+  };
+
+  return (
+    <section className={SECTION_GRID_CLASS}>
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+          <Smartphone className="w-4 h-4 text-amber-700 dark:text-amber-500" />
+          <span>Mobile App Connection</span>
+        </h3>
+        <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+          Configure your RestoCraft backend server URL for Android and iOS live order sync.
+        </p>
+        {mobileInfo && (
+          <p className="text-[11px] text-stone-400 dark:text-stone-500 pt-1">
+            v{mobileInfo.appVersion} ({mobileInfo.build}) • Capacitor ({mobileInfo.platform})
+          </p>
+        )}
+      </div>
+
+      <div className={`${SECTION_CARD_CLASS} p-5 space-y-4`}>
+        <div>
+          <label className={LABEL_CLASS}>Backend Server URL</label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={serverUrl}
+              onChange={(e) => setServerUrl(e.target.value)}
+              placeholder="https://arventaventures.online"
+              className={INPUT_CLASS}
+            />
+            <button
+              type="button"
+              disabled={testingServer}
+              onClick={() => void handleSaveServerUrl()}
+              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-100 whitespace-nowrap h-10 cursor-pointer disabled:opacity-50"
+            >
+              {testingServer ? 'Testing...' : 'Save & Test'}
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -1022,6 +1115,7 @@ export function GeneralSettingsPanel({
       </section>
 
       {isTauriDesktop() && <DesktopSettingsSection />}
+      {isCapacitorMobile() && <MobileSettingsSection />}
 
       {/* Clean Footer Action Bar */}
       <div className="border-t border-stone-200/80 dark:border-stone-800/80 pt-5 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 lg:pl-[280px] xl:pl-[320px]">

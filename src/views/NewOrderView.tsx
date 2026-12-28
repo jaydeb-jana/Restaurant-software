@@ -1026,11 +1026,6 @@ export function NewOrderView({
       setValidationError('Add at least one menu item to place an order.');
       return;
     }
-    if (orderType === 'dine_in' && !selectedTableId) {
-      setValidationError('Select a table before placing a dine-in order.');
-      setTableModalOpen(true);
-      return;
-    }
     if (paymentChoice === 'upi' && effectiveCollectAmount > 0 && !upiPaymentConfirmed) {
       setUpiQrModalOpen(true);
       return;
@@ -1116,7 +1111,7 @@ export function NewOrderView({
                 <span className="block text-[11px] text-stone-500 dark:text-stone-400 truncate">
                   {selectedTable
                     ? `${selectedTable.zone} · ${selectedTable.capacity} seats`
-                    : 'Required for Dine-In orders'}
+                    : 'Optional · tap to assign a table'}
                 </span>
               </span>
             </span>
@@ -2592,6 +2587,23 @@ export function NewOrderView({
                     </div>
                   </div>
                 ))}
+              </div>
+              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between gap-3">
+                <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                  Table assignment is optional for Dine-In orders.
+                </span>
+                <button
+                  type="button"
+                  data-testid="pick-no-table-btn"
+                  onClick={() => {
+                    setSelectedTableId(null);
+                    setValidationError('');
+                    setTableModalOpen(false);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 whitespace-nowrap transition-colors"
+                >
+                  Continue without table
+                </button>
               </div>
             </>
           )}

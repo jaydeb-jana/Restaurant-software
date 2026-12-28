@@ -282,17 +282,14 @@ export function DesktopTitlebar() {
         className="fixed top-0 inset-x-0 z-[9999] h-9 flex items-center justify-between bg-[#F4F1EA] dark:bg-[#0D1117] border-b border-stone-200/80 dark:border-stone-800/80 select-none"
       >
         {/* Left: Brand Mark & Live Desktop Pill */}
-        <div data-tauri-drag-region className="flex items-center gap-2.5 pl-3 min-w-0">
-          <div
+        <div data-tauri-drag-region className="flex items-center gap-2 pl-3 min-w-0">
+          <img
             data-tauri-drag-region
-            className="w-5 h-5 rounded-md bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-700/80 shadow-xs p-0.5 flex items-center justify-center shrink-0"
-          >
-            <img
-              src="/assets/aistudio/file_000000001ae48208871448b294b2d1f3_e81cf945.png"
-              alt="RestoCraft"
-              className="w-full h-full object-contain pointer-events-none"
-            />
-          </div>
+            src="/assets/aistudio/restocraft-mark.webp"
+            alt="RestoCraft"
+            draggable={false}
+            className="w-5 h-5 object-contain shrink-0 pointer-events-none select-none"
+          />
           <span
             data-tauri-drag-region
             className="font-display text-[13px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 pointer-events-none"

@@ -101,51 +101,15 @@
   border-radius: 9999px;
 }
 
-/* Native Desktop App feel (applied only inside Tauri desktop shell) */
+/* Native Desktop App feel (applied only inside Tauri desktop shell without altering site layout/styles) */
 html.rc-desktop,
 html.rc-desktop body {
   overscroll-behavior: none;
   touch-action: pan-x pan-y;
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: default;
-}
-
-html.rc-desktop:not(.rc-desktop-fullscreen) {
-  height: 100vh;
-  overflow: hidden;
 }
 
 html.rc-desktop:not(.rc-desktop-fullscreen) body {
-  height: 100vh;
   padding-top: 36px;
-  box-sizing: border-box;
-  overflow: hidden;
-}
-
-html.rc-desktop:not(.rc-desktop-fullscreen) #root {
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-html.rc-desktop:not(.rc-desktop-fullscreen) .h-screen {
-  height: 100% !important;
-}
-
-html.rc-desktop:not(.rc-desktop-fullscreen) .min-h-screen {
-  min-height: 100% !important;
-}
-
-html.rc-desktop input,
-html.rc-desktop textarea,
-html.rc-desktop [contenteditable="true"],
-html.rc-desktop .select-text,
-html.rc-desktop code,
-html.rc-desktop pre {
-  -webkit-user-select: text;
-  user-select: text;
-  cursor: text;
 }
 
 html.rc-desktop img,

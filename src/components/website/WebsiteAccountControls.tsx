@@ -13,6 +13,7 @@ import {
 } from '../../lib/qr-customer-auth';
 import {
   buildRestaurantWebsitePath,
+  sanitizeBrandHex,
   type PublicRestaurantSitePayload,
 } from '../../lib/restaurant-website';
 import { useAppStore } from '../../store/useAppStore';
@@ -320,6 +321,7 @@ export function WebsiteAccountControls({
   const effectiveCustomerName =
     historyData?.customer?.fullName || firebaseUser?.displayName || 'Guest';
 
+  const accent = sanitizeBrandHex(restaurant.brandColor);
   const buttonSurfaceClass = overDarkHero
     ? 'border-white/25 bg-white/10 hover:bg-white/20 text-white backdrop-blur-xs'
     : 'border-stone-200/90 bg-white hover:bg-stone-50 text-stone-900 shadow-[0_1px_2px_rgba(20,18,16,0.04)]';
@@ -336,9 +338,8 @@ export function WebsiteAccountControls({
           className={`inline-flex items-center justify-center gap-0.5 min-h-[38px] sm:min-h-[40px] px-2.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${buttonSurfaceClass}`}
         >
           <IndianRupee
-            className={`w-3.5 h-3.5 shrink-0 ${
-              overDarkHero ? 'text-amber-300' : 'text-amber-700'
-            }`}
+            className={`w-3.5 h-3.5 shrink-0 ${overDarkHero ? 'text-amber-300' : ''}`}
+            style={overDarkHero ? undefined : { color: accent }}
           />
           <span className="font-mono-num">{formatCompactRupeeBalance(walletBalanceInr)}</span>
         </button>
@@ -368,9 +369,8 @@ export function WebsiteAccountControls({
             />
           ) : (
             <User
-              className={`w-4 h-4 shrink-0 ${
-                overDarkHero ? 'text-white' : 'text-amber-700'
-              }`}
+              className={`w-4 h-4 shrink-0 ${overDarkHero ? 'text-white' : ''}`}
+              style={overDarkHero ? undefined : { color: accent }}
             />
           )}
           <span className="hidden xl:inline">Account</span>

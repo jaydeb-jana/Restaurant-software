@@ -518,19 +518,16 @@ superAdminRouter.post('/super-admin/tenants', async (req: AuthedRequest, res) =>
       .values({
         name: parsed.data.name,
         slug: resolvedSlug,
-        tagline: resolvedCity
-          ? `${resolvedCity} Culinary Hospitality`
-          : `${resolvedState} Culinary Hospitality`,
-        description:
-          parsed.data.description || `Official RestoCraft workspace for ${parsed.data.name}.`,
+        tagline: '',
+        description: parsed.data.description || '',
         logoUrl: parsed.data.logoUrl || '',
-        coverImageUrl: '/src/assets/images/hero_restaurant_interior_1796816384229.jpg',
+        coverImageUrl: '',
         brandColor: '#B45309',
         email: normalizedBusinessEmail,
         phone: parsed.data.businessPhone.trim(),
         address: resolvedAddress,
         gstin: parsed.data.gstin.toUpperCase(),
-        businessHours: parsed.data.businessHours || '11:00 AM – 11:30 PM',
+        businessHours: parsed.data.businessHours || '',
         currency: settings.defaultCurrency || 'INR',
         taxRatePercent: parsed.data.taxRatePercent,
         serviceChargePercent: 0,
@@ -538,10 +535,10 @@ superAdminRouter.post('/super-admin/tenants', async (req: AuthedRequest, res) =>
         planId: resolvedPlanId,
         billingCycle: parsed.data.billingCycle,
         trialEndsAt,
-        onlineOrderingEnabled: true,
-        deliveryChargeInr: 40,
+        onlineOrderingEnabled: false,
+        deliveryChargeInr: 0,
         loyaltyPointsPer100Inr: 0,
-        loyaltyRedeemValueInr: 1,
+        loyaltyRedeemValueInr: 0,
         socialLinksJson: initialSocial,
       })
       .returning();
@@ -551,45 +548,14 @@ superAdminRouter.post('/super-admin/tenants', async (req: AuthedRequest, res) =>
       .values({
         tenantId: createdTenant.id,
         slug: 'main-outlet',
-        name: `${resolvedCity || resolvedState} Main Outlet`,
+        name: resolvedCity || resolvedState ? `${resolvedCity || resolvedState} Main Outlet` : 'Main Outlet',
         city: resolvedCity || resolvedState,
         address: resolvedAddress,
         phone: parsed.data.businessPhone.trim(),
         managerName: parsed.data.ownerName,
-        openingHours: parsed.data.businessHours || '11:00 AM – 11:30 PM',
+        openingHours: parsed.data.businessHours || '',
       })
       .returning();
-
-    const prefix = createdTenant.slug.slice(0, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'R');
-    await db.insert(diningTables).values([
-      {
-        tenantId: createdTenant.id,
-        branchId: mainBranch.id,
-        tableNumber: 'T1',
-        zone: 'Main Hall',
-        capacity: 4,
-        status: 'available',
-        qrToken: `${prefix}-T1-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-      },
-      {
-        tenantId: createdTenant.id,
-        branchId: mainBranch.id,
-        tableNumber: 'T2',
-        zone: 'Main Hall',
-        capacity: 4,
-        status: 'available',
-        qrToken: `${prefix}-T2-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-      },
-      {
-        tenantId: createdTenant.id,
-        branchId: mainBranch.id,
-        tableNumber: 'T3',
-        zone: 'Window',
-        capacity: 2,
-        status: 'available',
-        qrToken: `${prefix}-T3-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-      },
-    ]);
 
     await db.insert(users).values({
       uid: `owner-${crypto.randomUUID()}`,

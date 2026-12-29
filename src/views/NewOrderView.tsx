@@ -1133,8 +1133,40 @@ export function NewOrderView({
         </div>
       </div>
 
-      {/* Spacious Scrollable Body: Table + Dishes + Customer + Coupon + Bill + Payment */}
+      {/* Spacious Scrollable Body: Order Type + Table + Dishes + Customer + Coupon + Bill + Payment */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-3.5 space-y-4">
+        {/* Order Type Segmented Control */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200/80 dark:border-stone-700/60 w-full">
+          {(
+            [
+              { value: 'dine_in', label: 'Dine-In', icon: UtensilsCrossed },
+              { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag },
+            ] as const
+          ).map((opt) => {
+            const Icon = opt.icon;
+            const active = orderType === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  setOrderType(opt.value);
+                  setValidationError('');
+                }}
+                data-testid={`order-type-${opt.value}`}
+                className={`h-9 inline-flex items-center justify-center gap-2 px-3 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                  active
+                    ? 'bg-amber-700 text-white shadow-[0_1px_2px_rgba(120,53,15,0.28)]'
+                    : 'text-stone-600 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-700/50 hover:text-stone-900 dark:hover:text-stone-100'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
         {orderType === 'dine_in' && (
           <button
             type="button"
@@ -1829,47 +1861,20 @@ export function NewOrderView({
             </div>
 
             {collectDiffInr > 0.01 && (
-              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-stone-500 dark:text-stone-400">
-                    Difference: <strong className="font-mono-num text-stone-800 dark:text-stone-200">{formatInr(collectDiffInr)}</strong>
-                  </span>
-                  {!upiPaymentConfirmed && (
-                    <button
-                      type="button"
-                      onClick={() => setCollectAmountInput('')}
-                      className="font-medium text-amber-700 dark:text-amber-400 hover:underline"
-                    >
-                      Reset full
-                    </button>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-stone-100 dark:bg-stone-800/90">
+              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-[11px]">
+                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                  Discount given:{' '}
+                  <strong className="font-mono-num">{formatInr(collectDiffInr)}</strong>
+                </span>
+                {!upiPaymentConfirmed && (
                   <button
                     type="button"
-                    disabled={upiPaymentConfirmed}
-                    onClick={() => setShortfallMode('waive')}
-                    className={`py-1 px-2 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-60 ${
-                      shortfallMode === 'waive'
-                        ? 'bg-white dark:bg-stone-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
-                        : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
-                    }`}
+                    onClick={() => setCollectAmountInput('')}
+                    className="font-medium text-amber-700 dark:text-amber-400 hover:underline"
                   >
-                    Waive &amp; Paid
+                    Reset full
                   </button>
-                  <button
-                    type="button"
-                    disabled={upiPaymentConfirmed}
-                    onClick={() => setShortfallMode('due')}
-                    className={`py-1 px-2 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-60 ${
-                      shortfallMode === 'due'
-                        ? 'bg-white dark:bg-stone-900 text-amber-700 dark:text-amber-400 shadow-xs'
-                        : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
-                    }`}
-                  >
-                    Keep {formatInr(collectDiffInr)} due
-                  </button>
-                </div>
+                )}
               </div>
             )}
 
@@ -1962,40 +1967,8 @@ export function NewOrderView({
 
         {/* Main 2-Column Workspace */}
         <div className="flex flex-col lg:flex-row gap-5 items-start lg:items-stretch lg:flex-1 lg:min-h-0">
-          {/* Left: Order Setup + Category Menu + Dish Grid */}
+          {/* Left: Category Menu + Dish Grid */}
           <div className="flex-1 min-w-0 w-full lg:h-full lg:overflow-y-auto lg:pr-1.5 space-y-4">
-            {/* Order Type Segmented Control */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200/80 dark:border-stone-700/60 w-full sm:max-w-[320px]">
-              {(
-                [
-                  { value: 'dine_in', label: 'Dine-In', icon: UtensilsCrossed },
-                  { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag },
-                ] as const
-              ).map((opt) => {
-                const Icon = opt.icon;
-                const active = orderType === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setOrderType(opt.value);
-                      setValidationError('');
-                    }}
-                    data-testid={`order-type-${opt.value}`}
-                    className={`h-9 inline-flex items-center justify-center gap-2 px-3 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
-                      active
-                        ? 'bg-amber-700 text-white shadow-[0_1px_2px_rgba(120,53,15,0.28)]'
-                        : 'text-stone-600 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-700/50 hover:text-stone-900 dark:hover:text-stone-100'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
             {/* Search + Dietary Filters */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
               <div className="relative flex-1 min-w-0">
@@ -2488,7 +2461,7 @@ export function NewOrderView({
                 {orderType === 'dine_in'
                   ? selectedTable
                     ? `${formatTableDisplayName(selectedTable.tableNumber)} · ${selectedTable.zone}`
-                    : 'Tap to select table & review'
+                    : 'Tap to review & choose order type'
                   : 'Takeaway order'}
               </div>
             </div>

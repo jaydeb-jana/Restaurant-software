@@ -150,6 +150,7 @@ export function ModalDialog({
   title,
   subtitle,
   children,
+  footer,
   maxWidth = 'max-w-lg',
 }: {
   open: boolean;
@@ -157,6 +158,7 @@ export function ModalDialog({
   title: string;
   subtitle?: string;
   children: React.ReactNode;
+  footer?: React.ReactNode;
   maxWidth?: string;
 }) {
   useEffect(() => {
@@ -171,7 +173,7 @@ export function ModalDialog({
   if (!open) return null;
   const dialogNode = (
     <div
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/60 backdrop-blur-[3px] no-print"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/65 no-print"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -186,7 +188,7 @@ export function ModalDialog({
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0" aria-hidden="true">
           <span className="w-10 h-1 rounded-full bg-stone-300/90 dark:bg-stone-700" />
         </div>
-        <div className="px-5 sm:px-6 pt-3 sm:pt-4 pb-3.5 sm:pb-4 border-b border-stone-100 dark:border-stone-800 flex items-start justify-between gap-4 shrink-0">
+        <div className="px-5 sm:px-6 pt-2.5 sm:pt-4 pb-3 sm:pb-3.5 border-b border-stone-100 dark:border-stone-800 flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <h3 className="font-display text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 break-words leading-snug">
               {title}
@@ -206,9 +208,18 @@ export function ModalDialog({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="px-5 sm:px-6 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:py-5 overflow-y-auto no-scrollbar">
+        <div
+          className={`relative z-0 flex-1 min-h-0 px-4 sm:px-6 pt-3.5 sm:pt-4 overflow-y-auto overscroll-contain no-scrollbar ${
+            footer ? 'pb-4' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:py-5'
+          }`}
+        >
           {children}
         </div>
+        {footer && (
+          <div className="relative z-20 shrink-0 transform-gpu border-t border-stone-200/85 dark:border-stone-800 bg-white dark:bg-[#181F26] px-4 sm:px-6 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_-10px_rgba(28,25,23,0.12)]">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

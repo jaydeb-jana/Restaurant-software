@@ -70,6 +70,7 @@ export interface Tenant {
     upiId?: string;
     taxInclusive?: boolean;
     serviceChargeLabel?: string;
+    websiteEnabled?: boolean;
     whatsappAccount?: WhatsAppAccountConfig;
     paymentGateways?: PaymentGatewaysConfig;
     websiteGallery?: WebsiteGalleryItem[];

@@ -1,4 +1,5 @@
-import { isWithinDateBounds } from './date-range';
+import { isValidIsoDate, isWithinDateBounds } from './date-range';
+import { getOrderTargetPrepMins } from './kds-helpers';
 import { roundInr } from './restaurant-engine';
 import { userHasPermission } from './team-roles';
 import type { OrderRecord } from '../types/restaurant';
@@ -123,6 +124,134 @@ export function canCollectOrderPayment(
   if (UNACCEPTED_PAYMENT_BLOCKED_STATUSES.has(order.status)) return false;
   if (order.paymentStatus === 'paid' || order.paymentStatus === 'refunded') return false;
   return Number(order.balanceDueInr) > 0;
+}
+
+export function normalizePhoneMatchKey(phone: string | null | undefined): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (digits.length < 10) return '';
+  return digits.slice(-10);
+}
+
+export function normalizeTableMatchKey(tableNumber: string | null | undefined): string {
+  const cleaned = (tableNumber || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^table\s*[-#:]?\s*/i, '')
+    .replace(/\s+/g, '');
+  return cleaned;
+}
+
+const TABLE_LINKED_ORDER_TYPES = new Set(['dine_in', 'qr_table', 'waiter']);
+
+/**
+ * Finds other open unpaid/partially-paid orders belonging to the same table
+ * or the same customer (customerId or last-10-digit phone number).
+ * Returns orders sorted oldest-first (excluding targetOrder itself).
+ */
+export function findRelatedPayableOrders(
+  targetOrder: OrderRecord | null | undefined,
+  candidates: unknown
+): OrderRecord[] {
+  if (!targetOrder) return [];
+  const safeList: OrderRecord[] = Array.isArray(candidates) ? (candidates as OrderRecord[]) : [];
+
+  const targetCustomerId =
+    typeof targetOrder.customerId === 'number' && targetOrder.customerId > 0
+      ? targetOrder.customerId
+      : null;
+  const targetPhone = normalizePhoneMatchKey(targetOrder.customerPhone);
+  const targetIsTableOrder = TABLE_LINKED_ORDER_TYPES.has(targetOrder.orderType);
+  const targetTableId =
+    targetIsTableOrder && typeof targetOrder.tableId === 'number' && targetOrder.tableId > 0
+      ? targetOrder.tableId
+      : null;
+  const targetTableKey = targetIsTableOrder ? normalizeTableMatchKey(targetOrder.tableNumber) : '';
+
+  // Walk-in anonymous guests with no table, no account, and no phone never match strangers
+  if (!targetCustomerId && !targetPhone && !targetTableId && !targetTableKey) {
+    return [];
+  }
+
+  return safeList
+    .filter((ord) => {
+      if (!ord || ord.id === targetOrder.id) return false;
+      if (!canCollectOrderPayment(ord)) return false;
+
+      if (targetCustomerId && ord.customerId === targetCustomerId) return true;
+      if (targetPhone && normalizePhoneMatchKey(ord.customerPhone) === targetPhone) return true;
+
+      if (TABLE_LINKED_ORDER_TYPES.has(ord.orderType)) {
+        if (targetTableId && ord.tableId === targetTableId) return true;
+        if (targetTableKey && normalizeTableMatchKey(ord.tableNumber) === targetTableKey) {
+          return true;
+        }
+      }
+
+      return false;
+    })
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+}
+
+export interface CombinedPaymentAllocationItem {
+  orderId: number;
+  balanceDueInr: number;
+  appliedAmountInr: number;
+  discountAdjustmentInr: number;
+  resultingPaymentStatus: 'paid' | 'partial' | 'unpaid';
+}
+
+/**
+ * Allocates a single collected payment FIFO across multiple orders.
+ * When settleWithDiscount is true, any remaining shortfall is recorded as counter discount
+ * so every selected order settles cleanly as Paid (₹0 remaining due).
+ */
+export function allocateCombinedPayment(params: {
+  orders: Array<{ id: number; balanceDueInr: number }>;
+  enteredAmountInr: number;
+  settleWithDiscount: boolean;
+}): {
+  totalDueInr: number;
+  totalAppliedInr: number;
+  totalDiscountInr: number;
+  allocations: CombinedPaymentAllocationItem[];
+} {
+  const validOrders = params.orders.map((o) => ({
+    id: o.id,
+    due: roundInr(Math.max(0, Number(o.balanceDueInr) || 0)),
+  }));
+  const totalDueInr = roundInr(validOrders.reduce((s, o) => s + o.due, 0));
+  let remainingCash = roundInr(Math.min(totalDueInr, Math.max(0, Number(params.enteredAmountInr) || 0)));
+
+  const allocations: CombinedPaymentAllocationItem[] = validOrders.map((o) => {
+    const applied = roundInr(Math.min(o.due, remainingCash));
+    remainingCash = roundInr(Math.max(0, remainingCash - applied));
+    const shortfall = roundInr(Math.max(0, o.due - applied));
+    const discount = params.settleWithDiscount && shortfall > 0.01 ? shortfall : 0;
+    const settled = applied + discount >= o.due - 0.01;
+    const resultingPaymentStatus: 'paid' | 'partial' | 'unpaid' = settled
+      ? 'paid'
+      : applied > 0
+      ? 'partial'
+      : 'unpaid';
+
+    return {
+      orderId: o.id,
+      balanceDueInr: o.due,
+      appliedAmountInr: applied,
+      discountAdjustmentInr: discount,
+      resultingPaymentStatus,
+    };
+  });
+
+  const totalAppliedInr = roundInr(allocations.reduce((s, a) => s + a.appliedAmountInr, 0));
+  const totalDiscountInr = roundInr(allocations.reduce((s, a) => s + a.discountAdjustmentInr, 0));
+
+  return {
+    totalDueInr,
+    totalAppliedInr,
+    totalDiscountInr,
+    allocations,
+  };
 }
 
 export function getInvoicePayableQrAmount(
@@ -508,6 +637,63 @@ export function matchesStatusTab(status: OrderStatusKey, tab: OrderStatusTab): b
   }
 }
 
+export function resolveLocalDateRangeBounds(
+  startDate?: string | null,
+  endDate?: string | null
+): DateRangeBounds {
+  const hasStart = isValidIsoDate(startDate);
+  const hasEnd = isValidIsoDate(endDate);
+  if (!hasStart && !hasEnd) {
+    return { start: null, end: null };
+  }
+  let startIso = hasStart ? startDate! : endDate!;
+  let endIso = hasEnd ? endDate! : startDate!;
+  if (startIso > endIso) {
+    [startIso, endIso] = [endIso, startIso];
+  }
+  const [sy, sm, sd] = startIso.split('-').map(Number);
+  const [ey, em, ed] = endIso.split('-').map(Number);
+  return {
+    start: new Date(sy, sm - 1, sd, 0, 0, 0, 0),
+    end: new Date(ey, em - 1, ed, 23, 59, 59, 999),
+  };
+}
+
+export function isCarriedOverActiveOrder(
+  ord: Pick<OrderRecord, 'createdAt' | 'status'> | null | undefined,
+  dayStart: Date | null | undefined
+): boolean {
+  if (!ord || !dayStart) return false;
+  if (TERMINAL_ORDER_STATUSES.has(ord.status)) return false;
+  const created = new Date(ord.createdAt);
+  if (Number.isNaN(created.getTime())) return false;
+  return created < dayStart;
+}
+
+export function filterOrdersForDateView(
+  orders: unknown,
+  options: {
+    start: Date | null;
+    end: Date | null;
+    includeCarryOverActive?: boolean;
+  }
+): OrderRecord[] {
+  const safeList: OrderRecord[] = Array.isArray(orders) ? (orders as OrderRecord[]) : [];
+  if (!options.start && !options.end) {
+    return safeList;
+  }
+  return safeList.filter((ord) => {
+    if (!ord) return false;
+    if (isWithinDateBounds(ord.createdAt, options.start, options.end)) {
+      return true;
+    }
+    if (options.includeCarryOverActive && isCarriedOverActiveOrder(ord, options.start)) {
+      return true;
+    }
+    return false;
+  });
+}
+
 export function filterAndSearchOrders(
   orders: unknown,
   criteria: OrderFilterCriteria
@@ -882,4 +1068,58 @@ export function getOrderPartialCancellationSummary(
     details,
   };
 }
+
+export const DEFAULT_ORDER_DELIVERY_BASE_MINS = 30;
+export const OVERDUE_UNPAID_MULTIPLIER = 2;
+
+export interface OverdueUnpaidOrderInfo {
+  isOverdueUnpaid: boolean;
+  baseMins: number;
+  thresholdMins: number;
+  elapsedMins: number;
+}
+
+export function getOverdueUnpaidOrderInfo(
+  order: Pick<OrderRecord, 'status' | 'paymentStatus' | 'balanceDueInr' | 'totalInr' | 'createdAt' | 'items'>,
+  options?: {
+    nowMs?: number;
+    menuPrepTimeMap?: Map<number, number>;
+    nonCookedItemIds?: Set<number>;
+    defaultBaseMins?: number;
+    multiplier?: number;
+  }
+): OverdueUnpaidOrderInfo {
+  const defaultBase = Math.max(1, Math.round(options?.defaultBaseMins ?? DEFAULT_ORDER_DELIVERY_BASE_MINS));
+  const multiplier = Math.max(1, Number(options?.multiplier ?? OVERDUE_UNPAID_MULTIPLIER) || OVERDUE_UNPAID_MULTIPLIER);
+  const targetPrepMins = getOrderTargetPrepMins(order, options?.menuPrepTimeMap, options?.nonCookedItemIds);
+  const baseMins = Math.max(defaultBase, targetPrepMins);
+  const thresholdMins = Math.round(baseMins * multiplier);
+
+  const createdMs = new Date(order.createdAt).getTime();
+  const nowMs = options?.nowMs ?? Date.now();
+  const elapsedMins = Number.isFinite(createdMs) ? Math.floor(Math.max(0, nowMs - createdMs) / 60_000) : 0;
+
+  const isTerminal = order.status === 'completed' || order.status === 'cancelled';
+  const dueAmount = Number(order.balanceDueInr > 0 ? order.balanceDueInr : order.totalInr) || 0;
+  const isUnpaidOrPartial =
+    (order.paymentStatus === 'unpaid' || order.paymentStatus === 'partial') && dueAmount > 0.01;
+
+  return {
+    isOverdueUnpaid: !isTerminal && isUnpaidOrPartial && elapsedMins > thresholdMins,
+    baseMins,
+    thresholdMins,
+    elapsedMins,
+  };
+}
+
+export function formatElapsedDurationCompact(mins: number): string {
+  const safe = Math.max(0, Math.floor(mins));
+  if (safe < 60) return `${safe}m`;
+  const days = Math.floor(safe / 1440);
+  const hours = Math.floor((safe % 1440) / 60);
+  const remMins = safe % 60;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
+}
+
 

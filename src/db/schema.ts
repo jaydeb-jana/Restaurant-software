@@ -42,9 +42,9 @@ export const tenants = pgTable('tenants', {
   phone: text('phone').notNull().default(''),
   address: text('address').notNull().default(''),
   gstin: text('gstin').notNull().default(''),
-  businessHours: text('business_hours').notNull().default('11:00 AM – 11:30 PM'),
+  businessHours: text('business_hours').notNull().default(''),
   currency: text('currency').notNull().default('INR'),
-  taxRatePercent: doublePrecision('tax_rate_percent').notNull().default(5),
+  taxRatePercent: doublePrecision('tax_rate_percent').notNull().default(0),
   serviceChargePercent: doublePrecision('service_charge_percent').notNull().default(0),
   status: text('status').notNull().default('active'), // active | trial | suspended | expired
   planId: integer('plan_id').references(() => subscriptionPlans.id),
@@ -92,10 +92,10 @@ export const tenants = pgTable('tenants', {
   billingCycle: text('billing_cycle').notNull().default('monthly'), // monthly | yearly
   trialEndsAt: timestamp('trial_ends_at'),
   subscriptionRenewsAt: timestamp('subscription_renews_at'),
-  onlineOrderingEnabled: boolean('online_ordering_enabled').notNull().default(true),
-  deliveryChargeInr: integer('delivery_charge_inr').notNull().default(40),
-  loyaltyPointsPer100Inr: integer('loyalty_points_per_100_inr').notNull().default(10),
-  loyaltyRedeemValueInr: doublePrecision('loyalty_redeem_value_inr').notNull().default(1),
+  onlineOrderingEnabled: boolean('online_ordering_enabled').notNull().default(false),
+  deliveryChargeInr: integer('delivery_charge_inr').notNull().default(0),
+  loyaltyPointsPer100Inr: integer('loyalty_points_per_100_inr').notNull().default(0),
+  loyaltyRedeemValueInr: doublePrecision('loyalty_redeem_value_inr').notNull().default(0),
   socialLinksJson: jsonb('social_links_json')
     .$type<{
       instagram?: string;
@@ -104,6 +104,7 @@ export const tenants = pgTable('tenants', {
       upiId?: string;
       taxInclusive?: boolean;
       serviceChargeLabel?: string;
+      websiteEnabled?: boolean;
       whatsappAccount?: {
         connected: boolean;
         countryCode: string;
@@ -244,7 +245,7 @@ export const branches = pgTable('branches', {
   address: text('address').notNull(),
   phone: text('phone').notNull().default(''),
   managerName: text('manager_name').notNull().default(''),
-  openingHours: text('opening_hours').notNull().default('11:00 AM – 11:30 PM'),
+  openingHours: text('opening_hours').notNull().default(''),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });

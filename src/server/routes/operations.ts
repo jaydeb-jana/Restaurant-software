@@ -25,7 +25,7 @@ import {
   staffTasks,
   qrScans,
 } from '../../db/schema.ts';
-import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { enforcePlanFeature, enforcePlanLimit } from '../planLimits.ts';
 import {
   AuthedRequest,
@@ -56,6 +56,7 @@ import {
   normalizeAreaTableNumberInput,
 } from '../../lib/qr-area-helpers.ts';
 import { normalizeTableShapeSpec } from '../../lib/table-geometry.ts';
+import { allocateCombinedPayment } from '../../lib/orders-helpers.ts';
 import {
   attributeRecentDeviceScansToCustomer,
   checkCustomerRestriction,
@@ -977,6 +978,7 @@ operationsRouter.get('/qr/:token', async (req, res) => {
       req,
     });
 
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       qrMode: target.kind,
       tenant: {
@@ -1019,7 +1021,8 @@ operationsRouter.get('/qr/:token', async (req, res) => {
       categories,
       menuItems: visibleItems,
       coupons: activeCoupons.filter((c) => !c.branchId || c.branchId === branch.id),
-      onlineOrderingEnabled: platform.featureFlagsJson.onlineOrdering !== false,
+      onlineOrderingEnabled:
+        platform.featureFlagsJson.onlineOrdering !== false && Boolean(tenant.onlineOrderingEnabled),
       onlinePayment: resolveActiveOnlineGateway(tenant.socialLinksJson),
     });
   } catch (error) {
@@ -2216,20 +2219,27 @@ operationsRouter.get('/orders', async (req: AuthedRequest, res) => {
     const status = typeof req.query.status === 'string' ? req.query.status : null;
     const startDate = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
     const endDate = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
+    const includeActiveBeforeStart =
+      req.query.includeActiveBeforeStart === '1' ||
+      req.query.includeActiveBeforeStart === 'true';
     const rawLimit = req.query.limit ? Number(req.query.limit) : null;
 
-    const conditions = [eq(orders.tenantId, tenantId)];
+    const baseConditions = [eq(orders.tenantId, tenantId)];
     if (branchId && Number.isFinite(branchId)) {
-      conditions.push(eq(orders.branchId, branchId));
+      baseConditions.push(eq(orders.branchId, branchId));
     }
     if (status && status !== 'all') {
-      conditions.push(eq(orders.status, status));
+      baseConditions.push(eq(orders.status, status));
     }
+
+    const conditions = [...baseConditions];
+    let startBuffer: Date | null = null;
     if (/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
       const start = new Date(`${startDate}T00:00:00.000Z`);
       if (!Number.isNaN(start.getTime())) {
         // Subtract 14h buffer to safely cover client local timezone offsets (client refines exact bounds)
-        conditions.push(gte(orders.createdAt, new Date(start.getTime() - 14 * 3600 * 1000)));
+        startBuffer = new Date(start.getTime() - 14 * 3600 * 1000);
+        conditions.push(gte(orders.createdAt, startBuffer));
       }
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
@@ -2253,7 +2263,33 @@ operationsRouter.get('/orders', async (req: AuthedRequest, res) => {
       .orderBy(desc(orders.createdAt))
       .limit(limit);
 
-    const hydrated = await hydrateOrders(orderRows, tenantId);
+    let mergedRows = orderRows;
+    const statusAllowsActive = !status || status === 'all' || (status !== 'completed' && status !== 'cancelled');
+    if (includeActiveBeforeStart && startBuffer && statusAllowsActive) {
+      const carryOverRows = await db
+        .select()
+        .from(orders)
+        .where(
+          and(
+            ...baseConditions,
+            lt(orders.createdAt, startBuffer),
+            notInArray(orders.status, ['completed', 'cancelled'])
+          )
+        )
+        .orderBy(desc(orders.createdAt))
+        .limit(200);
+
+      if (carryOverRows.length > 0) {
+        const byId = new Map<number, (typeof orderRows)[number]>();
+        for (const row of orderRows) byId.set(row.id, row);
+        for (const row of carryOverRows) byId.set(row.id, row);
+        mergedRows = Array.from(byId.values()).sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+      }
+    }
+
+    const hydrated = await hydrateOrders(mergedRows, tenantId);
     res.json(hydrated);
   } catch (error) {
     console.error('List orders failed:', error);
@@ -2938,7 +2974,7 @@ operationsRouter.patch('/orders/:id', async (req: AuthedRequest, res) => {
       .select({ taxRatePercent: tenants.taxRatePercent, socialLinksJson: tenants.socialLinksJson })
       .from(tenants)
       .where(eq(tenants.id, tenantId));
-    const taxRate = Number(tenantRow?.taxRatePercent ?? 5);
+    const taxRate = Number(tenantRow?.taxRatePercent ?? 0);
     const taxInclusive = Boolean(
       (tenantRow?.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive
     );
@@ -3522,7 +3558,7 @@ operationsRouter.post(
         .select({ taxRatePercent: tenants.taxRatePercent, socialLinksJson: tenants.socialLinksJson })
         .from(tenants)
         .where(eq(tenants.id, tenantId));
-      const taxRate = Number(tenantRow?.taxRatePercent ?? 5);
+      const taxRate = Number(tenantRow?.taxRatePercent ?? 0);
       const taxInclusive = Boolean(
         (tenantRow?.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive
       );
@@ -3819,7 +3855,7 @@ operationsRouter.post(
         .select({ taxRatePercent: tenants.taxRatePercent, socialLinksJson: tenants.socialLinksJson })
         .from(tenants)
         .where(eq(tenants.id, tenantId));
-      const taxRate = Number(tenantRow?.taxRatePercent ?? 5);
+      const taxRate = Number(tenantRow?.taxRatePercent ?? 0);
       const taxInclusive = Boolean(
         (tenantRow?.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive
       );
@@ -3972,6 +4008,259 @@ operationsRouter.post(
   }
 );
 
+
+// Record Combined Payment across multiple open orders (e.g. same table / customer paying all bills together)
+operationsRouter.post(
+  '/orders/payments/combined',
+  requirePermission('payments:collect'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const tenantId = req.auth!.tenantId;
+      const schema = z.object({
+        orderIds: z.array(z.number().int().positive()).min(1).max(30),
+        method: z.enum(['cash', 'upi', 'card', 'wallet']),
+        amountInr: z.number().positive(),
+        referenceNo: z.string().trim().max(80).optional(),
+        settleWithDiscount: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid combined payment payload.' });
+      }
+
+      const uniqueIds = Array.from(new Set(parsed.data.orderIds));
+      const matchedOrders = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.tenantId, tenantId), inArray(orders.id, uniqueIds)));
+
+      if (matchedOrders.length !== uniqueIds.length) {
+        return res.status(404).json({ error: 'One or more selected orders were not found.' });
+      }
+
+      // Sort oldest-first so FIFO settlement clears earliest dishes first
+      matchedOrders.sort(
+        (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      );
+
+      for (const ord of matchedOrders) {
+        if (ord.status === 'new' || ord.status === 'held') {
+          return res.status(400).json({
+            error: `Accept order #${ord.orderNumber} before collecting combined payment.`,
+          });
+        }
+        if (ord.status === 'cancelled') {
+          return res.status(400).json({
+            error: `Cannot collect payment on cancelled order #${ord.orderNumber}.`,
+          });
+        }
+      }
+
+      const existingPayments = await db
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.tenantId, tenantId),
+            inArray(payments.orderId, uniqueIds),
+            eq(payments.status, 'completed')
+          )
+        );
+      const paidByOrderId = new Map<number, number>();
+      for (const p of existingPayments) {
+        paidByOrderId.set(
+          p.orderId,
+          roundInr((paidByOrderId.get(p.orderId) || 0) + Math.max(0, Number(p.amountInr) || 0))
+        );
+      }
+
+      const dueEntries = matchedOrders
+        .map((ord) => ({
+          order: ord,
+          alreadyPaidInr: paidByOrderId.get(ord.id) || 0,
+          balanceDueInr: roundInr(Math.max(0, ord.totalInr - (paidByOrderId.get(ord.id) || 0))),
+        }))
+        .filter((e) => e.balanceDueInr > 0.01);
+
+      if (dueEntries.length === 0) {
+        return res.status(400).json({ error: 'All selected orders are already fully paid.' });
+      }
+
+      const combinedDueInr = roundInr(dueEntries.reduce((s, e) => s + e.balanceDueInr, 0));
+      const enteredAmountInr = roundInr(parsed.data.amountInr);
+      if (enteredAmountInr > combinedDueInr + 0.5) {
+        return res.status(400).json({
+          error: `Amount (₹${enteredAmountInr}) exceeds combined balance due (₹${combinedDueInr}).`,
+        });
+      }
+
+      const allocationResult = allocateCombinedPayment({
+        orders: dueEntries.map((e) => ({ id: e.order.id, balanceDueInr: e.balanceDueInr })),
+        enteredAmountInr,
+        settleWithDiscount: Boolean(parsed.data.settleWithDiscount),
+      });
+
+      if (
+        allocationResult.totalDiscountInr > 0.01 &&
+        !userHasPermission(req.auth!.role, req.auth!.permissions, 'payments:refund')
+      ) {
+        return res.status(403).json({
+          error: 'You do not have permission to apply settlement discounts.',
+        });
+      }
+
+      const batchRef =
+        parsed.data.referenceNo ||
+        `GRP-${parsed.data.method.toUpperCase()}-${Date.now().toString().slice(-6)}`;
+      const entryById = new Map(dueEntries.map((e) => [e.order.id, e]));
+      const allOrderNumbers = dueEntries.map((e) => `#${e.order.orderNumber}`).join(', ');
+      const cashByBranch = new Map<number, number>();
+      const touchedIds: number[] = [];
+
+      for (const alloc of allocationResult.allocations) {
+        if (alloc.appliedAmountInr <= 0.01 && alloc.discountAdjustmentInr <= 0.01) continue;
+        const entry = entryById.get(alloc.orderId);
+        if (!entry) continue;
+        const ord = entry.order;
+        touchedIds.push(ord.id);
+
+        if (alloc.appliedAmountInr > 0.01) {
+          await db.insert(payments).values({
+            tenantId,
+            branchId: ord.branchId,
+            orderId: ord.id,
+            method: parsed.data.method,
+            amountInr: alloc.appliedAmountInr,
+            referenceNo: batchRef,
+            status: 'completed',
+            recordedByName: req.auth!.fullName,
+          });
+          if (parsed.data.method === 'cash') {
+            cashByBranch.set(
+              ord.branchId,
+              roundInr((cashByBranch.get(ord.branchId) || 0) + alloc.appliedAmountInr)
+            );
+          }
+        }
+
+        const nextTotalInr = roundInr(Math.max(0, ord.totalInr - alloc.discountAdjustmentInr));
+        const nextDiscountInr = roundInr(ord.discountInr + alloc.discountAdjustmentInr);
+        const totalPaid = roundInr(entry.alreadyPaidInr + alloc.appliedAmountInr);
+        const isFullyPaid = totalPaid >= nextTotalInr - 0.5;
+        const nextPaymentStatus = isFullyPaid ? 'paid' : alloc.appliedAmountInr > 0 ? 'partial' : ord.paymentStatus;
+        const becameFullyPaid = isFullyPaid && ord.paymentStatus !== 'paid';
+
+        await db
+          .update(orders)
+          .set({
+            discountInr: nextDiscountInr,
+            totalInr: nextTotalInr,
+            paymentStatus: nextPaymentStatus,
+            updatedAt: new Date(),
+          })
+          .where(eq(orders.id, ord.id));
+
+        if (becameFullyPaid && ord.customerId) {
+          await creditCustomerLoyalty(tenantId, ord.customerId, ord.id, ord.orderNumber, nextTotalInr);
+        }
+
+        const groupSuffix =
+          dueEntries.length > 1
+            ? ` (combined bill ${allOrderNumbers}, total ${parsed.data.method.toUpperCase()} ₹${enteredAmountInr})`
+            : '';
+        const paymentNote =
+          alloc.discountAdjustmentInr > 0
+            ? `Payment received via ${parsed.data.method.toUpperCase()} (₹${alloc.appliedAmountInr}) · ₹${alloc.discountAdjustmentInr} settlement discount applied${groupSuffix}`
+            : `Payment received via ${parsed.data.method.toUpperCase()} (₹${alloc.appliedAmountInr})${groupSuffix}`;
+
+        await db.insert(orderStatusHistory).values({
+          tenantId,
+          orderId: ord.id,
+          fromStatus: ord.status,
+          toStatus: ord.status,
+          changedByName: req.auth!.fullName,
+          note: paymentNote,
+        });
+      }
+
+      // Record cash sales once per branch open shift
+      for (const [branchId, branchCash] of cashByBranch.entries()) {
+        if (branchCash <= 0.01) continue;
+        const [openShift] = await db
+          .select()
+          .from(cashRegisterShifts)
+          .where(
+            and(
+              eq(cashRegisterShifts.tenantId, tenantId),
+              eq(cashRegisterShifts.branchId, branchId),
+              eq(cashRegisterShifts.status, 'open')
+            )
+          );
+        if (openShift) {
+          const nextSales = roundInr(openShift.cashSalesInr + branchCash);
+          await db
+            .update(cashRegisterShifts)
+            .set({
+              cashSalesInr: nextSales,
+              expectedBalanceInr: roundInr(
+                openShift.openingBalanceInr + nextSales + openShift.cashInInr - openShift.cashOutInr
+              ),
+            })
+            .where(eq(cashRegisterShifts.id, openShift.id));
+        }
+      }
+
+      await recordAuditLog({
+        tenantId,
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.fullName,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action:
+          allocationResult.totalDiscountInr > 0
+            ? 'COMBINED_PAYMENT_DISCOUNT_APPLIED'
+            : 'COMBINED_PAYMENT_RECORDED',
+        entityType: 'order',
+        entityId: dueEntries[0].order.id,
+        amountInr: enteredAmountInr,
+        req,
+        meta: {
+          orderIds: touchedIds,
+          orderNumbers: dueEntries.map((e) => e.order.orderNumber),
+          method: parsed.data.method.toUpperCase(),
+          batchRef,
+          enteredAmountInr,
+          totalDiscountInr: allocationResult.totalDiscountInr,
+        },
+        details: `Combined payment via ${parsed.data.method.toUpperCase()} (₹${enteredAmountInr}) across ${allOrderNumbers}${
+          allocationResult.totalDiscountInr > 0
+            ? ` · ₹${allocationResult.totalDiscountInr} counter discount`
+            : ''
+        }`,
+      });
+
+      const freshRows = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.tenantId, tenantId), inArray(orders.id, touchedIds)));
+      const hydrated = await hydrateOrders(freshRows, tenantId);
+      for (const ord of hydrated) {
+        emitTenantEvent(tenantId, 'order:updated', ord);
+        emitOrderRoomEvent(ord.orderNumber, 'order:updated', ord);
+      }
+
+      res.json({
+        orders: hydrated,
+        totalCollectedInr: allocationResult.totalAppliedInr,
+        totalDiscountInr: allocationResult.totalDiscountInr,
+        batchRef,
+      });
+    } catch (error) {
+      console.error('Combined payment failed:', error);
+      res.status(500).json({ error: 'Failed to record combined payment.' });
+    }
+  }
+);
 
 // Record Payment (supports Split, Partial, and Discounted Full Settlement without changing order status)
 operationsRouter.post(

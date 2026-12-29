@@ -43,6 +43,7 @@ import {
 } from '../lib/qr-customer-auth';
 import { normalizeAreaTableNumberInput } from '../lib/qr-area-helpers';
 import { getCustomerDeviceHeaders } from '../lib/device-info';
+import { getReadableTextOnHex, sanitizeBrandHex } from '../lib/restaurant-website';
 import { useAppStore } from '../store/useAppStore';
 import {
   DietaryMark,
@@ -194,6 +195,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       }
       return res.json();
     },
+    staleTime: 0,
     retry: false,
   });
 
@@ -395,7 +397,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         };
       }),
       orderType: 'qr_table',
-      taxRatePercent: data?.tenant.taxRatePercent ?? 5,
+      taxRatePercent: data?.tenant.taxRatePercent ?? 0,
       taxInclusive: Boolean(data?.tenant.taxInclusive),
       serviceChargePercent: data?.tenant.serviceChargePercent ?? 0,
       deliveryChargeInr: 0,
@@ -1041,6 +1043,9 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     );
   }
 
+  const accent = sanitizeBrandHex(data.tenant.brandColor);
+  const accentText = getReadableTextOnHex(accent);
+
   const activeStepIdx = activeOrder
     ? Math.max(
         0,
@@ -1099,7 +1104,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             ) : (
               <div
                 aria-hidden="true"
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-stone-900 dark:bg-amber-700 text-white font-display font-bold text-sm flex items-center justify-center shrink-0"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg font-display font-bold text-sm flex items-center justify-center shrink-0"
+                style={{ backgroundColor: accent, color: accentText }}
               >
                 {data.tenant.name.charAt(0).toUpperCase()}
               </div>
@@ -1122,9 +1128,12 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 onClick={() => setWalletModalOpen(true)}
                 aria-label={`Account wallet balance ${formatInr(walletBalanceInr)}`}
                 data-testid="qr-wallet-balance-btn"
-                className="inline-flex items-center justify-center gap-0.5 h-full px-2 sm:px-2.5 hover:bg-amber-50/70 dark:hover:bg-stone-800 text-xs font-bold transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-0.5 h-full px-2 sm:px-2.5 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-bold transition-colors whitespace-nowrap"
               >
-                <IndianRupee className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                <IndianRupee
+                  className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0"
+                  style={{ color: accent }}
+                />
                 <span className="font-mono-num text-stone-900 dark:text-stone-100">
                   {formatCompactRupeeBalance(walletBalanceInr)}
                 </span>
@@ -1154,7 +1163,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                       className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-stone-200/80 dark:ring-stone-700"
                     />
                   ) : (
-                    <User className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                    <User className="w-3.5 h-3.5 shrink-0" style={{ color: accent }} />
                   )}
                   <span className="hidden sm:inline">Account</span>
                 </button>
@@ -1183,11 +1192,18 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 setCartOpen(true);
               }}
               aria-label={`Open order cart with ${cartCount} items`}
-              className="inline-flex items-center gap-1.5 sm:gap-2 h-9 sm:h-10 px-2.5 sm:px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-1.5 sm:gap-2 h-9 sm:h-10 px-2.5 sm:px-4 rounded-xl hover:brightness-110 active:scale-[0.98] text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shadow-xs"
+              style={{ backgroundColor: accent, color: accentText }}
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Cart</span>
-              <span className="font-mono-num min-w-[20px] px-1.5 py-0.5 rounded-md bg-white/20 text-[11px] leading-none text-center">
+              <span
+                className="font-mono-num min-w-[20px] px-1.5 py-0.5 rounded-md text-[11px] leading-none text-center"
+                style={{
+                  backgroundColor:
+                    accentText === '#FFFFFF' ? 'rgba(255,255,255,0.2)' : 'rgba(24,24,27,0.12)',
+                }}
+              >
                 {cartCount}
               </span>
             </button>
@@ -1208,7 +1224,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         ) : (
           <div
             data-testid="qr-hero-cover-fallback"
-            className="w-full h-full bg-gradient-to-br from-[#0D1B2A] via-stone-800 to-amber-950"
+            className="w-full h-full"
+            style={{ background: `linear-gradient(135deg, #0D1B2A 0%, ${accent} 100%)` }}
           />
         )}
 
@@ -1217,7 +1234,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
 
         <div className="absolute inset-x-0 bottom-0 max-w-6xl mx-auto px-4 sm:px-6 pb-4 sm:pb-7 text-white">
           {heroMeta.eyebrow && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-300/30 backdrop-blur-xs text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-200">
+            <div
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full backdrop-blur-xs text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-white border"
+              style={{
+                backgroundColor: `${accent}44`,
+                borderColor: `${accent}88`,
+              }}
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
               <span>{heroMeta.eyebrow}</span>
             </div>
@@ -1288,7 +1311,14 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             >
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <div
+                    className="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: `${accent}14`,
+                      borderColor: `${accent}33`,
+                      color: accent,
+                    }}
+                  >
                     <Sparkles className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
@@ -1315,7 +1345,12 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                     disabled={cleaningSubmitting}
                     onClick={() => void handleRequestCleanTable()}
                     data-testid="qr-clean-table-btn"
-                    className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl border border-amber-300/90 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/35 hover:bg-amber-100 dark:hover:bg-amber-900/50 active:scale-[0.97] text-[11.5px] font-semibold text-amber-900 dark:text-amber-200 disabled:opacity-60 transition-all whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl border hover:brightness-95 active:scale-[0.97] text-[11.5px] font-semibold disabled:opacity-60 transition-all whitespace-nowrap shrink-0"
+                    style={{
+                      backgroundColor: `${accent}14`,
+                      borderColor: `${accent}44`,
+                      color: accent,
+                    }}
                   >
                     <Sparkles className="w-3 h-3 shrink-0" />
                     <span>{cleaningSubmitting ? 'Sending...' : 'Clean Table'}</span>
@@ -1353,7 +1388,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                       type="submit"
                       disabled={cleaningSubmitting}
                       data-testid="qr-clean-submit-btn"
-                      className="h-10 px-4 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
+                      className="h-10 px-4 rounded-xl hover:brightness-110 text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
+                      style={{ backgroundColor: accent, color: accentText }}
                     >
                       {cleaningSubmitting ? 'Sending...' : 'Send to Waiter'}
                     </button>
@@ -1376,7 +1412,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                   className="w-8 h-8 rounded-full object-cover border border-stone-200 dark:border-stone-700 shrink-0"
                 />
               ) : (
-                <div className="w-8 h-8 rounded-full bg-amber-700 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
+                <div
+                  className="w-8 h-8 rounded-full font-display font-bold text-xs flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: accent, color: accentText }}
+                >
                   {(effectiveCustomerName || firebaseUser.email).charAt(0).toUpperCase()}
                 </div>
               )}
@@ -1555,11 +1594,19 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                   }}
                   className={`shrink-0 text-left px-3.5 py-2.5 rounded-xl border border-dashed transition-colors ${
                     isApplied
-                      ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-700 dark:border-amber-500'
-                      : 'bg-white dark:bg-[#171D24] border-stone-300 dark:border-stone-700 hover:border-amber-700'
+                      ? ''
+                      : 'bg-white dark:bg-[#171D24] border-stone-300 dark:border-stone-700'
                   }`}
+                  style={
+                    isApplied
+                      ? { backgroundColor: `${accent}12`, borderColor: accent }
+                      : undefined
+                  }
                 >
-                  <div className="inline-flex items-center gap-1.5 font-mono-num text-xs font-bold text-amber-700 dark:text-amber-400">
+                  <div
+                    className="inline-flex items-center gap-1.5 font-mono-num text-xs font-bold"
+                    style={{ color: accent }}
+                  >
                     <Tag className="w-3 h-3" />
                     <span>{c.code}</span>
                   </div>
@@ -1622,13 +1669,17 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                     onClick={() => setDietFilter(d.id)}
                     className={`inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-1.5 text-[11.5px] sm:text-xs font-semibold rounded-xl whitespace-nowrap transition-all ${
                       active
-                        ? 'bg-[#0D1B2A] dark:bg-amber-700 text-white shadow-xs'
+                        ? 'shadow-xs'
                         : 'text-stone-600 dark:text-stone-400 hover:text-[#0D1B2A] dark:hover:text-stone-200'
                     }`}
+                    style={
+                      active ? { backgroundColor: accent, color: accentText } : undefined
+                    }
                   >
                     {d.dot && (
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-white' : d.dot}`}
+                        className={`w-1.5 h-1.5 rounded-full ${active ? '' : d.dot}`}
+                        style={active ? { backgroundColor: accentText } : undefined}
                         aria-hidden="true"
                       />
                     )}
@@ -1653,9 +1704,14 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 onClick={() => setCatFilter('all')}
                 className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all active:scale-[0.97] border ${
                   catFilter === 'all'
-                    ? 'bg-amber-700 border-amber-700 text-white shadow-xs'
-                    : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:border-amber-700/40'
+                    ? 'shadow-xs'
+                    : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-700 dark:text-stone-300'
                 }`}
+                style={
+                  catFilter === 'all'
+                    ? { backgroundColor: accent, borderColor: accent, color: accentText }
+                    : undefined
+                }
               >
                 All Dishes ({data.menuItems.length})
               </button>
@@ -1671,9 +1727,14 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                     onClick={() => setCatFilter(cat.id)}
                     className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all active:scale-[0.97] border ${
                       active
-                        ? 'bg-amber-700 border-amber-700 text-white shadow-xs'
-                        : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:border-amber-700/40'
+                        ? 'shadow-xs'
+                        : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-700 dark:text-stone-300'
                     }`}
+                    style={
+                      active
+                        ? { backgroundColor: accent, borderColor: accent, color: accentText }
+                        : undefined
+                    }
                   >
                     {cat.name}
                     {count > 0 ? ` (${count})` : ''}
@@ -1770,23 +1831,31 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                           Unavailable
                         </span>
                       ) : qtyInCart > 0 && !hasCustomOptions ? (
-                        <div className="inline-flex items-center rounded-xl border border-amber-700/40 bg-white dark:bg-[#1E2630] shadow-[0_4px_12px_-2px_rgba(13,27,42,0.18)] overflow-hidden">
+                        <div
+                          className="inline-flex items-center rounded-xl border bg-white dark:bg-[#1E2630] shadow-[0_4px_12px_-2px_rgba(13,27,42,0.18)] overflow-hidden"
+                          style={{ borderColor: `${accent}66` }}
+                        >
                           <button
                             type="button"
                             aria-label={`Decrease ${item.name} quantity`}
                             onClick={() => decrementItemFromCard(item.id)}
-                            className="w-8 h-8 flex items-center justify-center text-amber-800 dark:text-amber-300 active:bg-amber-50 dark:active:bg-amber-900/40 transition-colors"
+                            className="w-8 h-8 flex items-center justify-center transition-colors"
+                            style={{ color: accent }}
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
-                          <span className="font-mono-num text-xs font-extrabold text-amber-800 dark:text-amber-300 min-w-[20px] text-center">
+                          <span
+                            className="font-mono-num text-xs font-extrabold min-w-[20px] text-center"
+                            style={{ color: accent }}
+                          >
                             {qtyInCart}
                           </span>
                           <button
                             type="button"
                             aria-label={`Increase ${item.name} quantity`}
                             onClick={() => addItemDirect(item)}
-                            className="w-8 h-8 flex items-center justify-center text-amber-800 dark:text-amber-300 active:bg-amber-50 dark:active:bg-amber-900/40 transition-colors"
+                            className="w-8 h-8 flex items-center justify-center transition-colors"
+                            style={{ color: accent }}
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -1796,7 +1865,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                           type="button"
                           aria-label={`Add ${item.name} to order`}
                           onClick={() => addItemDirect(item)}
-                          className="inline-flex items-center justify-center gap-1 min-w-[82px] h-8 px-3 rounded-xl bg-white dark:bg-[#1E2630] border border-amber-700/45 dark:border-amber-600/60 hover:bg-amber-50 dark:hover:bg-amber-950/40 active:scale-[0.96] text-amber-800 dark:text-amber-300 text-xs font-extrabold shadow-[0_4px_12px_-2px_rgba(13,27,42,0.18)] transition-all whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1 min-w-[82px] h-8 px-3 rounded-xl bg-white dark:bg-[#1E2630] border active:scale-[0.96] text-xs font-extrabold shadow-[0_4px_12px_-2px_rgba(13,27,42,0.18)] transition-all whitespace-nowrap"
+                          style={{ borderColor: `${accent}77`, color: accent }}
                         >
                           <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                           <span>{qtyInCart > 0 ? `ADD (${qtyInCart})` : 'ADD'}</span>
@@ -1903,23 +1973,34 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                             {item.availabilityStatus.replace(/_/g, ' ')}
                           </span>
                         ) : qtyInCart > 0 && !hasCustomOptions ? (
-                          <div className="inline-flex items-center rounded-xl border border-amber-700/30 bg-amber-50/70 dark:bg-amber-950/30 overflow-hidden">
+                          <div
+                            className="inline-flex items-center rounded-xl border overflow-hidden"
+                            style={{
+                              borderColor: `${accent}55`,
+                              backgroundColor: `${accent}12`,
+                            }}
+                          >
                             <button
                               type="button"
                               aria-label={`Decrease ${item.name} quantity`}
                               onClick={() => decrementItemFromCard(item.id)}
-                              className="w-9 h-9 flex items-center justify-center text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                              className="w-9 h-9 flex items-center justify-center transition-colors"
+                              style={{ color: accent }}
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="font-mono-num text-xs font-bold text-amber-900 dark:text-amber-200 min-w-[22px] text-center">
+                            <span
+                              className="font-mono-num text-xs font-bold min-w-[22px] text-center"
+                              style={{ color: accent }}
+                            >
                               {qtyInCart}
                             </span>
                             <button
                               type="button"
                               aria-label={`Increase ${item.name} quantity`}
                               onClick={() => addItemDirect(item)}
-                              className="w-9 h-9 flex items-center justify-center text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                              className="w-9 h-9 flex items-center justify-center transition-colors"
+                              style={{ color: accent }}
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -1929,7 +2010,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                             type="button"
                             aria-label={`Add ${item.name} to order`}
                             onClick={() => addItemDirect(item)}
-                            className="inline-flex items-center justify-center gap-1 min-h-[38px] px-4 rounded-xl bg-amber-700 hover:bg-amber-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
+                            className="inline-flex items-center justify-center gap-1 min-h-[38px] px-4 rounded-xl hover:brightness-110 active:scale-[0.98] text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
+                            style={{ backgroundColor: accent, color: accentText }}
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>{qtyInCart > 0 ? `Add (${qtyInCart})` : 'Add'}</span>
@@ -1954,10 +2036,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
               setGoogleAuthError('');
               setCartOpen(true);
             }}
-            className="w-full h-[56px] px-4 sm:px-5 rounded-2xl bg-[#0D1B2A] dark:bg-amber-700 hover:bg-[#15283d] dark:hover:bg-amber-600 text-white shadow-[0_16px_38px_-10px_rgba(13,27,42,0.55)] border border-white/10 flex items-center justify-between gap-3 text-sm font-semibold active:scale-[0.985] transition-all"
+            className="w-full h-[56px] px-4 sm:px-5 rounded-2xl bg-[#0D1B2A] hover:bg-[#15283d] text-white shadow-[0_16px_38px_-10px_rgba(13,27,42,0.55)] border border-white/10 flex items-center justify-between gap-3 text-sm font-semibold active:scale-[0.985] transition-all"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="font-mono-num px-2 py-0.5 rounded-lg bg-amber-600 dark:bg-white/20 text-white text-xs font-bold shrink-0">
+              <span
+                className="font-mono-num px-2 py-0.5 rounded-lg text-xs font-bold shrink-0"
+                style={{ backgroundColor: accent, color: accentText }}
+              >
                 {cartCount}
               </span>
               <div className="min-w-0 text-left leading-tight">
@@ -2016,10 +2101,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                         <label
                           key={v.name}
                           className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer text-sm transition-colors ${
-                            selVariant === v.name
-                              ? 'border-amber-700 bg-amber-50/50 dark:bg-amber-950/20'
-                              : 'border-stone-200 dark:border-stone-700'
+                            selVariant === v.name ? '' : 'border-stone-200 dark:border-stone-700'
                           }`}
+                          style={
+                            selVariant === v.name
+                              ? { borderColor: accent, backgroundColor: `${accent}10` }
+                              : undefined
+                          }
                         >
                           <span className="flex items-center gap-2.5">
                             <input
@@ -2027,7 +2115,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                               name="qr-variant"
                               checked={selVariant === v.name}
                               onChange={() => setSelVariant(v.name)}
-                              className="accent-amber-700"
+                              style={{ accentColor: accent }}
                             />
                             <span className="font-medium">{v.name}</span>
                           </span>
@@ -2067,9 +2155,14 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                           key={a.name}
                           className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer text-sm transition-colors ${
                             selAddons.includes(a.name)
-                              ? 'border-amber-700 bg-amber-50/50 dark:bg-amber-950/20'
+                              ? ''
                               : 'border-stone-200 dark:border-stone-700'
                           }`}
+                          style={
+                            selAddons.includes(a.name)
+                              ? { borderColor: accent, backgroundColor: `${accent}10` }
+                              : undefined
+                          }
                         >
                           <span className="flex items-center gap-2.5">
                             <input
@@ -2080,7 +2173,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                                   e.target.checked ? [...prev, a.name] : prev.filter((x) => x !== a.name)
                                 )
                               }
-                              className="accent-amber-700"
+                              style={{ accentColor: accent }}
                             />
                             <span className="font-medium">{a.name}</span>
                           </span>
@@ -2119,7 +2212,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
               <button
                 type="button"
                 onClick={confirmAddToCart}
-                className="w-full py-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold transition-colors"
+                className="w-full py-3 rounded-xl hover:brightness-110 text-sm font-semibold transition-all"
+                style={{ backgroundColor: accent, color: accentText }}
               >
                 Add to Table Order · {formatInr(liveOrderPrice)}
               </button>

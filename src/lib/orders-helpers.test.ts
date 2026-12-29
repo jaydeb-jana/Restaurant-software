@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ACTIONABLE_ORDER_STATUS_OPTIONS,
   PAYMENT_STATUS_FILTER_OPTIONS,
+  allocateCombinedPayment,
   canCollectOrderPayment,
   canDeleteOrders,
   canPrintOrderInvoice,
@@ -14,14 +15,20 @@ import {
   computePaymentSettlement,
   computeRefundBreakdown,
   filterAndSearchOrders,
+  filterOrdersForDateView,
+  findRelatedPayableOrders,
+  formatElapsedDurationCompact,
   formatPaymentStatusLabel,
   getCancelledItemDetailsMap,
   getInvoicePayableQrAmount,
   getOrderPartialCancellationSummary,
   getOrderWalletRefundAmount,
+  getOverdueUnpaidOrderInfo,
+  isCarriedOverActiveOrder,
   isOrderStatusLocked,
   parseCancelledItemHistoryNote,
   resolveDefaultRefundMethod,
+  resolveLocalDateRangeBounds,
   shouldShowInlineRefundButton,
   splitIncomingNewOrders,
 } from './orders-helpers';
@@ -554,6 +561,304 @@ test('order delete and refund helpers enforce payments:refund when permissions a
   // Owner always retains access regardless of stored permissions
   assert.equal(canRefundRole('owner', ['__custom__']), true);
   assert.equal(canDeleteOrders('owner', ['__custom__']), true);
+});
+
+test('midnight rollover keeps incomplete/non-cancelled orders visible on Today while resetting completed and cancelled into history', () => {
+  const prevOpenLateNight = makeOrder({
+    id: 101,
+    orderNumber: 'ORD-1150PM',
+    status: 'served',
+    paymentStatus: 'unpaid',
+    createdAt: new Date(2026, 11, 27, 23, 50, 0).toISOString(),
+  });
+  const prevCompleted = makeOrder({
+    id: 102,
+    orderNumber: 'ORD-1115PM-DONE',
+    status: 'completed',
+    paymentStatus: 'paid',
+    createdAt: new Date(2026, 11, 27, 23, 15, 0).toISOString(),
+  });
+  const prevCancelled = makeOrder({
+    id: 103,
+    orderNumber: 'ORD-1040PM-CANCEL',
+    status: 'cancelled',
+    paymentStatus: 'unpaid',
+    createdAt: new Date(2026, 11, 27, 22, 40, 0).toISOString(),
+  });
+  const twoDaysAgoHeld = makeOrder({
+    id: 104,
+    orderNumber: 'ORD-OLD-OPEN',
+    status: 'preparing',
+    paymentStatus: 'partial',
+    createdAt: new Date(2026, 11, 25, 20, 0, 0).toISOString(),
+  });
+  const todayCompleted = makeOrder({
+    id: 105,
+    orderNumber: 'ORD-1215AM-DONE',
+    status: 'completed',
+    paymentStatus: 'paid',
+    createdAt: new Date(2026, 11, 28, 0, 15, 0).toISOString(),
+  });
+
+  const all = [prevOpenLateNight, prevCompleted, prevCancelled, twoDaysAgoHeld, todayCompleted];
+  const todayBounds = resolveLocalDateRangeBounds('2026-12-28', '2026-12-28');
+  const todayView = filterOrdersForDateView(all, {
+    start: todayBounds.start,
+    end: todayBounds.end,
+    includeCarryOverActive: true,
+  });
+
+  assert.deepEqual(
+    todayView.map((o) => o.id),
+    [101, 104, 105]
+  );
+  assert.equal(isCarriedOverActiveOrder(prevOpenLateNight, todayBounds.start), true);
+  assert.equal(isCarriedOverActiveOrder(twoDaysAgoHeld, todayBounds.start), true);
+  assert.equal(isCarriedOverActiveOrder(prevCompleted, todayBounds.start), false);
+  assert.equal(isCarriedOverActiveOrder(prevCancelled, todayBounds.start), false);
+  assert.equal(isCarriedOverActiveOrder(todayCompleted, todayBounds.start), false);
+
+  // Yesterday history filter strictly shows Dec 27 orders (never deletes or leaks Dec 28/25)
+  const yesterdayBounds = resolveLocalDateRangeBounds('2026-12-27', '2026-12-27');
+  const yesterdayView = filterOrdersForDateView(all, {
+    start: yesterdayBounds.start,
+    end: yesterdayBounds.end,
+    includeCarryOverActive: false,
+  });
+  assert.deepEqual(
+    yesterdayView.map((o) => o.id),
+    [101, 102, 103]
+  );
+
+  // All Time filter returns every order preserved in database
+  const allTimeView = filterOrdersForDateView(all, {
+    start: null,
+    end: null,
+    includeCarryOverActive: false,
+  });
+  assert.equal(allTimeView.length, 5);
+});
+
+test('findRelatedPayableOrders groups same-table and same-customer unpaid bills without mixing strangers or walk-ins', () => {
+  const chowmein = makeOrder({
+    id: 1,
+    orderNumber: 'ORD-101',
+    orderType: 'dine_in',
+    tableId: 5,
+    tableNumber: 'Table 5',
+    customerPhone: '',
+    status: 'served',
+    paymentStatus: 'unpaid',
+    totalInr: 220,
+    balanceDueInr: 220,
+    createdAt: '2026-12-27T18:20:00.000Z',
+  });
+  const biryani = makeOrder({
+    id: 2,
+    orderNumber: 'ORD-102',
+    orderType: 'qr_table',
+    tableId: 5,
+    tableNumber: '5',
+    customerPhone: '+91 9876543210',
+    status: 'accepted',
+    paymentStatus: 'unpaid',
+    totalInr: 350,
+    balanceDueInr: 350,
+    createdAt: '2026-12-27T18:30:00.000Z',
+  });
+  const alreadyPaidSameTable = makeOrder({
+    id: 3,
+    orderNumber: 'ORD-103',
+    orderType: 'dine_in',
+    tableId: 5,
+    tableNumber: '5',
+    status: 'served',
+    paymentStatus: 'paid',
+    balanceDueInr: 0,
+  });
+  const takeawaySamePhone = makeOrder({
+    id: 4,
+    orderNumber: 'ORD-104',
+    orderType: 'takeaway',
+    tableId: null,
+    tableNumber: '',
+    customerPhone: '9876543210',
+    status: 'ready',
+    paymentStatus: 'unpaid',
+    totalInr: 180,
+    balanceDueInr: 180,
+    createdAt: '2026-12-27T18:40:00.000Z',
+  });
+  const otherTable = makeOrder({
+    id: 5,
+    orderNumber: 'ORD-105',
+    orderType: 'dine_in',
+    tableId: 9,
+    tableNumber: 'Table 9',
+    customerPhone: '9000011111',
+    status: 'served',
+    paymentStatus: 'unpaid',
+    totalInr: 400,
+    balanceDueInr: 400,
+  });
+  const anonWalkInA = makeOrder({
+    id: 6,
+    orderNumber: 'ORD-106',
+    orderType: 'takeaway',
+    tableId: null,
+    tableNumber: '',
+    customerId: null,
+    customerPhone: '',
+    status: 'ready',
+    paymentStatus: 'unpaid',
+    totalInr: 100,
+    balanceDueInr: 100,
+  });
+  const anonWalkInB = makeOrder({
+    id: 7,
+    orderNumber: 'ORD-107',
+    orderType: 'takeaway',
+    tableId: null,
+    tableNumber: '',
+    customerId: null,
+    customerPhone: '',
+    status: 'ready',
+    paymentStatus: 'unpaid',
+    totalInr: 150,
+    balanceDueInr: 150,
+  });
+
+  const pool = [chowmein, biryani, alreadyPaidSameTable, takeawaySamePhone, otherTable, anonWalkInA, anonWalkInB];
+
+  // Clicking Pay on Chowmein finds Biryani (same table)
+  assert.deepEqual(findRelatedPayableOrders(chowmein, pool).map((o) => o.id), [2]);
+  // Clicking Pay on Biryani finds both Chowmein (same table) and Takeaway (same phone)
+  assert.deepEqual(findRelatedPayableOrders(biryani, pool).map((o) => o.id), [1, 4]);
+  // Anonymous walk-ins NEVER mix together
+  assert.deepEqual(findRelatedPayableOrders(anonWalkInA, pool), []);
+});
+
+test('allocateCombinedPayment settles multiple orders FIFO with exact full, partial, and discounted splits', () => {
+  const full = allocateCombinedPayment({
+    orders: [
+      { id: 1, balanceDueInr: 220 },
+      { id: 2, balanceDueInr: 350 },
+    ],
+    enteredAmountInr: 570,
+    settleWithDiscount: false,
+  });
+  assert.equal(full.totalDueInr, 570);
+  assert.equal(full.totalAppliedInr, 570);
+  assert.equal(full.totalDiscountInr, 0);
+  assert.equal(full.allocations[0].resultingPaymentStatus, 'paid');
+  assert.equal(full.allocations[1].resultingPaymentStatus, 'paid');
+
+  const discounted = allocateCombinedPayment({
+    orders: [
+      { id: 1, balanceDueInr: 220 },
+      { id: 2, balanceDueInr: 350 },
+    ],
+    enteredAmountInr: 550,
+    settleWithDiscount: true,
+  });
+  assert.equal(discounted.totalAppliedInr, 550);
+  assert.equal(discounted.totalDiscountInr, 20);
+  assert.equal(discounted.allocations[0].appliedAmountInr, 220);
+  assert.equal(discounted.allocations[0].resultingPaymentStatus, 'paid');
+  assert.equal(discounted.allocations[1].appliedAmountInr, 330);
+  assert.equal(discounted.allocations[1].discountAdjustmentInr, 20);
+  assert.equal(discounted.allocations[1].resultingPaymentStatus, 'paid');
+
+  const partial = allocateCombinedPayment({
+    orders: [
+      { id: 1, balanceDueInr: 220 },
+      { id: 2, balanceDueInr: 350 },
+    ],
+    enteredAmountInr: 300,
+    settleWithDiscount: false,
+  });
+  assert.equal(partial.totalAppliedInr, 300);
+  assert.equal(partial.totalDiscountInr, 0);
+  assert.equal(partial.allocations[0].resultingPaymentStatus, 'paid');
+  assert.equal(partial.allocations[1].appliedAmountInr, 80);
+  assert.equal(partial.allocations[1].resultingPaymentStatus, 'partial');
+});
+
+test('getOverdueUnpaidOrderInfo flags unpaid active orders exceeding 2x delivery/prep time (30 min -> 60 min)', () => {
+  const now = new Date('2026-12-28T10:00:00.000Z').getTime();
+
+  const at60Mins = makeOrder({
+    status: 'served',
+    paymentStatus: 'unpaid',
+    balanceDueInr: 450,
+    totalInr: 450,
+    createdAt: new Date(now - 60 * 60_000).toISOString(),
+  });
+  const at61Mins = makeOrder({
+    status: 'served',
+    paymentStatus: 'unpaid',
+    balanceDueInr: 450,
+    totalInr: 450,
+    createdAt: new Date(now - 61 * 60_000).toISOString(),
+  });
+  const paidOverdue = makeOrder({
+    status: 'served',
+    paymentStatus: 'paid',
+    balanceDueInr: 0,
+    paidInr: 450,
+    totalInr: 450,
+    createdAt: new Date(now - 120 * 60_000).toISOString(),
+  });
+  const completedUnpaid = makeOrder({
+    status: 'completed',
+    paymentStatus: 'unpaid',
+    balanceDueInr: 450,
+    totalInr: 450,
+    createdAt: new Date(now - 120 * 60_000).toISOString(),
+  });
+  const slowDishAt75Mins = makeOrder({
+    status: 'preparing',
+    paymentStatus: 'partial',
+    balanceDueInr: 200,
+    totalInr: 500,
+    createdAt: new Date(now - 75 * 60_000).toISOString(),
+    items: [
+      {
+        id: 1,
+        orderId: 1,
+        menuItemId: 99,
+        itemName: 'Slow Roast Lamb',
+        variantName: '',
+        addonsJson: [],
+        quantity: 1,
+        unitPriceInr: 500,
+        lineTotalInr: 500,
+        specialInstructions: '',
+        kitchenStatus: 'preparing',
+      },
+    ],
+  });
+
+  const info60 = getOverdueUnpaidOrderInfo(at60Mins, { nowMs: now });
+  assert.equal(info60.thresholdMins, 60);
+  assert.equal(info60.isOverdueUnpaid, false);
+
+  const info61 = getOverdueUnpaidOrderInfo(at61Mins, { nowMs: now });
+  assert.equal(info61.isOverdueUnpaid, true);
+  assert.equal(info61.elapsedMins, 61);
+
+  assert.equal(getOverdueUnpaidOrderInfo(paidOverdue, { nowMs: now }).isOverdueUnpaid, false);
+  assert.equal(getOverdueUnpaidOrderInfo(completedUnpaid, { nowMs: now }).isOverdueUnpaid, false);
+
+  const prepMap = new Map<number, number>([[99, 40]]);
+  const slowInfo = getOverdueUnpaidOrderInfo(slowDishAt75Mins, { nowMs: now, menuPrepTimeMap: prepMap });
+  assert.equal(slowInfo.baseMins, 40);
+  assert.equal(slowInfo.thresholdMins, 80);
+  assert.equal(slowInfo.isOverdueUnpaid, false);
+
+  assert.equal(formatElapsedDurationCompact(45), '45m');
+  assert.equal(formatElapsedDurationCompact(65), '1h 5m');
+  assert.equal(formatElapsedDurationCompact(1500), '1d 1h');
 });
 
 

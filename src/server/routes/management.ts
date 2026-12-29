@@ -1710,7 +1710,7 @@ managementRouter.get(
           email: String(tenantRow?.email || '').trim(),
           address: String(selectedBranch?.address || tenantRow?.address || '').trim(),
           branchName: selectedBranch?.name || 'All Branches',
-          taxRatePercent: Number(tenantRow?.taxRatePercent ?? 5),
+          taxRatePercent: Number(tenantRow?.taxRatePercent ?? 0),
           taxInclusive,
           sacCode: '996331',
         },
@@ -5031,6 +5031,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
         )
         .max(500, 'You can upload up to 500 gallery photos.')
         .optional(),
+      websiteEnabled: z.boolean().optional(),
       seo: z
         .object({
           metaTitle: z.string().trim().max(120).optional().default(''),
@@ -5058,7 +5059,15 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
     }
 
     const isOwner = req.auth!.role === 'owner' || req.auth!.role === 'super_admin';
-    const websiteOnlyKeys = new Set(['slug', 'coverImageUrl', 'websiteGallery', 'seo']);
+    const websiteOnlyKeys = new Set([
+      'slug',
+      'tagline',
+      'brandColor',
+      'coverImageUrl',
+      'websiteGallery',
+      'seo',
+      'websiteEnabled',
+    ]);
     const submittedKeys = Object.keys(parsed.data).filter(
       (k) => parsed.data[k as keyof typeof parsed.data] !== undefined
     );
@@ -5077,7 +5086,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       }
     }
 
-    const { websiteGallery, seo, upiId, taxInclusive, serviceChargeLabel, instagram, slug, state, city, ...directFields } = parsed.data;
+    const { websiteGallery, seo, websiteEnabled, upiId, taxInclusive, serviceChargeLabel, instagram, slug, state, city, ...directFields } = parsed.data;
     const updatePayload: Record<string, unknown> = { ...directFields };
 
     if (slug !== undefined) {
@@ -5101,6 +5110,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
     if (
       websiteGallery !== undefined ||
       seo !== undefined ||
+      websiteEnabled !== undefined ||
       upiId !== undefined ||
       taxInclusive !== undefined ||
       serviceChargeLabel !== undefined ||
@@ -5115,6 +5125,10 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       const currentSocial = {
         ...(existingTenant?.socialLinksJson || {}),
       } as Record<string, unknown>;
+
+      if (websiteEnabled !== undefined) {
+        currentSocial.websiteEnabled = websiteEnabled;
+      }
 
       if (upiId !== undefined) {
         currentSocial.upiId = upiId.trim().toLowerCase();

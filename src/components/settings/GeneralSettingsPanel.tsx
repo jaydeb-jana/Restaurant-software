@@ -391,47 +391,43 @@ export function GeneralSettingsPanel({
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState(tenant?.name || '');
-  const [tagline, setTagline] = useState(tenant?.tagline || '');
   const [description, setDescription] = useState(tenant?.description || '');
   const [logoUrl, setLogoUrl] = useState(tenant?.logoUrl || '');
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState('');
-  const [brandColor, setBrandColor] = useState(tenant?.brandColor || '#B45309');
   const [shopEmail, setShopEmail] = useState(tenant?.email || '');
   const [phone, setPhone] = useState(tenant?.phone || '');
   const [address, setAddress] = useState(tenant?.address || '');
   const [gstin, setGstin] = useState(tenant?.gstin || '');
-  const [taxRatePercent, setTaxRatePercent] = useState(String(tenant?.taxRatePercent ?? 5));
+  const [taxRatePercent, setTaxRatePercent] = useState(String(tenant?.taxRatePercent ?? 0));
   const [taxInclusive, setTaxInclusive] = useState(Boolean(tenant?.socialLinksJson?.taxInclusive));
   const [serviceChargeEnabled, setServiceChargeEnabled] = useState(
     (tenant?.serviceChargePercent ?? 0) > 0
   );
   const [serviceChargeLabel, setServiceChargeLabel] = useState(
-    tenant?.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge'
+    tenant?.socialLinksJson?.serviceChargeLabel?.trim() || ''
   );
   const [serviceChargePercent, setServiceChargePercent] = useState(
     String(tenant?.serviceChargePercent ?? 0)
   );
   const [businessHours, setBusinessHours] = useState(tenant?.businessHours || '');
   const [onlineOrderingEnabled, setOnlineOrderingEnabled] = useState(
-    tenant?.onlineOrderingEnabled ?? true
+    tenant?.onlineOrderingEnabled ?? false
   );
   const [justSaved, setJustSaved] = useState(false);
 
   const syncFromTenant = (src: Tenant) => {
     setName(src.name);
-    setTagline(src.tagline);
     setDescription(src.description);
     setLogoUrl(src.logoUrl || '');
-    setBrandColor(src.brandColor || '#B45309');
     setShopEmail(src.email || '');
     setPhone(src.phone);
     setAddress(src.address);
     setGstin(src.gstin);
-    setTaxRatePercent(String(src.taxRatePercent ?? 5));
+    setTaxRatePercent(String(src.taxRatePercent ?? 0));
     setTaxInclusive(Boolean(src.socialLinksJson?.taxInclusive));
     setServiceChargeEnabled((src.serviceChargePercent ?? 0) > 0);
-    setServiceChargeLabel(src.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge');
+    setServiceChargeLabel(src.socialLinksJson?.serviceChargeLabel?.trim() || '');
     setServiceChargePercent(String(src.serviceChargePercent ?? 0));
     setBusinessHours(src.businessHours);
     setOnlineOrderingEnabled(src.onlineOrderingEnabled);
@@ -456,15 +452,13 @@ export function GeneralSettingsPanel({
     const draftChargeLabel = serviceChargeLabel.trim() || 'Service Charge';
     return (
       name !== tenant.name ||
-      tagline !== tenant.tagline ||
       description !== tenant.description ||
       logoUrl !== (tenant.logoUrl || '') ||
-      brandColor !== (tenant.brandColor || '#B45309') ||
       shopEmail !== (tenant.email || '') ||
       phone !== tenant.phone ||
       address !== tenant.address ||
       gstin !== tenant.gstin ||
-      taxRatePercent !== String(tenant.taxRatePercent ?? 5) ||
+      taxRatePercent !== String(tenant.taxRatePercent ?? 0) ||
       taxInclusive !== Boolean(tenant.socialLinksJson?.taxInclusive) ||
       draftChargePct !== savedChargePct ||
       draftChargeLabel !== savedChargeLabel ||
@@ -474,10 +468,8 @@ export function GeneralSettingsPanel({
   }, [
     tenant,
     name,
-    tagline,
     description,
     logoUrl,
-    brandColor,
     shopEmail,
     phone,
     address,
@@ -547,10 +539,8 @@ export function GeneralSettingsPanel({
     const cleanChargeLabel = serviceChargeLabel.trim() || 'Service Charge';
     saveSettingsMutation.mutate({
       name,
-      tagline,
       description,
       logoUrl,
-      brandColor,
       email: shopEmail.trim(),
       phone,
       address,
@@ -563,8 +553,6 @@ export function GeneralSettingsPanel({
       onlineOrderingEnabled,
     });
   }
-
-  const normalizedSwatchColor = /^#[0-9a-fA-F]{6}$/.test(brandColor) ? brandColor : '#B45309';
 
   return (
     <form onSubmit={handleSave} className="w-full space-y-6 lg:space-y-8">
@@ -733,44 +721,6 @@ export function GeneralSettingsPanel({
                 onChange={(e) => setName(e.target.value)}
                 className={INPUT_CLASS}
               />
-            </div>
-
-            <div>
-              <label htmlFor="storefront-tagline" className={LABEL_CLASS}>
-                Tagline
-              </label>
-              <input
-                id="storefront-tagline"
-                type="text"
-                value={tagline}
-                onChange={(e) => setTagline(e.target.value)}
-                placeholder="e.g. Authentic Bengali Kitchen"
-                className={INPUT_CLASS}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="storefront-color" className={LABEL_CLASS}>
-                Brand color
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="storefront-color-picker"
-                  type="color"
-                  aria-label="Pick brand accent color"
-                  value={normalizedSwatchColor}
-                  onChange={(e) => setBrandColor(e.target.value)}
-                  className="h-[42px] w-11 rounded-lg border border-stone-200 dark:border-stone-700/80 bg-white dark:bg-stone-900 p-1 cursor-pointer shrink-0"
-                />
-                <input
-                  id="storefront-color"
-                  type="text"
-                  value={brandColor}
-                  onChange={(e) => setBrandColor(e.target.value)}
-                  placeholder="#B45309"
-                  className={`${INPUT_CLASS} font-mono-num uppercase`}
-                />
-              </div>
             </div>
 
             <div className="md:col-span-2">

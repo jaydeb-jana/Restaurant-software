@@ -22,12 +22,14 @@ import {
   SlidersHorizontal,
   Plus,
   UserCheck,
+  Clock,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
 import { formatInr } from '../lib/restaurant-engine';
 import {
   formatDateRangeLabel,
+  formatLocalDateIso,
   resolvePresetDateRange,
   type DashboardDateRange,
 } from '../lib/date-range';
@@ -44,13 +46,19 @@ import {
   computeOrdersSummaryMetrics,
   computeRefundBreakdown,
   filterAndSearchOrders,
+  filterOrdersForDateView,
+  findRelatedPayableOrders,
   formatOrderTypeDisplay,
   formatPaymentStatusLabel,
   getCancelledItemDetailsMap,
   getInvoicePayableQrAmount,
   getOrderPartialCancellationSummary,
+  getOverdueUnpaidOrderInfo,
+  formatElapsedDurationCompact,
+  isCarriedOverActiveOrder,
   isOrderStatusLocked,
   resolveDefaultRefundMethod,
+  resolveLocalDateRangeBounds,
   shouldShowInlineRefundButton,
   splitIncomingNewOrders,
   splitPendingVerificationOrders,
@@ -87,7 +95,7 @@ import {
   type AutoFilterConfig,
 } from '../lib/auto-accept';
 import { userHasPermission } from '../lib/team-roles';
-import type { Branch, OrderRecord, Tenant } from '../types/restaurant';
+import type { Branch, MenuItem, OrderRecord, Tenant } from '../types/restaurant';
 
 interface OrdersViewProps {
   tenant?: Tenant;
@@ -225,9 +233,53 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
   const qc = useQueryClient();
   const { activeTenantId, activeBranchId, addToast } = useAppStore();
 
+  const [todayKey, setTodayKey] = useState<string>(() => formatLocalDateIso(new Date()));
   const [dateRange, setDateRange] = useState<DashboardDateRange>(() =>
     resolvePresetDateRange('today')
   );
+
+  // Automatic 12:00 AM midnight rollover: reset Today view cleanly for the new day
+  // while keeping all open (non-completed, non-cancelled) orders visible.
+  useEffect(() => {
+    let timerId: number | null = null;
+    const syncDay = () => {
+      const nextKey = formatLocalDateIso(new Date());
+      setTodayKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+    const scheduleNextMidnight = () => {
+      const now = new Date();
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        0,
+        200
+      );
+      const delayMs = Math.max(1000, nextMidnight.getTime() - now.getTime());
+      timerId = window.setTimeout(() => {
+        syncDay();
+        scheduleNextMidnight();
+      }, delayMs);
+    };
+    scheduleNextMidnight();
+    window.addEventListener('focus', syncDay);
+    document.addEventListener('visibilitychange', syncDay);
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      window.removeEventListener('focus', syncDay);
+      document.removeEventListener('visibilitychange', syncDay);
+    };
+  }, []);
+
+  useEffect(() => {
+    setDateRange((prev) => {
+      if (prev.preset !== 'today') return prev;
+      if (prev.startDate === todayKey && prev.endDate === todayKey) return prev;
+      return resolvePresetDateRange('today');
+    });
+  }, [todayKey]);
   const statusTab: OrderStatusTab = STATUS_TABS.some((t) => t.key === routeTab)
     ? (routeTab as OrderStatusTab)
     : 'all';
@@ -238,6 +290,8 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
   }
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showOnlyOverdueUnpaid, setShowOnlyOverdueUnpaid] = useState(false);
+  const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now());
   const [audioEnabled, setAudioEnabled] = useState<boolean>(() => getOrdersAudioPreference());
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => isOrderAudioUnlocked());
   const [testingAudio, setTestingAudio] = useState(false);
@@ -274,17 +328,29 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
     [tenant?.socialLinksJson?.autoAcceptOrders]
   );
 
-  // Build server query string matching dateRange + branch
+  // Build server query string matching dateRange + branch.
+  // For "Today", also pull open (not completed / not cancelled) carry-over orders from before midnight.
   const ordersQueryString = useMemo(() => {
     const params = new URLSearchParams();
-    params.set('limit', '200');
+    params.set('limit', '300');
     if (activeBranchId) params.set('branchId', String(activeBranchId));
     if (dateRange.preset !== 'all_time') {
       if (dateRange.startDate) params.set('startDate', dateRange.startDate);
       if (dateRange.endDate) params.set('endDate', dateRange.endDate);
+      if (dateRange.preset === 'today') {
+        params.set('includeActiveBeforeStart', '1');
+      }
     }
     return params.toString();
   }, [activeBranchId, dateRange]);
+
+  const dateBounds = useMemo(
+    () =>
+      dateRange.preset === 'all_time'
+        ? { start: null, end: null }
+        : resolveLocalDateRangeBounds(dateRange.startDate, dateRange.endDate),
+    [dateRange]
+  );
 
   const {
     data: ordersData,
@@ -299,7 +365,86 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
     refetchInterval: () => (useAppStore.getState().socketConnected ? false : 20_000),
   });
 
-  const allOrders = useMemo(() => (Array.isArray(ordersData) ? ordersData : []), [ordersData]);
+  const allOrders = useMemo(
+    () =>
+      filterOrdersForDateView(ordersData, {
+        start: dateBounds.start,
+        end: dateBounds.end,
+        includeCarryOverActive: dateRange.preset === 'today',
+      }),
+    [ordersData, dateBounds, dateRange.preset]
+  );
+
+  // Refresh clock once per minute so overdue unpaid alerts stay accurate live
+  useEffect(() => {
+    const id = window.setInterval(() => setClockNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Reuse cached menu prep times (shared query key with KDS) for accurate 2x time overdue alerts
+  const { data: menuCatalogData } = useQuery<{ items: MenuItem[] }>({
+    queryKey: ['menu', activeTenantId],
+    queryFn: () => apiFetch('/api/menu'),
+    staleTime: 60_000,
+    enabled: Boolean(activeTenantId),
+  });
+
+  const { menuPrepTimeMap, nonCookedItemIds } = useMemo(() => {
+    const map = new Map<number, number>();
+    const nonCooked = new Set<number>();
+    for (const item of menuCatalogData?.items || []) {
+      if (!item.id) continue;
+      if (item.requiresCooking === false) {
+        nonCooked.add(item.id);
+      } else if (item.prepTimeMins > 0) {
+        map.set(item.id, item.prepTimeMins);
+      }
+    }
+    return { menuPrepTimeMap: map, nonCookedItemIds: nonCooked };
+  }, [menuCatalogData]);
+
+  const overdueUnpaidSummary = useMemo(() => {
+    const ids = new Set<number>();
+    let oldestElapsedMins = 0;
+    let totalDueInr = 0;
+    let maxThresholdMins = 60;
+    let baseMinsForDisplay = 30;
+    for (const ord of allOrders) {
+      const info = getOverdueUnpaidOrderInfo(ord, {
+        nowMs: clockNowMs,
+        menuPrepTimeMap,
+        nonCookedItemIds,
+      });
+      if (info.isOverdueUnpaid) {
+        ids.add(ord.id);
+        totalDueInr += Math.max(0, Number(ord.balanceDueInr > 0 ? ord.balanceDueInr : ord.totalInr) || 0);
+        if (info.elapsedMins > oldestElapsedMins) oldestElapsedMins = info.elapsedMins;
+        if (info.thresholdMins > maxThresholdMins) {
+          maxThresholdMins = info.thresholdMins;
+          baseMinsForDisplay = info.baseMins;
+        }
+      }
+    }
+    return {
+      count: ids.size,
+      ids,
+      oldestElapsedMins,
+      totalDueInr: Math.round(totalDueInr * 100) / 100,
+      thresholdMins: maxThresholdMins,
+      baseMins: baseMinsForDisplay,
+    };
+  }, [allOrders, clockNowMs, menuPrepTimeMap, nonCookedItemIds]);
+
+  useEffect(() => {
+    if (showOnlyOverdueUnpaid && overdueUnpaidSummary.count === 0) {
+      setShowOnlyOverdueUnpaid(false);
+    }
+  }, [showOnlyOverdueUnpaid, overdueUnpaidSummary.count]);
+
+  const payingRelatedOrders = useMemo(
+    () => (payingOrder ? findRelatedPayableOrders(payingOrder, allOrders) : []),
+    [payingOrder, allOrders]
+  );
 
   // Track browser audio unlock state so mobile Chrome shows a 1-tap arming prompt only if locked
   useEffect(() => {
@@ -361,16 +506,16 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
 
   const summary = useMemo(() => computeOrdersSummaryMetrics(allOrders), [allOrders]);
 
-  const visibleOrders = useMemo(
-    () =>
-      filterAndSearchOrders(allOrders, {
-        statusTab,
-        orderType: 'all',
-        paymentStatus: paymentFilter,
-        searchQuery,
-      }),
-    [allOrders, statusTab, paymentFilter, searchQuery]
-  );
+  const visibleOrders = useMemo(() => {
+    const filtered = filterAndSearchOrders(allOrders, {
+      statusTab,
+      orderType: 'all',
+      paymentStatus: paymentFilter,
+      searchQuery,
+    });
+    if (!showOnlyOverdueUnpaid) return filtered;
+    return filtered.filter((ord) => overdueUnpaidSummary.ids.has(ord.id));
+  }, [allOrders, statusTab, paymentFilter, searchQuery, showOnlyOverdueUnpaid, overdueUnpaidSummary.ids]);
 
   const { incomingNew: incomingNewOrders } = useMemo(
     () => splitIncomingNewOrders(allOrders),
@@ -388,7 +533,8 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
     [visibleOrders]
   );
 
-  const hasSecondaryFilters = paymentFilter !== 'all' || searchQuery.trim().length > 0;
+  const hasSecondaryFilters =
+    paymentFilter !== 'all' || searchQuery.trim().length > 0 || showOnlyOverdueUnpaid;
 
   const statusOptions: CustomSelectOption[] = useMemo(
     () =>
@@ -431,6 +577,10 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
         setRejectingOrder(null);
         setRejectReason('');
       }
+      const movedToHistory =
+        dateRange.preset === 'today' &&
+        (vars.status === 'completed' || vars.status === 'cancelled') &&
+        Boolean(dateBounds.start && new Date(updated.createdAt) < dateBounds.start);
       addToast({
         type: vars.status === 'cancelled' ? 'info' : 'success',
         title:
@@ -439,10 +589,11 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
             : vars.status === 'cancelled' && vars.note
             ? `#${updated.orderNumber} rejected`
             : `#${updated.orderNumber} updated`,
-        description:
-          vars.status === 'accepted'
-            ? 'Sent to kitchen queue for preparation.'
-            : `Status changed to ${ORDER_STATUS_META[updated.status]?.label || updated.status}.`,
+        description: movedToHistory
+          ? `Status changed to ${ORDER_STATUS_META[updated.status]?.label || updated.status}. Saved in past history — view anytime via Yesterday or Date Filter.`
+          : vars.status === 'accepted'
+          ? 'Sent to kitchen queue for preparation.'
+          : `Status changed to ${ORDER_STATUS_META[updated.status]?.label || updated.status}.`,
       });
     },
     onError: (err: Error) => {
@@ -562,6 +713,58 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
     },
     onError: (err: Error) => {
       addToast({ type: 'error', title: 'Payment failed', description: err.message });
+    },
+  });
+
+  // 2b. Record combined payment across multiple open bills (same table / customer)
+  const combinedPaymentMutation = useMutation({
+    mutationFn: ({
+      orderIds,
+      method,
+      amountInr,
+      referenceNo,
+      settleWithDiscount,
+    }: {
+      orderIds: number[];
+      method: 'cash' | 'upi';
+      amountInr: number;
+      referenceNo?: string;
+      settleWithDiscount?: boolean;
+    }) =>
+      apiFetch<{
+        orders: OrderRecord[];
+        totalCollectedInr: number;
+        totalDiscountInr: number;
+        batchRef: string;
+      }>('/api/orders/payments/combined', {
+        method: 'POST',
+        body: JSON.stringify({
+          orderIds,
+          method,
+          amountInr,
+          referenceNo,
+          settleWithDiscount,
+        }),
+      }),
+    onSuccess: (res, vars) => {
+      invalidateAllOrderViews();
+      setPayingOrder(null);
+      if (detailsOrder) {
+        const updatedDetails = res.orders.find((o) => o.id === detailsOrder.id);
+        if (updatedDetails) setDetailsOrder(updatedDetails);
+      }
+      const orderNums = res.orders.map((o) => `#${o.orderNumber}`).join(', ');
+      addToast({
+        type: 'success',
+        title: `Combined payment recorded · ${res.orders.length} bills`,
+        description:
+          res.totalDiscountInr > 0
+            ? `Collected ${formatInr(res.totalCollectedInr)} via ${vars.method.toUpperCase()} (${formatInr(res.totalDiscountInr)} discount) for ${orderNums}.`
+            : `Collected ${formatInr(res.totalCollectedInr)} via ${vars.method.toUpperCase()} for ${orderNums}.`,
+      });
+    },
+    onError: (err: Error) => {
+      addToast({ type: 'error', title: 'Combined payment failed', description: err.message });
     },
   });
 
@@ -969,6 +1172,45 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
           />
         )}
 
+        {/* Overdue Unpaid Orders Alert Banner (Shown when unpaid orders exceed 2x delivery/prep time, e.g., > 60 min for 30 min time) */}
+        {!isLoading && overdueUnpaidSummary.count > 0 && (
+          <div
+            data-testid="overdue-unpaid-banner"
+            className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border border-red-200/90 dark:border-red-900/70 bg-red-50/75 dark:bg-red-950/30 text-xs text-red-900 dark:text-red-200"
+          >
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
+              <Clock className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5 sm:mt-0" />
+              <span className="leading-snug">
+                <strong className="font-semibold">
+                  {overdueUnpaidSummary.count} unpaid order{overdueUnpaidSummary.count === 1 ? '' : 's'}
+                </strong>{' '}
+                — time is over (more than{' '}
+                <strong className="font-mono-num font-semibold">{overdueUnpaidSummary.thresholdMins} min</strong>, 2×{' '}
+                {overdueUnpaidSummary.baseMins} min) and payment is pending
+                <span className="text-red-800/80 dark:text-red-300/80 font-mono-num">
+                  {' '}· {formatInr(overdueUnpaidSummary.totalDueInr)} due · oldest{' '}
+                  {formatElapsedDurationCompact(overdueUnpaidSummary.oldestElapsedMins)}
+                </span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (showOnlyOverdueUnpaid) {
+                  setShowOnlyOverdueUnpaid(false);
+                } else {
+                  setStatusTab('all');
+                  setPaymentFilter('all');
+                  setShowOnlyOverdueUnpaid(true);
+                }
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#181F26] border border-red-200/90 dark:border-red-800/70 font-semibold text-red-700 dark:text-red-300 hover:bg-red-100/70 dark:hover:bg-red-950/60 transition-colors whitespace-nowrap shrink-0"
+            >
+              {showOnlyOverdueUnpaid ? 'Show All Orders' : 'View Overdue'}
+            </button>
+          </div>
+        )}
+
         {/* Search + Date Range + Payment Filter Control Card + Underline Status Tabs */}
         <div className="space-y-3">
           <div className="flex flex-col xl:flex-row xl:items-center gap-2.5">
@@ -1123,6 +1365,7 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                         setStatusTab('all');
                         setPaymentFilter('all');
                         setSearchQuery('');
+                        setShowOnlyOverdueUnpaid(false);
                       }}
                       className="px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
                     >
@@ -1189,6 +1432,12 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                             <div className="text-[11px] font-mono-num text-stone-400 dark:text-stone-500 mt-0.5">
                               {formatFullTimestamp(ord.createdAt)}
                             </div>
+                            {dateRange.preset === 'today' &&
+                              isCarriedOverActiveOrder(ord, dateBounds.start) && (
+                                <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200/90 dark:border-amber-800/60 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                                  From prev. day
+                                </div>
+                              )}
                             {ord.riskAssessment?.autoAccepted && (
                               <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
@@ -1436,18 +1685,30 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                               </div>
                             )}
 
-                            {canPay && (
-                              <div className="mt-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setPayingOrder(ord)}
-                                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-medium transition-colors"
-                                >
-                                  <Wallet className="w-3 h-3" />
-                                  <span>Collect {formatInr(ord.balanceDueInr)}</span>
-                                </button>
-                              </div>
-                            )}
+                            {canPay &&
+                              (() => {
+                                const rel = findRelatedPayableOrders(ord, allOrders);
+                                const combinedTotal =
+                                  rel.length > 0
+                                    ? rel.reduce((s, r) => s + Math.max(0, Number(r.balanceDueInr) || 0), Math.max(0, Number(ord.balanceDueInr) || 0))
+                                    : ord.balanceDueInr;
+                                return (
+                                  <div className="mt-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setPayingOrder(ord)}
+                                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-medium transition-colors"
+                                    >
+                                      <Wallet className="w-3 h-3" />
+                                      <span>
+                                        {rel.length > 0
+                                          ? `Pay All (${rel.length + 1}) · ${formatInr(combinedTotal)}`
+                                          : `Collect ${formatInr(ord.balanceDueInr)}`}
+                                      </span>
+                                    </button>
+                                  </div>
+                                );
+                              })()}
 
                             {showInlineRefund && (
                               <div className="mt-1.5">
@@ -1597,6 +1858,12 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                         <div className="text-[11px] font-mono-num text-stone-500 dark:text-stone-400 mt-0.5">
                           {formatFullTimestamp(ord.createdAt)}
                         </div>
+                        {dateRange.preset === 'today' &&
+                          isCarriedOverActiveOrder(ord, dateBounds.start) && (
+                            <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200/90 dark:border-amber-800/60 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                              From prev. day
+                            </div>
+                          )}
                         {(() => {
                           const placedBy = getOrderPlacedByEmployee(ord);
                           const prio = getOrderPriorityBadge(ord.priority);
@@ -1943,18 +2210,22 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                       >
                         <Eye className="w-4 h-4" />
                       </button>
-                      {canPay && (
-                        <button
-                          type="button"
-                          onClick={() => setPayingOrder(ord)}
-                          aria-label={`Collect payment for ${ord.orderNumber}`}
-                          data-testid={`mobile-pay-btn-${ord.orderNumber}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shrink-0"
-                        >
-                          <Wallet className="w-3.5 h-3.5" />
-                          <span>Pay</span>
-                        </button>
-                      )}
+                      {canPay &&
+                        (() => {
+                          const rel = findRelatedPayableOrders(ord, allOrders);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setPayingOrder(ord)}
+                              aria-label={`Collect payment for ${ord.orderNumber}`}
+                              data-testid={`mobile-pay-btn-${ord.orderNumber}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shrink-0"
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                              <span>{rel.length > 0 ? `Pay All (${rel.length + 1})` : 'Pay'}</span>
+                            </button>
+                          );
+                        })()}
                       {canDelete && (
                         <button
                           type="button"
@@ -1994,11 +2265,12 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
           }
         />
 
-        {/* Collect Payment Modal (Cash & Dynamic Exact-Amount UPI QR Only, Amount Locked) */}
+        {/* Collect Payment Modal (Single or One-Tap Combined Bills for same Table/Customer) */}
         <CollectPaymentModal
           order={payingOrder}
+          relatedOrders={payingRelatedOrders}
           tenant={tenant}
-          submitting={paymentMutation.isPending}
+          submitting={paymentMutation.isPending || combinedPaymentMutation.isPending}
           savingUpiId={saveUpiMutation.isPending}
           canApplyDiscount={canRefund}
           onClose={() => setPayingOrder(null)}
@@ -2006,6 +2278,7 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
             await saveUpiMutation.mutateAsync(upiId);
           }}
           onConfirmPayment={(payload) => paymentMutation.mutate(payload)}
+          onConfirmCombinedPayment={(payload) => combinedPaymentMutation.mutate(payload)}
         />
 
         {/* Reject Incoming Order Confirmation Modal */}

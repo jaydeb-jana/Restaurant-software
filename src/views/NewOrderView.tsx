@@ -3200,26 +3200,16 @@ export function NewOrderView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {placedOrder.paymentStatus === 'paid' && (
               <button
                 type="button"
                 onClick={() => handlePrintOrder(placedOrder)}
-                className="h-10 px-3.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 inline-flex items-center justify-center gap-1.5"
+                className="w-full h-10 px-4 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Print Receipt</span>
+                <span>Print Bill</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPlacedOrder(null);
-                  navigate('/orders');
-                }}
-                className="h-10 px-3.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 inline-flex items-center justify-center gap-1.5"
-              >
-                <span>View Live Orders</span>
-              </button>
-            </div>
+            )}
 
             <button
               type="button"

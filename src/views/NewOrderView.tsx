@@ -2040,7 +2040,7 @@ export function NewOrderView({
   return (
     <>
       <div
-        className={`no-print lg:h-[calc(100vh-6rem)] lg:flex lg:flex-col lg:overflow-hidden ${
+        className={`no-print lg:h-[calc(100vh-5.5rem)] lg:flex lg:flex-col lg:overflow-hidden ${
           cart.length > 0 ? 'pb-24 lg:pb-0' : 'pb-6 lg:pb-0'
         }`}
       >
@@ -2525,7 +2525,7 @@ export function NewOrderView({
           {/* Right: Desktop Fixed Order Cart Panel */}
           <aside
             aria-label="Order summary"
-            className="hidden lg:flex flex-col min-h-0 w-[380px] xl:w-[410px] shrink-0 lg:h-full rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
+            className="hidden lg:flex flex-col min-h-0 w-[390px] xl:w-[440px] 2xl:w-[470px] shrink-0 lg:h-full rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] overflow-hidden shadow-[0_4px_20px_-6px_rgba(28,25,23,0.08)] dark:shadow-[0_4px_24px_-6px_rgba(0,0,0,0.4)]"
           >
             {renderOrderSummaryPanel(false)}
           </aside>

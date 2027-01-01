@@ -152,6 +152,7 @@ export function ModalDialog({
   children,
   footer,
   maxWidth = 'max-w-lg',
+  hideCloseButton = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -160,6 +161,7 @@ export function ModalDialog({
   children: React.ReactNode;
   footer?: React.ReactNode;
   maxWidth?: string;
+  hideCloseButton?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -199,14 +201,16 @@ export function ModalDialog({
               </p>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={`Close ${title}`}
-            className="w-8 h-8 rounded-full bg-stone-100 dark:bg-stone-800/80 text-stone-500 hover:text-stone-900 hover:bg-stone-200/80 dark:hover:text-stone-100 dark:hover:bg-stone-700 flex items-center justify-center transition-colors shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!hideCloseButton && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={`Close ${title}`}
+              className="w-8 h-8 rounded-full bg-stone-100 dark:bg-stone-800/80 text-stone-500 hover:text-stone-900 hover:bg-stone-200/80 dark:hover:text-stone-100 dark:hover:bg-stone-700 flex items-center justify-center transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
         <div
           className={`relative z-0 flex-1 min-h-0 px-4 sm:px-6 pt-3.5 sm:pt-4 overflow-y-auto overscroll-contain no-scrollbar ${

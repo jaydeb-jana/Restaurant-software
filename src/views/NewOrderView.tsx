@@ -3179,6 +3179,7 @@ export function NewOrderView({
             : 'Order created and added to Live Orders.'
         }
         maxWidth="max-w-md"
+        hideCloseButton
       >
         {placedOrder && (
           <div className="space-y-4">

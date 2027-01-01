@@ -24,6 +24,7 @@ import {
   customerWalletTransactions,
   staffTasks,
   qrScans,
+  users,
 } from '../../db/schema.ts';
 import { and, asc, desc, eq, gte, inArray, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { enforcePlanFeature, enforcePlanLimit } from '../planLimits.ts';
@@ -98,6 +99,7 @@ import {
   markOrderVerified,
   recordOrderRiskAssessment,
 } from '../orderRiskService.ts';
+import { maybeAutoGrantWifiForOrder } from '../wifiService.ts';
 
 export const operationsRouter = Router();
 
@@ -141,21 +143,110 @@ const createOrderSchema = z.object({
 async function hydrateOrders(orderRows: Array<typeof orders.$inferSelect>, tenantId: number) {
   if (orderRows.length === 0) return [];
   const orderIds = orderRows.map((o) => o.id);
-  const [itemsRows, paymentRows, historyRows, tableRows, riskMap] = await Promise.all([
-    db
-      .select()
-      .from(orderItems)
-      .where(and(eq(orderItems.tenantId, tenantId), inArray(orderItems.orderId, orderIds)))
-      .orderBy(asc(orderItems.id)),
-    db.select().from(payments).where(and(eq(payments.tenantId, tenantId), inArray(payments.orderId, orderIds))),
-    db
-      .select()
-      .from(orderStatusHistory)
-      .where(and(eq(orderStatusHistory.tenantId, tenantId), inArray(orderStatusHistory.orderId, orderIds)))
-      .orderBy(desc(orderStatusHistory.createdAt)),
-    db.select().from(diningTables).where(eq(diningTables.tenantId, tenantId)),
-    loadRiskAssessmentsForOrders(tenantId, orderIds),
-  ]);
+  const directCustomerIds = Array.from(
+    new Set(
+      orderRows
+        .map((o) => o.customerId)
+        .filter((id): id is number => typeof id === 'number' && id > 0)
+    )
+  );
+  const fallbackPhones = Array.from(
+    new Set(
+      orderRows
+        .filter((o) => !o.customerId && o.customerPhone.trim().length > 0)
+        .map((o) => o.customerPhone.trim())
+    )
+  );
+
+  const [itemsRows, paymentRows, historyRows, tableRows, riskMap, matchedCustomers] =
+    await Promise.all([
+      db
+        .select()
+        .from(orderItems)
+        .where(and(eq(orderItems.tenantId, tenantId), inArray(orderItems.orderId, orderIds)))
+        .orderBy(asc(orderItems.id)),
+      db
+        .select()
+        .from(payments)
+        .where(and(eq(payments.tenantId, tenantId), inArray(payments.orderId, orderIds))),
+      db
+        .select()
+        .from(orderStatusHistory)
+        .where(
+          and(
+            eq(orderStatusHistory.tenantId, tenantId),
+            inArray(orderStatusHistory.orderId, orderIds)
+          )
+        )
+        .orderBy(desc(orderStatusHistory.createdAt)),
+      db.select().from(diningTables).where(eq(diningTables.tenantId, tenantId)),
+      loadRiskAssessmentsForOrders(tenantId, orderIds),
+      directCustomerIds.length > 0 || fallbackPhones.length > 0
+        ? db
+            .select({
+              id: customers.id,
+              userUid: customers.userUid,
+              fullName: customers.fullName,
+              email: customers.email,
+              phone: customers.phone,
+              avatarUrl: customers.avatarUrl,
+              walletBalanceInr: customers.walletBalanceInr,
+              loyaltyPoints: customers.loyaltyPoints,
+              membershipTier: customers.membershipTier,
+              totalSpentInr: customers.totalSpentInr,
+              orderCount: customers.orderCount,
+              accessStatus: customers.accessStatus,
+              restrictionReason: customers.restrictionReason,
+              lastDeviceName: customers.lastDeviceName,
+              createdAt: customers.createdAt,
+            })
+            .from(customers)
+            .where(
+              and(
+                eq(customers.tenantId, tenantId),
+                directCustomerIds.length > 0 && fallbackPhones.length > 0
+                  ? or(
+                      inArray(customers.id, directCustomerIds),
+                      inArray(customers.phone, fallbackPhones)
+                    )
+                  : directCustomerIds.length > 0
+                  ? inArray(customers.id, directCustomerIds)
+                  : inArray(customers.phone, fallbackPhones)
+              )
+            )
+        : Promise.resolve([]),
+    ]);
+
+  const customerById = new Map(matchedCustomers.map((c) => [c.id, c]));
+  const customerByPhone = new Map<string, (typeof matchedCustomers)[number]>();
+  for (const c of matchedCustomers) {
+    const cleanPhone = c.phone.trim();
+    if (cleanPhone && !customerByPhone.has(cleanPhone)) {
+      customerByPhone.set(cleanPhone, c);
+    }
+  }
+
+  const allCustomerIds = Array.from(new Set(matchedCustomers.map((c) => c.id)));
+  const statsRows =
+    allCustomerIds.length > 0
+      ? await db
+          .select({
+            customerId: orders.customerId,
+            totalOrders: sql<number>`count(*)::int`,
+            completedOrders: sql<number>`count(*) filter (where ${orders.status} in ('completed', 'served'))::int`,
+            paidOrders: sql<number>`count(*) filter (where ${orders.paymentStatus} = 'paid')::int`,
+            cancelledOrders: sql<number>`count(*) filter (where ${orders.status} = 'cancelled')::int`,
+            paidSpendInr: sql<number>`coalesce(sum(case when ${orders.status} <> 'cancelled' and ${orders.paymentStatus} = 'paid' then ${orders.totalInr} else 0 end), 0)::double precision`,
+          })
+          .from(orders)
+          .where(and(eq(orders.tenantId, tenantId), inArray(orders.customerId, allCustomerIds)))
+          .groupBy(orders.customerId)
+      : [];
+
+  const statsByCustomerId = new Map<number, (typeof statsRows)[number]>();
+  for (const row of statsRows) {
+    if (row.customerId) statsByCustomerId.set(row.customerId, row);
+  }
 
   const tableMap = new Map(tableRows.map((t) => [t.id, t]));
 
@@ -168,6 +259,17 @@ async function hydrateOrders(orderRows: Array<typeof orders.$inferSelect>, tenan
         .filter((p) => p.status === 'completed')
         .reduce((acc, p) => acc + p.amountInr, 0)
     );
+    const matchedCustomer =
+      (ord.customerId ? customerById.get(ord.customerId) : undefined) ||
+      (ord.customerPhone.trim() ? customerByPhone.get(ord.customerPhone.trim()) : undefined);
+    const custStats = matchedCustomer ? statsByCustomerId.get(matchedCustomer.id) : undefined;
+    const accessStatus: 'active' | 'blocked' | 'suspended' =
+      matchedCustomer?.accessStatus === 'blocked'
+        ? 'blocked'
+        : matchedCustomer?.accessStatus === 'suspended'
+        ? 'suspended'
+        : 'active';
+
     return {
       ...ord,
       tableNumber: ord.tableId
@@ -182,6 +284,30 @@ async function hydrateOrders(orderRows: Array<typeof orders.$inferSelect>, tenan
       balanceDueInr: roundInr(Math.max(0, ord.totalInr - paidInr)),
       statusHistory: history,
       riskAssessment: riskMap.get(ord.id) || null,
+      customerProfile: matchedCustomer
+        ? {
+            id: matchedCustomer.id,
+            fullName: matchedCustomer.fullName,
+            email: matchedCustomer.email || '',
+            phone: matchedCustomer.phone || '',
+            avatarUrl: matchedCustomer.avatarUrl || '',
+            hasAccount: Boolean(matchedCustomer.userUid),
+            membershipTier: matchedCustomer.membershipTier || 'Bronze',
+            totalOrders: Math.max(custStats?.totalOrders ?? 0, matchedCustomer.orderCount ?? 0, 1),
+            completedOrders: custStats?.completedOrders ?? 0,
+            paidOrders: custStats?.paidOrders ?? 0,
+            cancelledOrders: custStats?.cancelledOrders ?? 0,
+            totalSpentInr: roundInr(
+              Math.max(custStats?.paidSpendInr ?? 0, matchedCustomer.totalSpentInr ?? 0)
+            ),
+            loyaltyPoints: matchedCustomer.loyaltyPoints ?? 0,
+            walletBalanceInr: roundInr(matchedCustomer.walletBalanceInr ?? 0),
+            accessStatus,
+            restrictionReason: matchedCustomer.restrictionReason || '',
+            lastDeviceName: matchedCustomer.lastDeviceName || '',
+            memberSince: matchedCustomer.createdAt.toISOString(),
+          }
+        : null,
     };
   });
 }
@@ -754,6 +880,15 @@ async function placeValidatedOrder(params: {
   });
 
   emitTenantEvent(tenantId, 'order:created', hydrated);
+  void maybeAutoGrantWifiForOrder({
+    tenantId,
+    branchId: createdOrder.branchId,
+    orderId: createdOrder.id,
+    orderNumber: createdOrder.orderNumber,
+    tableId: createdOrder.tableId,
+    customerName: createdOrder.customerName,
+    customerPhone: createdOrder.customerPhone,
+  });
   if (!payload.holdOrder && !isFlaggedForVerification && !sendPaidDirectToKitchen) {
     void handleNewOrderAutoAccept({
       tenantId,
@@ -2501,9 +2636,19 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
       if (!userHasPermission(actorRole, actorPermissions, 'waiter:serve')) {
         return denyTransition('You do not have permission to serve orders to tables.');
       }
+      if (await isOrderGuestAwayActive(tenantId, orderId)) {
+        return res.status(409).json({
+          error: 'Order is on Guest Away hold. Tap "Guest is Back" first before serving.',
+        });
+      }
     } else if (nextStatus === 'out_for_delivery') {
       if (!userHasAnyPermission(actorRole, actorPermissions, ['waiter:serve', 'orders:accept'])) {
         return denyTransition('You do not have permission to dispatch orders.');
+      }
+      if (await isOrderGuestAwayActive(tenantId, orderId)) {
+        return res.status(409).json({
+          error: 'Order is on Guest Away hold. Tap "Guest is Back" first before picking up.',
+        });
       }
     } else if (nextStatus === 'completed') {
       if (
@@ -2537,26 +2682,71 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
     }
 
     // Sync item kitchen statuses cleanly when moving through KDS stages
-    const itemStatusMap: Record<string, string | undefined> = {
-      accepted: existing.status === 'preparing' || existing.status === 'ready' ? 'queued' : undefined,
-      preparing: 'preparing',
-      ready: 'ready',
-      served: 'served',
-      completed: 'served',
-      cancelled: 'cancelled',
-    };
-    if (itemStatusMap[nextStatus]) {
+    // without overwriting already-served (or already-ready on initial start cooking) dishes.
+    if (nextStatus === 'cancelled') {
       await db
         .update(orderItems)
-        .set({ kitchenStatus: itemStatusMap[nextStatus]! })
+        .set({ kitchenStatus: 'cancelled' })
+        .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId)));
+    } else if (nextStatus === 'served' || nextStatus === 'completed') {
+      await db
+        .update(orderItems)
+        .set({ kitchenStatus: 'served' })
         .where(
-          nextStatus === 'cancelled'
-            ? and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId))
-            : and(
-                eq(orderItems.orderId, orderId),
-                eq(orderItems.tenantId, tenantId),
-                sql`${orderItems.kitchenStatus} <> 'cancelled'`
-              )
+          and(
+            eq(orderItems.orderId, orderId),
+            eq(orderItems.tenantId, tenantId),
+            sql`${orderItems.kitchenStatus} <> 'cancelled'`
+          )
+        );
+    } else if (nextStatus === 'out_for_delivery') {
+      await db
+        .update(orderItems)
+        .set({ kitchenStatus: 'picked_up' })
+        .where(
+          and(
+            eq(orderItems.orderId, orderId),
+            eq(orderItems.tenantId, tenantId),
+            eq(orderItems.kitchenStatus, 'ready')
+          )
+        );
+    } else if (nextStatus === 'ready') {
+      await db
+        .update(orderItems)
+        .set({ kitchenStatus: 'ready' })
+        .where(
+          and(
+            eq(orderItems.orderId, orderId),
+            eq(orderItems.tenantId, tenantId),
+            sql`${orderItems.kitchenStatus} NOT IN ('cancelled', 'served', 'picked_up')`
+          )
+        );
+    } else if (nextStatus === 'preparing') {
+      // Stepping back from ready resets ready->preparing (while preserving served and picked_up).
+      // Moving forward from accepted/new/held preserves ready, picked_up, and served dishes.
+      const preserveClause =
+        existing.status === 'ready'
+          ? sql`${orderItems.kitchenStatus} NOT IN ('cancelled', 'served', 'picked_up')`
+          : sql`${orderItems.kitchenStatus} NOT IN ('cancelled', 'served', 'picked_up', 'ready')`;
+      await db
+        .update(orderItems)
+        .set({ kitchenStatus: 'preparing' })
+        .where(
+          and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId), preserveClause)
+        );
+    } else if (
+      nextStatus === 'accepted' &&
+      (existing.status === 'preparing' || existing.status === 'ready')
+    ) {
+      await db
+        .update(orderItems)
+        .set({ kitchenStatus: 'queued' })
+        .where(
+          and(
+            eq(orderItems.orderId, orderId),
+            eq(orderItems.tenantId, tenantId),
+            sql`${orderItems.kitchenStatus} NOT IN ('cancelled', 'served')`
+          )
         );
     }
 
@@ -2650,12 +2840,31 @@ operationsRouter.patch('/orders/:id/status', async (req: AuthedRequest, res) => 
     }
 
     if (nextStatus === 'completed' && existing.tableId) {
-      await triggerTableCleaningAutomation(
-        tenantId,
-        existing.branchId,
-        existing.tableId,
-        `Order ${existing.orderNumber} completed and guest checked out`
-      );
+      const [tenantRow] = await db
+        .select({ socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      const autoCleaningEnabled =
+        tenantRow?.socialLinksJson?.autoCleaningRequestOnComplete !== false;
+
+      if (autoCleaningEnabled) {
+        await triggerTableCleaningAutomation(
+          tenantId,
+          existing.branchId,
+          existing.tableId,
+          `Order ${existing.orderNumber} completed and guest checked out`
+        );
+      } else {
+        const [freedTable] = await db
+          .update(diningTables)
+          .set({ status: 'available', currentGuests: 0 })
+          .where(and(eq(diningTables.id, existing.tableId), eq(diningTables.tenantId, tenantId)))
+          .returning();
+        if (freedTable) {
+          emitTenantEvent(tenantId, 'table:updated', freedTable);
+        }
+      }
     }
 
     const [updatedOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
@@ -2781,6 +2990,244 @@ operationsRouter.post('/orders/:orderId/kitchen-note', async (req: AuthedRequest
   } catch (error) {
     console.error('Add kitchen note failed:', error);
     res.status(500).json({ error: 'Failed to save kitchen note.' });
+  }
+});
+
+async function isOrderGuestAwayActive(tenantId: number, orderId: number): Promise<boolean> {
+  const recentHistory = await db
+    .select({ note: orderStatusHistory.note })
+    .from(orderStatusHistory)
+    .where(
+      and(
+        eq(orderStatusHistory.orderId, orderId),
+        eq(orderStatusHistory.tenantId, tenantId)
+      )
+    )
+    .orderBy(desc(orderStatusHistory.createdAt), desc(orderStatusHistory.id))
+    .limit(20);
+
+  for (const h of recentHistory) {
+    const noteText = (h.note || '').trim();
+    if (/^guest back:/i.test(noteText)) {
+      return false;
+    }
+    const match = noteText.match(/^guest away\s*\(until\s+([^,)]+)(?:,\s*pause cooking)?\):/i);
+    if (match) {
+      const checkAtMs = new Date(match[1]).getTime();
+      if (Number.isFinite(checkAtMs) && Date.now() >= checkAtMs) {
+        return false;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+// Mark guest as temporarily away (e.g. washroom / stepped out) without cancelling the order.
+// Automatically returns any picked_up dishes back to 'ready' (pass) so they are kept warm,
+// and optionally pauses remaining uncompleted kitchen cooking until guest returns or is served.
+operationsRouter.post('/orders/:orderId/guest-away', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const orderId = Number(req.params.orderId);
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+    if (
+      !userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+        'waiter:serve',
+        'orders:accept',
+      ])
+    ) {
+      return res.status(403).json({
+        error: 'You do not have permission to mark a guest temporarily away.',
+      });
+    }
+
+    const schema = z.object({
+      reason: z.string().trim().min(1, 'Please select or enter a reason.').max(160),
+      holdMinutes: z.number().int().min(1).max(30).optional().default(10),
+      returnPickedUpToPass: z.boolean().optional().default(true),
+      pauseCooking: z.boolean().optional().default(false),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid guest away request.',
+      });
+    }
+
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+    if (
+      existing.status === 'served' ||
+      existing.status === 'completed' ||
+      existing.status === 'cancelled'
+    ) {
+      return res.status(409).json({
+        error: 'Cannot hold an order that is already served, completed, or cancelled.',
+      });
+    }
+
+    const cleanReason = parsed.data.reason.replace(/[(),]/g, '').trim() || 'Temporarily away';
+    const checkAt = new Date(Date.now() + parsed.data.holdMinutes * 60_000);
+
+    // Always return any picked_up dishes automatically to the kitchen pass so they stay warm.
+    const updatedItems = await db
+      .update(orderItems)
+      .set({ kitchenStatus: 'ready' })
+      .where(
+        and(
+          eq(orderItems.orderId, orderId),
+          eq(orderItems.tenantId, tenantId),
+          eq(orderItems.kitchenStatus, 'picked_up')
+        )
+      )
+      .returning({ id: orderItems.id });
+    const returnedCount = updatedItems.length;
+
+    const activeItems = await db
+      .select({ kitchenStatus: orderItems.kitchenStatus })
+      .from(orderItems)
+      .where(
+        and(
+          eq(orderItems.orderId, orderId),
+          eq(orderItems.tenantId, tenantId),
+          sql`${orderItems.kitchenStatus} <> 'cancelled'`
+        )
+      );
+    const anyPickedUp = activeItems.some((i) => i.kitchenStatus === 'picked_up');
+    const cookingCount = activeItems.filter(
+      (i) => i.kitchenStatus === 'queued' || i.kitchenStatus === 'preparing'
+    ).length;
+    const shouldPauseCooking = parsed.data.pauseCooking && cookingCount > 0;
+
+    let nextOrderStatus = existing.status;
+    if (returnedCount > 0 && existing.status === 'out_for_delivery' && !anyPickedUp) {
+      nextOrderStatus = cookingCount > 0 ? 'preparing' : 'ready';
+    }
+
+    await db
+      .update(orders)
+      .set({ status: nextOrderStatus, updatedAt: new Date() })
+      .where(eq(orders.id, orderId));
+
+    await db.insert(orderStatusHistory).values({
+      tenantId,
+      orderId,
+      fromStatus: existing.status,
+      toStatus: nextOrderStatus,
+      changedByName: req.auth!.fullName,
+      note: `Guest Away (until ${checkAt.toISOString()}${
+        shouldPauseCooking ? ', pause cooking' : ''
+      }): ${cleanReason}`,
+    });
+
+    const [freshOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
+    const [hydrated] = await hydrateOrders([freshOrder], tenantId);
+
+    const tableText = hydrated?.tableNumber
+      ? /^table\b/i.test(hydrated.tableNumber.trim())
+        ? hydrated.tableNumber.trim()
+        : `Table ${hydrated.tableNumber.trim()}`
+      : hydrated?.customerName || 'Order';
+
+    await createNotification({
+      tenantId,
+      branchId: existing.branchId,
+      targetRole: 'waiter',
+      title: `Guest Away: ${tableText} (#${existing.orderNumber})`,
+      message: `${cleanReason} · Re-check in ${parsed.data.holdMinutes} min${
+        returnedCount > 0 ? ` · ${returnedCount} dish${returnedCount === 1 ? '' : 'es'} returned to pass` : ''
+      }${shouldPauseCooking ? ' · Kitchen cooking paused' : ''}.`,
+      type: 'kitchen',
+    });
+
+    if (shouldPauseCooking) {
+      await createNotification({
+        tenantId,
+        branchId: existing.branchId,
+        targetRole: 'kitchen',
+        title: `Pause Cooking: ${tableText} (#${existing.orderNumber})`,
+        message: `Guest Away (${cleanReason}). Hold remaining ${cookingCount} dish${
+          cookingCount === 1 ? '' : 'es'
+        } until guest returns.`,
+        type: 'kitchen',
+      });
+    }
+
+    emitTenantEvent(tenantId, 'order:updated', hydrated);
+    emitOrderRoomEvent(freshOrder.orderNumber, 'order:updated', hydrated);
+
+    res.json({
+      ...hydrated,
+      returnedToPassCount: returnedCount,
+      pausedCooking: shouldPauseCooking,
+      checkAtIso: checkAt.toISOString(),
+    });
+  } catch (error) {
+    console.error('Mark guest away failed:', error);
+    res.status(500).json({ error: 'Failed to mark guest temporarily away.' });
+  }
+});
+
+// Clear temporary "Guest Away" hold when customer returns to the table (or kitchen resumes)
+operationsRouter.post('/orders/:orderId/guest-back', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const orderId = Number(req.params.orderId);
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+    if (
+      !userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+        'waiter:serve',
+        'orders:accept',
+        'kitchen:cook',
+      ])
+    ) {
+      return res.status(403).json({
+        error: 'You do not have permission to update guest table presence.',
+      });
+    }
+
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    await db.insert(orderStatusHistory).values({
+      tenantId,
+      orderId,
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      changedByName: req.auth!.fullName,
+      note: 'Guest Back: Ready to serve and resume cooking',
+    });
+
+    await db
+      .update(orders)
+      .set({ updatedAt: new Date() })
+      .where(eq(orders.id, orderId));
+
+    const [freshOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
+    const [hydrated] = await hydrateOrders([freshOrder], tenantId);
+
+    emitTenantEvent(tenantId, 'order:updated', hydrated);
+    emitOrderRoomEvent(freshOrder.orderNumber, 'order:updated', hydrated);
+
+    res.json(hydrated);
+  } catch (error) {
+    console.error('Mark guest back failed:', error);
+    res.status(500).json({ error: 'Failed to clear guest away hold.' });
   }
 });
 
@@ -3296,25 +3743,404 @@ operationsRouter.delete('/orders/:id', async (req: AuthedRequest, res) => {
   }
 });
 
+async function syncOrderAfterItemStatusChange(params: {
+  tenantId: number;
+  orderId: number;
+  actorName: string;
+  nextItemStatus: 'queued' | 'preparing' | 'ready' | 'picked_up' | 'served' | 'cancelled';
+  newlyReadyItems: Array<{
+    id: number;
+    itemName: string;
+    variantName: string;
+    quantity: number;
+  }>;
+}) {
+  const { tenantId, orderId, actorName, nextItemStatus, newlyReadyItems } = params;
+
+  const allItems = await db
+    .select()
+    .from(orderItems)
+    .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId)));
+
+  const activeItems = allItems.filter((i) => i.kitchenStatus !== 'cancelled');
+  const [existingOrder] = await db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+
+  if (existingOrder && activeItems.length > 0) {
+    let autoStatus: string | null = null;
+    if (activeItems.every((i) => i.kitchenStatus === 'served')) {
+      autoStatus = 'served';
+    } else if (
+      activeItems.every((i) => i.kitchenStatus === 'picked_up' || i.kitchenStatus === 'served') &&
+      activeItems.some((i) => i.kitchenStatus === 'picked_up')
+    ) {
+      autoStatus = 'out_for_delivery';
+    } else if (
+      activeItems.every(
+        (i) =>
+          i.kitchenStatus === 'ready' ||
+          i.kitchenStatus === 'picked_up' ||
+          i.kitchenStatus === 'served'
+      )
+    ) {
+      // Do not regress an order that waiter already marked out_for_delivery back to ready
+      if (existingOrder.status !== 'out_for_delivery') {
+        autoStatus = 'ready';
+      }
+    } else if (
+      activeItems.some(
+        (i) =>
+          i.kitchenStatus === 'preparing' ||
+          i.kitchenStatus === 'ready' ||
+          i.kitchenStatus === 'picked_up' ||
+          i.kitchenStatus === 'served'
+      )
+    ) {
+      // Only promote into preparing if order isn't already out_for_delivery / completed / cancelled
+      if (
+        existingOrder.status === 'new' ||
+        existingOrder.status === 'accepted' ||
+        existingOrder.status === 'ready' ||
+        existingOrder.status === 'served'
+      ) {
+        autoStatus = 'preparing';
+      }
+    }
+
+    if (
+      autoStatus &&
+      autoStatus !== existingOrder.status &&
+      existingOrder.status !== 'completed' &&
+      existingOrder.status !== 'cancelled'
+    ) {
+      await db
+        .update(orders)
+        .set({ status: autoStatus, updatedAt: new Date() })
+        .where(eq(orders.id, orderId));
+
+      const historyNote =
+        autoStatus === 'served'
+          ? 'All dishes served to table'
+          : autoStatus === 'out_for_delivery'
+          ? 'Picked up from kitchen pass'
+          : autoStatus === 'ready'
+          ? 'All dishes marked ready at pass'
+          : newlyReadyItems.length > 0 && existingOrder.status === 'accepted'
+          ? 'Partial dish marked ready at pass'
+          : 'Updated from dish checklist';
+
+      await db.insert(orderStatusHistory).values({
+        tenantId,
+        orderId,
+        fromStatus: existingOrder.status,
+        toStatus: autoStatus,
+        changedByName: actorName,
+        note: historyNote,
+      });
+
+      if (autoStatus === 'preparing' || autoStatus === 'ready') {
+        await deductRecipeInventoryForOrder(tenantId, existingOrder.branchId, orderId, actorName);
+      }
+    } else if (existingOrder.status !== 'completed' && existingOrder.status !== 'cancelled') {
+      // Bump updatedAt so waiter/KDS sorting reflects fresh partial-ready / partial-serve activity
+      await db
+        .update(orders)
+        .set({ updatedAt: new Date() })
+        .where(eq(orders.id, orderId));
+    }
+
+    // Once a dish is actually served to the guest, auto-clear any active Guest Away hold
+    // so paused kitchen cooking resumes immediately without getting stuck.
+    if (nextItemStatus === 'served') {
+      const recentHistory = await db
+        .select({ note: orderStatusHistory.note })
+        .from(orderStatusHistory)
+        .where(
+          and(
+            eq(orderStatusHistory.orderId, orderId),
+            eq(orderStatusHistory.tenantId, tenantId)
+          )
+        )
+        .orderBy(desc(orderStatusHistory.createdAt), desc(orderStatusHistory.id))
+        .limit(12);
+
+      let hasActiveGuestAway = false;
+      for (const h of recentHistory) {
+        const noteText = (h.note || '').trim();
+        if (/^guest back:/i.test(noteText)) {
+          break;
+        }
+        if (/^guest away\s*\(/i.test(noteText)) {
+          hasActiveGuestAway = true;
+          break;
+        }
+      }
+
+      if (hasActiveGuestAway) {
+        await db.insert(orderStatusHistory).values({
+          tenantId,
+          orderId,
+          fromStatus: autoStatus || existingOrder.status,
+          toStatus: autoStatus || existingOrder.status,
+          changedByName: actorName,
+          note: 'Guest Back: Dish served to guest',
+        });
+      }
+    }
+  }
+
+  const [freshOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
+  const [hydrated] = await hydrateOrders([freshOrder], tenantId);
+
+  const isFullOrderNowReady = Boolean(
+    existingOrder && freshOrder.status === 'ready' && existingOrder.status !== 'ready'
+  );
+  const isFullOrderNowServed = Boolean(
+    existingOrder && freshOrder.status === 'served' && existingOrder.status !== 'served'
+  );
+  const isPartialDishReady = Boolean(
+    existingOrder &&
+      nextItemStatus === 'ready' &&
+      newlyReadyItems.length > 0 &&
+      freshOrder.status !== 'ready' &&
+      freshOrder.status !== 'served' &&
+      freshOrder.status !== 'completed' &&
+      freshOrder.status !== 'cancelled'
+  );
+
+  if (existingOrder && (isFullOrderNowReady || isPartialDishReady)) {
+    const tableText = hydrated?.tableNumber
+      ? /^table\b/i.test(hydrated.tableNumber.trim())
+        ? hydrated.tableNumber.trim()
+        : `Table ${hydrated.tableNumber.trim()}`
+      : hydrated?.customerName || 'Guest';
+
+    if (isFullOrderNowReady) {
+      const activeDishSummary = (hydrated?.items || [])
+        .filter((i) => i.kitchenStatus !== 'cancelled' && i.kitchenStatus !== 'served')
+        .slice(0, 4)
+        .map((i) => `${i.quantity}× ${i.itemName}${i.variantName ? ` (${i.variantName})` : ''}`)
+        .join(', ');
+
+      await createNotification({
+        tenantId,
+        branchId: existingOrder.branchId,
+        targetRole: existingOrder.orderType === 'delivery' ? 'delivery' : 'waiter',
+        title: `Pickup Ready: ${tableText} (#${existingOrder.orderNumber})`,
+        message: activeDishSummary
+          ? `${activeDishSummary} — all remaining kitchen items ready at pass for pickup.`
+          : `All kitchen items are ready at pass.`,
+        type: 'kitchen',
+      });
+    } else if (isPartialDishReady) {
+      const doneCount = activeItems.filter(
+        (i) =>
+          i.kitchenStatus === 'ready' ||
+          i.kitchenStatus === 'picked_up' ||
+          i.kitchenStatus === 'served'
+      ).length;
+      const cookingCount = Math.max(0, activeItems.length - doneCount);
+      const readySummary = newlyReadyItems
+        .slice(0, 4)
+        .map((i) => `${i.quantity}× ${i.itemName}${i.variantName ? ` (${i.variantName})` : ''}`)
+        .join(', ');
+
+      await createNotification({
+        tenantId,
+        branchId: existingOrder.branchId,
+        targetRole: existingOrder.orderType === 'delivery' ? 'delivery' : 'waiter',
+        title: `Dish Ready (${doneCount}/${activeItems.length}): ${tableText} (#${existingOrder.orderNumber})`,
+        message: `${readySummary} ready at pass${
+          cookingCount > 0 ? ` · ${cookingCount} still cooking` : ''
+        }.`,
+        type: 'kitchen',
+      });
+    }
+  }
+
+  emitTenantEvent(tenantId, 'order:updated', hydrated);
+  emitOrderRoomEvent(freshOrder.orderNumber, 'order:updated', hydrated);
+
+  return {
+    allItems,
+    existingOrder,
+    freshOrder,
+    hydrated,
+    autoCompletedOrder: isFullOrderNowReady,
+    autoServedOrder: isFullOrderNowServed,
+    partialReady: isPartialDishReady,
+  };
+}
+
+// Batch item-level KDS / Waiter status update (serve multiple ready dishes or ready multiple dishes at once)
+operationsRouter.patch('/orders/:orderId/items/batch-status', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = req.auth!.tenantId;
+    const orderId = Number(req.params.orderId);
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+
+    const schema = z.object({
+      itemIds: z.array(z.number().int().positive()).min(1).max(100),
+      kitchenStatus: z.enum(['queued', 'preparing', 'ready', 'picked_up', 'served']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid batch item status payload.' });
+    }
+
+    const nextItemStatus = parsed.data.kitchenStatus;
+    const canServe = userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+      'waiter:serve',
+      'orders:accept',
+    ]);
+    const itemAllowed =
+      nextItemStatus === 'served' || nextItemStatus === 'picked_up'
+        ? canServe
+        : userHasPermission(req.auth!.role, req.auth!.permissions, 'kitchen:cook');
+
+    if (!itemAllowed) {
+      return res.status(403).json({
+        error: 'You do not have permission to update these kitchen item statuses.',
+      });
+    }
+
+    if (
+      (nextItemStatus === 'picked_up' || nextItemStatus === 'served') &&
+      (await isOrderGuestAwayActive(tenantId, orderId))
+    ) {
+      return res.status(409).json({
+        error:
+          'Order is on Guest Away hold. Tap "Guest is Back" first before picking up or serving.',
+      });
+    }
+
+    const uniqueItemIds = Array.from(new Set(parsed.data.itemIds));
+    const currentRows = await db
+      .select()
+      .from(orderItems)
+      .where(
+        and(
+          eq(orderItems.orderId, orderId),
+          eq(orderItems.tenantId, tenantId),
+          inArray(orderItems.id, uniqueItemIds),
+          sql`${orderItems.kitchenStatus} <> 'cancelled'`
+        )
+      );
+
+    if (currentRows.length === 0) {
+      return res.status(404).json({ error: 'No matching active dishes found on this order.' });
+    }
+
+    // Strict waiter flow: Pick Up first, then Serve. Prevent kitchen from reverting picked_up/served.
+    let eligibleRows = currentRows;
+    if (nextItemStatus === 'picked_up') {
+      eligibleRows = currentRows.filter((row) => row.kitchenStatus === 'ready');
+      if (eligibleRows.length === 0) {
+        return res.status(409).json({
+          error: 'Only dishes marked Ready at the pass can be picked up.',
+        });
+      }
+    } else if (nextItemStatus === 'served') {
+      eligibleRows = currentRows.filter((row) => row.kitchenStatus === 'picked_up');
+      if (eligibleRows.length === 0) {
+        return res.status(409).json({
+          error: 'Please pick up the dish from the kitchen pass before marking it served.',
+        });
+      }
+    } else if (!canServe) {
+      eligibleRows = currentRows.filter(
+        (row) => row.kitchenStatus !== 'served' && row.kitchenStatus !== 'picked_up'
+      );
+      if (eligibleRows.length === 0) {
+        return res.status(409).json({
+          error: 'Selected dishes have already been picked up or served.',
+        });
+      }
+    }
+
+    const eligibleIds = eligibleRows.map((r) => r.id);
+    await db
+      .update(orderItems)
+      .set({ kitchenStatus: nextItemStatus })
+      .where(
+        and(
+          eq(orderItems.orderId, orderId),
+          eq(orderItems.tenantId, tenantId),
+          inArray(orderItems.id, eligibleIds)
+        )
+      );
+
+    const newlyReadyItems =
+      nextItemStatus === 'ready'
+        ? eligibleRows
+            .filter(
+              (r) =>
+                r.kitchenStatus !== 'ready' &&
+                r.kitchenStatus !== 'picked_up' &&
+                r.kitchenStatus !== 'served'
+            )
+            .map((r) => ({
+              id: r.id,
+              itemName: r.itemName,
+              variantName: r.variantName || '',
+              quantity: r.quantity || 1,
+            }))
+        : [];
+
+    const syncResult = await syncOrderAfterItemStatusChange({
+      tenantId,
+      orderId,
+      actorName: req.auth!.fullName,
+      nextItemStatus,
+      newlyReadyItems,
+    });
+
+    res.json({
+      ...syncResult.hydrated,
+      updatedCount: eligibleIds.length,
+      autoCompletedOrder: syncResult.autoCompletedOrder,
+      autoServedOrder: syncResult.autoServedOrder,
+      partialReady: syncResult.partialReady,
+    });
+  } catch (error) {
+    console.error('Batch update order items failed:', error);
+    res.status(500).json({ error: 'Failed to update dishes.' });
+  }
+});
+
 // Item-level KDS status update
 operationsRouter.patch('/orders/:orderId/items/:itemId', async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
     const orderId = Number(req.params.orderId);
     const itemId = Number(req.params.itemId);
+    if (
+      !Number.isInteger(orderId) ||
+      orderId <= 0 ||
+      !Number.isInteger(itemId) ||
+      itemId <= 0
+    ) {
+      return res.status(400).json({ error: 'Invalid order or item ID.' });
+    }
+
     const schema = z.object({
-      kitchenStatus: z.enum(['queued', 'preparing', 'ready', 'served', 'cancelled']),
+      kitchenStatus: z.enum(['queued', 'preparing', 'ready', 'picked_up', 'served', 'cancelled']),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid item status.' });
 
     const nextItemStatus = parsed.data.kitchenStatus;
+    const canServe = userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+      'waiter:serve',
+      'orders:accept',
+    ]);
     const itemAllowed =
-      nextItemStatus === 'served'
-        ? userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
-            'waiter:serve',
-            'orders:accept',
-          ])
+      nextItemStatus === 'served' || nextItemStatus === 'picked_up'
+        ? canServe
         : nextItemStatus === 'cancelled'
         ? userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
             'kitchen:cook',
@@ -3328,9 +4154,19 @@ operationsRouter.patch('/orders/:orderId/items/:itemId', async (req: AuthedReque
       });
     }
 
-    await db
-      .update(orderItems)
-      .set({ kitchenStatus: parsed.data.kitchenStatus })
+    if (
+      (nextItemStatus === 'picked_up' || nextItemStatus === 'served') &&
+      (await isOrderGuestAwayActive(tenantId, orderId))
+    ) {
+      return res.status(409).json({
+        error:
+          'Order is on Guest Away hold. Tap "Guest is Back" first before picking up or serving.',
+      });
+    }
+
+    const [existingItem] = await db
+      .select()
+      .from(orderItems)
       .where(
         and(
           eq(orderItems.id, itemId),
@@ -3339,119 +4175,118 @@ operationsRouter.patch('/orders/:orderId/items/:itemId', async (req: AuthedReque
         )
       );
 
-    // Check if all active items are ready or served and auto-promote order status
-    const allItems = await db
-      .select()
-      .from(orderItems)
-      .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, tenantId)));
+    if (!existingItem) {
+      return res.status(404).json({ error: 'Dish not found on this order.' });
+    }
 
-    const activeItems = allItems.filter((i) => i.kitchenStatus !== 'cancelled');
-    const [existingOrder] = await db
-      .select()
-      .from(orders)
-      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+    if (nextItemStatus === 'picked_up' && existingItem.kitchenStatus !== 'ready') {
+      return res.status(409).json({
+        error: 'Only dishes marked Ready at the pass can be picked up.',
+      });
+    }
 
-    if (existingOrder && activeItems.length > 0) {
-      let autoStatus: string | null = null;
-      if (activeItems.every((i) => i.kitchenStatus === 'served')) {
-        autoStatus = 'served';
-      } else if (activeItems.every((i) => i.kitchenStatus === 'ready' || i.kitchenStatus === 'served')) {
-        autoStatus = 'ready';
-      } else if (activeItems.some((i) => i.kitchenStatus === 'preparing')) {
-        autoStatus = 'preparing';
-      }
+    if (nextItemStatus === 'served' && existingItem.kitchenStatus !== 'picked_up') {
+      return res.status(409).json({
+        error: 'Please pick up this dish from the kitchen pass before marking it served.',
+      });
+    }
 
-      if (autoStatus && autoStatus !== existingOrder.status && existingOrder.status !== 'completed') {
-        await db
-          .update(orders)
-          .set({ status: autoStatus, updatedAt: new Date() })
-          .where(eq(orders.id, orderId));
+    if (
+      (existingItem.kitchenStatus === 'served' || existingItem.kitchenStatus === 'picked_up') &&
+      nextItemStatus !== 'served' &&
+      nextItemStatus !== 'picked_up' &&
+      nextItemStatus !== 'cancelled' &&
+      !canServe
+    ) {
+      return res.status(409).json({
+        error: 'This dish has already been picked up or served.',
+      });
+    }
 
+    await db
+      .update(orderItems)
+      .set({ kitchenStatus: nextItemStatus })
+      .where(
+        and(
+          eq(orderItems.id, itemId),
+          eq(orderItems.orderId, orderId),
+          eq(orderItems.tenantId, tenantId)
+        )
+      );
+
+    const newlyReadyItems =
+      nextItemStatus === 'ready' &&
+      existingItem.kitchenStatus !== 'ready' &&
+      existingItem.kitchenStatus !== 'picked_up' &&
+      existingItem.kitchenStatus !== 'served'
+        ? [
+            {
+              id: existingItem.id,
+              itemName: existingItem.itemName,
+              variantName: existingItem.variantName || '',
+              quantity: existingItem.quantity || 1,
+            },
+          ]
+        : [];
+
+    if (nextItemStatus === 'cancelled') {
+      const [existingOrder] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+
+      if (existingOrder) {
+        const itemAmount = roundInr(
+          (existingItem.unitPriceInr || 0) * (existingItem.quantity || 1)
+        );
         await db.insert(orderStatusHistory).values({
           tenantId,
           orderId,
           fromStatus: existingOrder.status,
-          toStatus: autoStatus,
+          toStatus: existingOrder.status,
           changedByName: req.auth!.fullName,
-          note:
-            autoStatus === 'ready'
-              ? 'All dishes marked done'
-              : 'Updated from dish checklist',
+          note: `Voided item ${existingItem.quantity}× ${existingItem.itemName}${
+            itemAmount ? ` (₹${itemAmount})` : ''
+          }`,
         });
-
-        if (autoStatus === 'preparing' || autoStatus === 'ready') {
-          await deductRecipeInventoryForOrder(tenantId, existingOrder.branchId, orderId, req.auth!.fullName);
-        }
+        void recordAuditLog({
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorName: req.auth!.fullName,
+          actorEmail: req.auth!.email,
+          actorRole: req.auth!.role,
+          action: 'ORDER_ITEM_CANCELLED',
+          entityType: 'order_item',
+          entityId: `${orderId}:${itemId}`,
+          amountInr: itemAmount,
+          req,
+          meta: {
+            orderNumber: existingOrder.orderNumber,
+            itemName: existingItem.itemName || '',
+            quantity: existingItem.quantity || 0,
+            unitPriceInr: existingItem.unitPriceInr || 0,
+            orderPaymentStatus: existingOrder.paymentStatus,
+          },
+          details: `Voided item ${existingItem.quantity}× ${existingItem.itemName} from ${existingOrder.orderNumber}${
+            itemAmount ? ` (₹${itemAmount})` : ''
+          }`,
+        });
       }
     }
 
-    const [freshOrder] = await db.select().from(orders).where(eq(orders.id, orderId));
-    const [hydrated] = await hydrateOrders([freshOrder], tenantId);
+    const syncResult = await syncOrderAfterItemStatusChange({
+      tenantId,
+      orderId,
+      actorName: req.auth!.fullName,
+      nextItemStatus,
+      newlyReadyItems,
+    });
 
-    if (nextItemStatus === 'cancelled' && existingOrder) {
-      const targetItem = allItems.find((i) => i.id === itemId);
-      const itemAmount = targetItem ? roundInr((targetItem.unitPriceInr || 0) * (targetItem.quantity || 1)) : null;
-      await db.insert(orderStatusHistory).values({
-        tenantId,
-        orderId,
-        fromStatus: existingOrder.status,
-        toStatus: freshOrder.status,
-        changedByName: req.auth!.fullName,
-        note: `Voided item ${targetItem ? `${targetItem.quantity}× ${targetItem.itemName}` : `#${itemId}`}${itemAmount ? ` (₹${itemAmount})` : ''}`,
-      });
-      void recordAuditLog({
-        tenantId,
-        actorUserId: req.auth!.userId,
-        actorName: req.auth!.fullName,
-        actorEmail: req.auth!.email,
-        actorRole: req.auth!.role,
-        action: 'ORDER_ITEM_CANCELLED',
-        entityType: 'order_item',
-        entityId: `${orderId}:${itemId}`,
-        amountInr: itemAmount,
-        req,
-        meta: {
-          orderNumber: existingOrder.orderNumber,
-          itemName: targetItem?.itemName || '',
-          quantity: targetItem?.quantity || 0,
-          unitPriceInr: targetItem?.unitPriceInr || 0,
-          orderPaymentStatus: existingOrder.paymentStatus,
-        },
-        details: `Voided item ${targetItem ? `${targetItem.quantity}× ${targetItem.itemName}` : `#${itemId}`} from ${existingOrder.orderNumber}${itemAmount ? ` (₹${itemAmount})` : ''}`,
-      });
-    }
-
-    if (existingOrder && freshOrder.status === 'ready' && existingOrder.status !== 'ready') {
-      const activeDishSummary = (hydrated?.items || [])
-        .filter((i) => i.kitchenStatus !== 'cancelled')
-        .slice(0, 4)
-        .map((i) => `${i.quantity}× ${i.itemName}${i.variantName ? ` (${i.variantName})` : ''}`)
-        .join(', ');
-      const tableText = hydrated?.tableNumber
-        ? /^table\b/i.test(hydrated.tableNumber.trim())
-          ? hydrated.tableNumber.trim()
-          : `Table ${hydrated.tableNumber.trim()}`
-        : hydrated?.customerName || 'Guest';
-
-      await createNotification({
-        tenantId,
-        branchId: existingOrder.branchId,
-        targetRole: existingOrder.orderType === 'delivery' ? 'delivery' : 'waiter',
-        title: `Pickup Ready: ${tableText} (#${existingOrder.orderNumber})`,
-        message: activeDishSummary
-          ? `${activeDishSummary} — all kitchen items ready at pass for pickup.`
-          : `All kitchen items are ready at pass.`,
-        type: 'kitchen',
-      });
-    }
-
-    emitTenantEvent(tenantId, 'order:updated', hydrated);
-    emitOrderRoomEvent(freshOrder.orderNumber, 'order:updated', hydrated);
     res.json({
-      ...hydrated,
-      autoCompletedOrder: Boolean(
-        existingOrder && freshOrder.status === 'ready' && existingOrder.status !== 'ready'
-      ),
+      ...syncResult.hydrated,
+      autoCompletedOrder: syncResult.autoCompletedOrder,
+      autoServedOrder: syncResult.autoServedOrder,
+      partialReady: syncResult.partialReady,
     });
   } catch (error) {
     console.error('Update order item failed:', error);
@@ -3626,7 +4461,12 @@ operationsRouter.post(
         orderAutoCancelled = true;
       } else if (
         (existingOrder.status === 'accepted' || existingOrder.status === 'preparing') &&
-        remainingActiveItems.every((i) => i.kitchenStatus === 'ready' || i.kitchenStatus === 'served')
+        remainingActiveItems.every(
+          (i) =>
+            i.kitchenStatus === 'ready' ||
+            i.kitchenStatus === 'picked_up' ||
+            i.kitchenStatus === 'served'
+        )
       ) {
         nextOrderStatus = 'ready';
         orderAutoReady = true;
@@ -5381,6 +6221,850 @@ operationsRouter.patch('/tables/:id/status', async (req: AuthedRequest, res) => 
   } catch (error) {
     console.error('Update table status failed:', error);
     res.status(500).json({ error: 'Failed to update table.' });
+  }
+});
+
+// Comprehensive real-time Table Insights: live seated guests, today & overall analytics, trends, full history, reservations & cleaning logs
+operationsRouter.get('/tables/:id/insights', async (req: AuthedRequest, res) => {
+  try {
+    if (
+      !userHasAnyPermission(req.auth!.role, req.auth!.permissions, [
+        'tables:view',
+        'tables:manage',
+        'orders:accept',
+        'waiter:serve',
+        'analytics:view',
+      ])
+    ) {
+      return res.status(403).json({ error: 'You do not have permission to view table insights.' });
+    }
+
+    const tenantId = req.auth!.tenantId;
+    const tableId = Number(req.params.id);
+    if (!Number.isInteger(tableId) || tableId <= 0) {
+      return res.status(400).json({ error: 'Invalid table ID.' });
+    }
+
+    const rawRange = typeof req.query.range === 'string' ? req.query.range.trim().toLowerCase() : 'all';
+    const range: 'today' | 'yesterday' | '7d' | '30d' | 'all' | 'custom' =
+      rawRange === 'today' ||
+      rawRange === 'yesterday' ||
+      rawRange === '7d' ||
+      rawRange === '30d' ||
+      rawRange === 'all' ||
+      rawRange === 'custom'
+        ? rawRange
+        : 'all';
+
+    const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const rawStartDate =
+      typeof req.query.startDate === 'string' && ISO_DATE_RE.test(req.query.startDate.trim())
+        ? req.query.startDate.trim()
+        : null;
+    const rawEndDate =
+      typeof req.query.endDate === 'string' && ISO_DATE_RE.test(req.query.endDate.trim())
+        ? req.query.endDate.trim()
+        : null;
+
+    const [tableRow] = await db
+      .select()
+      .from(diningTables)
+      .where(and(eq(diningTables.id, tableId), eq(diningTables.tenantId, tenantId)));
+
+    if (!tableRow) {
+      return res.status(404).json({ error: 'Table not found.' });
+    }
+
+    const IST_OFFSET_MS = 330 * 60 * 1000;
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const toIstDateKey = (date: Date): string => {
+      const shifted = new Date(date.getTime() + IST_OFFSET_MS);
+      const y = shifted.getUTCFullYear();
+      const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(shifted.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+    const toIstHour = (date: Date): number => {
+      const shifted = new Date(date.getTime() + IST_OFFSET_MS);
+      return shifted.getUTCHours();
+    };
+    const formatHourLabel = (hour: number): string => {
+      const h12 = hour % 12 === 0 ? 12 : hour % 12;
+      const suffix = hour < 12 ? 'AM' : 'PM';
+      return `${h12} ${suffix}`;
+    };
+    const formatDayShort = (dateKey: string): string => {
+      const parsed = new Date(`${dateKey}T12:00:00Z`);
+      return parsed.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' });
+    };
+    const formatMonthDay = (dateKey: string): string => {
+      const parsed = new Date(`${dateKey}T12:00:00Z`);
+      return parsed.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    };
+
+    const now = new Date();
+    const todayDateIst = toIstDateKey(now);
+    const istMidnightStartUtc = new Date(`${todayDateIst}T00:00:00+05:30`);
+    const istTodayEndUtc = new Date(`${todayDateIst}T23:59:59.999+05:30`);
+    const yesterdayDateIst = toIstDateKey(new Date(istMidnightStartUtc.getTime() - DAY_MS));
+    const cutoff7d = new Date(istMidnightStartUtc.getTime() - 6 * DAY_MS);
+    const cutoff30d = new Date(istMidnightStartUtc.getTime() - 29 * DAY_MS);
+
+    let effectiveStartUtc: Date | null = null;
+    let effectiveEndUtc: Date | null = null;
+    let appliedStartDate: string | null = null;
+    let appliedEndDate: string | null = null;
+
+    if (range === 'today') {
+      effectiveStartUtc = istMidnightStartUtc;
+      effectiveEndUtc = istTodayEndUtc;
+      appliedStartDate = todayDateIst;
+      appliedEndDate = todayDateIst;
+    } else if (range === 'yesterday') {
+      effectiveStartUtc = new Date(`${yesterdayDateIst}T00:00:00+05:30`);
+      effectiveEndUtc = new Date(`${yesterdayDateIst}T23:59:59.999+05:30`);
+      appliedStartDate = yesterdayDateIst;
+      appliedEndDate = yesterdayDateIst;
+    } else if (range === '7d') {
+      effectiveStartUtc = cutoff7d;
+      effectiveEndUtc = istTodayEndUtc;
+      appliedStartDate = toIstDateKey(cutoff7d);
+      appliedEndDate = todayDateIst;
+    } else if (range === '30d') {
+      effectiveStartUtc = cutoff30d;
+      effectiveEndUtc = istTodayEndUtc;
+      appliedStartDate = toIstDateKey(cutoff30d);
+      appliedEndDate = todayDateIst;
+    } else if (range === 'custom' && (rawStartDate || rawEndDate)) {
+      let s = rawStartDate || rawEndDate!;
+      let e = rawEndDate || rawStartDate!;
+      if (s > e) {
+        const tmp = s;
+        s = e;
+        e = tmp;
+      }
+      effectiveStartUtc = new Date(`${s}T00:00:00+05:30`);
+      effectiveEndUtc = new Date(`${e}T23:59:59.999+05:30`);
+      appliedStartDate = s;
+      appliedEndDate = e;
+    }
+
+    const isInEffectiveRange = (dt: Date | string): boolean => {
+      const ms = new Date(dt).getTime();
+      if (!Number.isFinite(ms)) return false;
+      if (effectiveStartUtc && ms < effectiveStartUtc.getTime()) return false;
+      if (effectiveEndUtc && ms > effectiveEndUtc.getTime()) return false;
+      return true;
+    };
+
+    const [waiterRow, tableOrders, tableReservations, tableTasks, tableQrScans] = await Promise.all([
+      tableRow.assignedWaiterId
+        ? db
+            .select({ id: users.id, fullName: users.fullName })
+            .from(users)
+            .where(and(eq(users.id, tableRow.assignedWaiterId), eq(users.tenantId, tenantId)))
+            .then((rows) => rows[0] || null)
+        : Promise.resolve(null),
+      db
+        .select({
+          id: orders.id,
+          orderNumber: orders.orderNumber,
+          customerId: orders.customerId,
+          customerName: orders.customerName,
+          customerPhone: orders.customerPhone,
+          orderType: orders.orderType,
+          status: orders.status,
+          paymentStatus: orders.paymentStatus,
+          subtotalInr: orders.subtotalInr,
+          discountInr: orders.discountInr,
+          taxInr: orders.taxInr,
+          serviceChargeInr: orders.serviceChargeInr,
+          totalInr: orders.totalInr,
+          notes: orders.notes,
+          createdAt: orders.createdAt,
+          updatedAt: orders.updatedAt,
+        })
+        .from(orders)
+        .where(and(eq(orders.tenantId, tenantId), eq(orders.tableId, tableId)))
+        .orderBy(desc(orders.createdAt))
+        .limit(1000),
+      db
+        .select({
+          id: reservations.id,
+          customerName: reservations.customerName,
+          customerPhone: reservations.customerPhone,
+          customerEmail: reservations.customerEmail,
+          guestCount: reservations.guestCount,
+          reservationDate: reservations.reservationDate,
+          startTime: reservations.startTime,
+          durationMins: reservations.durationMins,
+          status: reservations.status,
+          specialRequests: reservations.specialRequests,
+          estimatedWaitMins: reservations.estimatedWaitMins,
+          createdAt: reservations.createdAt,
+        })
+        .from(reservations)
+        .where(and(eq(reservations.tenantId, tenantId), eq(reservations.tableId, tableId)))
+        .orderBy(desc(reservations.reservationDate), desc(reservations.startTime))
+        .limit(60),
+      db
+        .select({
+          id: staffTasks.id,
+          title: staffTasks.title,
+          category: staffTasks.category,
+          status: staffTasks.status,
+          priority: staffTasks.priority,
+          assignedToName: staffTasks.assignedToName,
+          verifiedByName: staffTasks.verifiedByName,
+          createdAt: staffTasks.createdAt,
+          completedAt: staffTasks.completedAt,
+        })
+        .from(staffTasks)
+        .where(and(eq(staffTasks.tenantId, tenantId), eq(staffTasks.tableId, tableId)))
+        .orderBy(desc(staffTasks.createdAt))
+        .limit(50),
+      db
+        .select({
+          id: qrScans.id,
+          createdAt: qrScans.createdAt,
+        })
+        .from(qrScans)
+        .where(and(eq(qrScans.tenantId, tenantId), eq(qrScans.tableId, tableId)))
+        .orderBy(desc(qrScans.createdAt))
+        .limit(2000),
+    ]);
+
+    const orderIds = tableOrders.map((o) => o.id);
+    const [orderItemRows, paymentRows] =
+      orderIds.length > 0
+        ? await Promise.all([
+            db
+              .select({
+                orderId: orderItems.orderId,
+                itemName: orderItems.itemName,
+                variantName: orderItems.variantName,
+                addonsJson: orderItems.addonsJson,
+                quantity: orderItems.quantity,
+                unitPriceInr: orderItems.unitPriceInr,
+                lineTotalInr: orderItems.lineTotalInr,
+                specialInstructions: orderItems.specialInstructions,
+                kitchenStatus: orderItems.kitchenStatus,
+              })
+              .from(orderItems)
+              .where(and(eq(orderItems.tenantId, tenantId), inArray(orderItems.orderId, orderIds))),
+            db
+              .select({
+                orderId: payments.orderId,
+                method: payments.method,
+                amountInr: payments.amountInr,
+                status: payments.status,
+              })
+              .from(payments)
+              .where(and(eq(payments.tenantId, tenantId), inArray(payments.orderId, orderIds))),
+          ])
+        : [[], []];
+
+    const itemsByOrder = new Map<
+      number,
+      Array<{
+        itemName: string;
+        variantName: string;
+        addonsJson: Array<{ name: string; price: number }>;
+        quantity: number;
+        unitPriceInr: number;
+        lineTotalInr: number;
+        specialInstructions: string;
+        kitchenStatus: string;
+      }>
+    >();
+    for (const item of orderItemRows) {
+      const list = itemsByOrder.get(item.orderId) || [];
+      list.push(item);
+      itemsByOrder.set(item.orderId, list);
+    }
+
+    const paidByOrder = new Map<number, number>();
+    const methodsByOrder = new Map<number, Set<string>>();
+    for (const pay of paymentRows) {
+      if (pay.status === 'refunded') continue;
+      paidByOrder.set(
+        pay.orderId,
+        roundInr((paidByOrder.get(pay.orderId) || 0) + Number(pay.amountInr || 0))
+      );
+      if (pay.method) {
+        const methodClean = String(pay.method).toLowerCase();
+        const set = methodsByOrder.get(pay.orderId) || new Set<string>();
+        set.add(methodClean);
+        methodsByOrder.set(pay.orderId, set);
+      }
+    }
+
+    const ACTIVE_STATUSES = new Set(['new', 'accepted', 'preparing', 'ready', 'served', 'held']);
+    const normalizePhoneKey = (raw: string | null | undefined): string => {
+      const digits = (raw || '').replace(/\D+/g, '');
+      if (digits.length < 7) return '';
+      return digits.length > 10 ? digits.slice(-10) : digits;
+    };
+    const isGenericGuestName = (raw: string | null | undefined): boolean => {
+      const clean = (raw || '').trim().toLowerCase();
+      return !clean || clean === 'walk-in guest' || clean === 'walk in guest' || clean === 'guest';
+    };
+    const getPartyKey = (o: (typeof tableOrders)[number]): string => {
+      if (o.customerId) return `cid:${o.customerId}`;
+      const ph = normalizePhoneKey(o.customerPhone);
+      if (ph) return `ph:${ph}`;
+      if (!isGenericGuestName(o.customerName)) {
+        return `nm:${(o.customerName || '').trim().toLowerCase()}:${toIstDateKey(new Date(o.createdAt))}`;
+      }
+      return `walkin:${toIstDateKey(new Date(o.createdAt))}`;
+    };
+
+    const getOrderDurationMins = (o: (typeof tableOrders)[number]): number => {
+      const start = new Date(o.createdAt).getTime();
+      const end = ACTIVE_STATUSES.has(o.status) ? now.getTime() : new Date(o.updatedAt).getTime();
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+      const mins = Math.round((end - start) / 60000);
+      return Math.min(mins, 480);
+    };
+
+    const formatItemsSummary = (items: Array<{ itemName: string; quantity: number }>): string => {
+      if (items.length === 0) return 'No items';
+      const first = items.slice(0, 3).map((it) => `${it.quantity}× ${it.itemName}`);
+      return items.length > 3 ? `${first.join(', ')} +${items.length - 3} more` : first.join(', ');
+    };
+
+    const countCancelledItemsForOrder = (o: (typeof tableOrders)[number]): number => {
+      const ordItems = itemsByOrder.get(o.id) || [];
+      if (o.status === 'cancelled') {
+        return ordItems.reduce((sum, it) => sum + Number(it.quantity || 0), 0);
+      }
+      return ordItems
+        .filter((it) => it.kitchenStatus === 'cancelled')
+        .reduce((sum, it) => sum + Number(it.quantity || 0), 0);
+    };
+
+    // 1. Live currently seated UNIQUE customers (merge multiple active orders from the same customer)
+    const activeOrders = tableOrders
+      .filter((o) => ACTIVE_STATUSES.has(o.status))
+      .slice()
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    // Union-Find so orders sharing customerId OR phone OR non-generic name merge cleanly into 1 customer
+    const parent = activeOrders.map((_, i) => i);
+    const findRoot = (i: number): number => {
+      let r = i;
+      while (parent[r] !== r) r = parent[r];
+      let c = i;
+      while (parent[c] !== r) {
+        const next = parent[c];
+        parent[c] = r;
+        c = next;
+      }
+      return r;
+    };
+    const unionIdx = (a: number, b: number) => {
+      const ra = findRoot(a);
+      const rb = findRoot(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+    const keyToFirstIdx = new Map<string, number>();
+    activeOrders.forEach((o, idx) => {
+      const keys: string[] = [];
+      if (o.customerId) keys.push(`cid:${o.customerId}`);
+      const ph = normalizePhoneKey(o.customerPhone);
+      if (ph) keys.push(`ph:${ph}`);
+      if (!isGenericGuestName(o.customerName)) {
+        keys.push(`nm:${(o.customerName || '').trim().toLowerCase()}`);
+      }
+      if (keys.length === 0) {
+        keys.push('walkin');
+      }
+      for (const k of keys) {
+        const prev = keyToFirstIdx.get(k);
+        if (prev !== undefined) {
+          unionIdx(prev, idx);
+        } else {
+          keyToFirstIdx.set(k, idx);
+        }
+      }
+    });
+
+    const STATUS_PRIORITY: Record<string, number> = {
+      held: 6,
+      ready: 5,
+      preparing: 4,
+      accepted: 3,
+      new: 2,
+      served: 1,
+    };
+
+    const groupedMap = new Map<number, typeof activeOrders>();
+    activeOrders.forEach((o, idx) => {
+      const root = findRoot(idx);
+      const bucket = groupedMap.get(root) || [];
+      bucket.push(o);
+      groupedMap.set(root, bucket);
+    });
+
+    const currentGuestsList = Array.from(groupedMap.values())
+      .map((custOrders) => {
+        const orderSummaries = custOrders.map((o) => {
+          const ordItems = (itemsByOrder.get(o.id) || []).filter(
+            (it) => it.kitchenStatus !== 'cancelled'
+          );
+          const totalInr = roundInr(Number(o.totalInr || 0));
+          const paidInr = roundInr(paidByOrder.get(o.id) || 0);
+          const methods = methodsByOrder.get(o.id);
+          return {
+            orderId: o.id,
+            orderNumber: o.orderNumber,
+            orderType: o.orderType,
+            status: o.status,
+            paymentStatus: o.paymentStatus,
+            paymentMethod: methods && methods.size > 0 ? Array.from(methods).join(', ') : '',
+            totalInr,
+            paidInr,
+            balanceDueInr: roundInr(Math.max(0, totalInr - paidInr)),
+            itemsCount: ordItems.reduce((sum, it) => sum + Number(it.quantity || 0), 0),
+            itemsSummary: formatItemsSummary(ordItems),
+            items: ordItems.map((it) => ({
+              name: it.itemName,
+              variantName: it.variantName || '',
+              unitPriceInr: roundInr(Number(it.unitPriceInr || 0)),
+              quantity: it.quantity,
+              kitchenStatus: it.kitchenStatus,
+              lineTotalInr: roundInr(Number(it.lineTotalInr || 0)),
+              addons: Array.isArray(it.addonsJson) ? it.addonsJson : [],
+              specialInstructions: it.specialInstructions || '',
+            })),
+            notes: (o.notes || '').trim(),
+            createdAt: new Date(o.createdAt).toISOString(),
+            updatedAt: new Date(o.updatedAt).toISOString(),
+            seatedMinutes: getOrderDurationMins(o),
+          };
+        });
+
+        const firstOrder = custOrders[0];
+        const bestName =
+          custOrders.find((o) => !isGenericGuestName(o.customerName))?.customerName?.trim() ||
+          'Walk-in Guest';
+        const bestPhone =
+          custOrders.find((o) => (o.customerPhone || '').trim().length > 0)?.customerPhone?.trim() ||
+          '';
+        const bestCustomerId = custOrders.find((o) => o.customerId)?.customerId ?? null;
+
+        const mergedMethods = Array.from(
+          new Set(
+            orderSummaries
+              .flatMap((os) => (os.paymentMethod ? os.paymentMethod.split(',') : []))
+              .map((m) => m.trim())
+              .filter(Boolean)
+          )
+        ).join(', ');
+
+        const totalInr = roundInr(orderSummaries.reduce((s, os) => s + os.totalInr, 0));
+        const paidInr = roundInr(orderSummaries.reduce((s, os) => s + os.paidInr, 0));
+        const balanceDueInr = roundInr(Math.max(0, totalInr - paidInr));
+        const combinedPaymentStatus =
+          balanceDueInr <= 0 && paidInr > 0
+            ? 'paid'
+            : paidInr > 0
+            ? 'partial'
+            : 'unpaid';
+
+        const primaryStatus = orderSummaries.reduce((best, os) => {
+          return (STATUS_PRIORITY[os.status] || 0) > (STATUS_PRIORITY[best] || 0)
+            ? os.status
+            : best;
+        }, orderSummaries[0].status);
+
+        const combinedItems = orderSummaries.flatMap((os) => os.items);
+        const combinedItemsForSummary = combinedItems.map((it) => ({
+          itemName: it.name,
+          quantity: it.quantity,
+        }));
+        const latestUpdatedAt = orderSummaries.reduce(
+          (latest, os) => (new Date(os.updatedAt) > new Date(latest) ? os.updatedAt : latest),
+          orderSummaries[0].updatedAt
+        );
+        const notesMerged = orderSummaries
+          .map((os) => os.notes)
+          .filter(Boolean)
+          .join(' · ');
+
+        return {
+          customerKey: getPartyKey(firstOrder),
+          orderId: firstOrder.id,
+          orderNumber: firstOrder.orderNumber,
+          orderNumbers: orderSummaries.map((os) => os.orderNumber),
+          ordersCount: orderSummaries.length,
+          customerId: bestCustomerId,
+          customerName: bestName,
+          customerPhone: bestPhone,
+          orderType: firstOrder.orderType,
+          status: primaryStatus,
+          paymentStatus: combinedPaymentStatus,
+          paymentMethod: mergedMethods,
+          totalInr,
+          paidInr,
+          balanceDueInr,
+          itemsCount: orderSummaries.reduce((s, os) => s + os.itemsCount, 0),
+          itemsSummary: formatItemsSummary(combinedItemsForSummary),
+          items: combinedItems,
+          orders: orderSummaries,
+          notes: notesMerged,
+          createdAt: orderSummaries[0].createdAt,
+          updatedAt: latestUpdatedAt,
+          seatedMinutes: Math.max(...orderSummaries.map((os) => os.seatedMinutes)),
+        };
+      })
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    const uniqueActiveParties = new Set(activeOrders.map(getPartyKey));
+    const uniqueCustomersCount = currentGuestsList.length;
+    const recordedGuestCount = Math.max(0, Number(tableRow.currentGuests || 0));
+    const uniquePartiesCount = uniqueCustomersCount;
+    const currentGuestCount = uniqueCustomersCount;
+    const seatedSince = currentGuestsList.length > 0 ? currentGuestsList[0].createdAt : null;
+    const longestSeatedMinutes =
+      currentGuestsList.length > 0
+        ? Math.max(...currentGuestsList.map((g) => g.seatedMinutes))
+        : 0;
+    const activeBillTotalInr = roundInr(currentGuestsList.reduce((s, g) => s + g.totalInr, 0));
+    const activePaidInr = roundInr(currentGuestsList.reduce((s, g) => s + g.paidInr, 0));
+
+    // Helper to compute honest period KPIs
+    const computePeriodMetrics = (
+      scopedOrders: typeof tableOrders,
+      scopedScansCount: number,
+      scopedReservations: typeof tableReservations,
+      includeLiveFloorExtra: boolean
+    ) => {
+      const nonCancelled = scopedOrders.filter((o) => o.status !== 'cancelled');
+      const completed = scopedOrders.filter((o) => o.status === 'completed');
+      const cancelled = scopedOrders.filter((o) => o.status === 'cancelled');
+      const active = scopedOrders.filter((o) => ACTIVE_STATUSES.has(o.status));
+      const cancelledItemsCount = scopedOrders.reduce(
+        (sum, o) => sum + countCancelledItemsForOrder(o),
+        0
+      );
+
+      const uniqueParties = new Set(nonCancelled.map(getPartyKey)).size;
+      const seatedResGuests = scopedReservations
+        .filter((r) => r.status === 'seated' || r.status === 'completed')
+        .reduce((sum, r) => sum + Math.max(0, Number(r.guestCount || 0)), 0);
+      const extraRecorded =
+        includeLiveFloorExtra && recordedGuestCount > uniqueActiveParties.size
+          ? recordedGuestCount - uniqueActiveParties.size
+          : 0;
+      const guestsCount = Math.max(uniqueParties + extraRecorded, seatedResGuests);
+
+      const revenueInr = roundInr(
+        nonCancelled.reduce((sum, o) => sum + Number(o.totalInr || 0), 0)
+      );
+      const avgBillInr = nonCancelled.length > 0 ? roundInr(revenueInr / nonCancelled.length) : 0;
+
+      const durations = completed
+        .map((o) => getOrderDurationMins(o))
+        .filter((m) => m > 0 && m <= 480);
+      const avgDurationMins =
+        durations.length > 0
+          ? Math.round(durations.reduce((sum, m) => sum + m, 0) / durations.length)
+          : 0;
+
+      const hourCounts = new Map<number, number>();
+      for (const o of nonCancelled) {
+        const h = toIstHour(new Date(o.createdAt));
+        hourCounts.set(h, (hourCounts.get(h) || 0) + 1);
+      }
+      let peakHour = -1;
+      let peakHourOrders = 0;
+      hourCounts.forEach((count, h) => {
+        if (count > peakHourOrders) {
+          peakHour = h;
+          peakHourOrders = count;
+        }
+      });
+
+      return {
+        guestsCount,
+        ordersCount: scopedOrders.length,
+        completedOrdersCount: completed.length,
+        cancelledOrdersCount: cancelled.length,
+        cancelledItemsCount,
+        activeOrdersCount: active.length,
+        revenueInr,
+        avgBillInr,
+        avgDurationMins,
+        qrScansCount: scopedScansCount,
+        peakHourLabel: peakHour >= 0 ? formatHourLabel(peakHour) : '—',
+        peakHourOrders,
+      };
+    };
+
+    const todayOrders = tableOrders.filter((o) => new Date(o.createdAt) >= istMidnightStartUtc);
+    const todayScansCount = tableQrScans.filter(
+      (s) => new Date(s.createdAt) >= istMidnightStartUtc
+    ).length;
+    const todayReservations = tableReservations.filter((r) => r.reservationDate === todayDateIst);
+
+    const rangeOrders = tableOrders.filter((o) => isInEffectiveRange(o.createdAt));
+    const rangeScansCount = tableQrScans.filter((s) => isInEffectiveRange(s.createdAt)).length;
+    const rangeReservations = tableReservations.filter((r) => {
+      if (appliedStartDate && r.reservationDate < appliedStartDate) return false;
+      if (appliedEndDate && r.reservationDate > appliedEndDate) return false;
+      return true;
+    });
+
+    const todayMetrics = computePeriodMetrics(todayOrders, todayScansCount, todayReservations, true);
+    const overallMetrics = computePeriodMetrics(
+      tableOrders,
+      tableQrScans.length,
+      tableReservations,
+      true
+    );
+    const includesToday = !appliedEndDate || appliedEndDate >= todayDateIst;
+    const selectedRangeMetrics = computePeriodMetrics(
+      rangeOrders,
+      rangeScansCount,
+      rangeReservations,
+      includesToday
+    );
+
+    const buildHourlyBuckets = (scopedOrders: typeof tableOrders) => {
+      const buckets = Array.from({ length: 24 }, (_, hour) => ({
+        hour,
+        label: formatHourLabel(hour),
+        orders: 0,
+        guests: 0,
+        revenueInr: 0,
+        partySet: new Set<string>(),
+      }));
+      for (const o of scopedOrders) {
+        if (o.status === 'cancelled') continue;
+        const h = toIstHour(new Date(o.createdAt));
+        const b = buckets[h];
+        b.orders += 1;
+        b.revenueInr = roundInr(b.revenueInr + Number(o.totalInr || 0));
+        b.partySet.add(getPartyKey(o));
+      }
+      return buckets.map(({ partySet, ...rest }) => ({
+        ...rest,
+        guests: partySet.size,
+      }));
+    };
+
+    // Dynamic daily trend matching the selected date filter (max 31 points for crisp chart)
+    let trendEndKey = appliedEndDate || todayDateIst;
+    let trendStartKey = appliedStartDate || toIstDateKey(cutoff7d);
+    if (range === 'today' || range === 'yesterday' || range === 'all') {
+      if (range === 'all') {
+        const latestOrder = tableOrders[0];
+        const anchorEndMs = latestOrder
+          ? Math.max(istMidnightStartUtc.getTime(), new Date(latestOrder.createdAt).getTime())
+          : istMidnightStartUtc.getTime();
+        const anchorDateKey = toIstDateKey(new Date(anchorEndMs));
+        const anchorStartUtc = new Date(`${anchorDateKey}T00:00:00+05:30`);
+        trendEndKey = anchorDateKey;
+        trendStartKey = toIstDateKey(new Date(anchorStartUtc.getTime() - 6 * DAY_MS));
+      } else {
+        // Show 7-day context ending on selected day when a single day is selected
+        const endUtc = new Date(`${trendEndKey}T00:00:00+05:30`);
+        trendStartKey = toIstDateKey(new Date(endUtc.getTime() - 6 * DAY_MS));
+      }
+    }
+    const trendStartMs = new Date(`${trendStartKey}T00:00:00+05:30`).getTime();
+    const trendEndMs = new Date(`${trendEndKey}T00:00:00+05:30`).getTime();
+    let totalDaysSpan = Math.max(1, Math.round((trendEndMs - trendStartMs) / DAY_MS) + 1);
+    let actualStartMs = trendStartMs;
+    if (totalDaysSpan > 31) {
+      totalDaysSpan = 31;
+      actualStartMs = trendEndMs - 30 * DAY_MS;
+    }
+
+    const dailyTrendLabel =
+      range === '30d'
+        ? 'Last 30 Days Activity'
+        : range === 'custom' && appliedStartDate && appliedEndDate && appliedStartDate !== appliedEndDate
+        ? `${formatMonthDay(appliedStartDate)} – ${formatMonthDay(appliedEndDate)}`
+        : 'Last 7 Days Activity';
+
+    const dailyTrendMap = new Map<
+      string,
+      { date: string; label: string; orders: number; revenueInr: number; partySet: Set<string> }
+    >();
+    for (let i = 0; i < totalDaysSpan; i += 1) {
+      const dayUtc = new Date(actualStartMs + i * DAY_MS);
+      const key = toIstDateKey(dayUtc);
+      dailyTrendMap.set(key, {
+        date: key,
+        label:
+          key === todayDateIst
+            ? 'Today'
+            : totalDaysSpan <= 8
+            ? formatDayShort(key)
+            : formatMonthDay(key),
+        orders: 0,
+        revenueInr: 0,
+        partySet: new Set<string>(),
+      });
+    }
+    for (const o of tableOrders) {
+      if (o.status === 'cancelled') continue;
+      const key = toIstDateKey(new Date(o.createdAt));
+      const entry = dailyTrendMap.get(key);
+      if (entry) {
+        entry.orders += 1;
+        entry.revenueInr = roundInr(entry.revenueInr + Number(o.totalInr || 0));
+        entry.partySet.add(getPartyKey(o));
+      }
+    }
+    const dailyTrend = Array.from(dailyTrendMap.values()).map(({ partySet, ...rest }) => ({
+      ...rest,
+      guests: partySet.size,
+    }));
+
+    // Payment breakdown for selected range (exclude 'online' method, include exact percentage share)
+    const rangeOrderIdSet = new Set(rangeOrders.map((o) => o.id));
+    const paymentMethodMap = new Map<string, { method: string; amountInr: number; count: number }>();
+    for (const pay of paymentRows) {
+      if (pay.status === 'refunded' || !rangeOrderIdSet.has(pay.orderId)) continue;
+      const methodKey = String(pay.method || 'other').trim().toLowerCase();
+      if (!methodKey || methodKey === 'online') continue;
+      const cur = paymentMethodMap.get(methodKey) || { method: methodKey, amountInr: 0, count: 0 };
+      cur.amountInr = roundInr(cur.amountInr + Number(pay.amountInr || 0));
+      cur.count += 1;
+      paymentMethodMap.set(methodKey, cur);
+    }
+    const rawPayments = Array.from(paymentMethodMap.values()).sort(
+      (a, b) => b.amountInr - a.amountInr
+    );
+    const totalPaymentsInr = rawPayments.reduce((s, p) => s + p.amountInr, 0);
+    const paymentBreakdown = rawPayments.map((p) => ({
+      ...p,
+      percentage: totalPaymentsInr > 0 ? Math.round((p.amountInr / totalPaymentsInr) * 100) : 0,
+    }));
+
+    // Top dishes ordered at this table in selected range
+    const itemStatsMap = new Map<string, { itemName: string; qty: number; revenueInr: number }>();
+    const nonCancelledRangeIds = new Set(
+      rangeOrders.filter((o) => o.status !== 'cancelled').map((o) => o.id)
+    );
+    for (const it of orderItemRows) {
+      if (it.kitchenStatus === 'cancelled' || !nonCancelledRangeIds.has(it.orderId)) continue;
+      const key = it.itemName.trim().toLowerCase();
+      const cur = itemStatsMap.get(key) || { itemName: it.itemName.trim(), qty: 0, revenueInr: 0 };
+      cur.qty += Number(it.quantity || 0);
+      cur.revenueInr = roundInr(cur.revenueInr + Number(it.lineTotalInr || 0));
+      itemStatsMap.set(key, cur);
+    }
+    const topItems = Array.from(itemStatsMap.values())
+      .sort((a, b) => b.qty - a.qty || b.revenueInr - a.revenueInr)
+      .slice(0, 6);
+
+    // Full history (up to 150 most recent orders in selected range, with full itemized details)
+    const history = rangeOrders.slice(0, 150).map((o) => {
+      const allOrdItems = itemsByOrder.get(o.id) || [];
+      const activeOrdItems = allOrdItems.filter((it) => it.kitchenStatus !== 'cancelled');
+      const methods = methodsByOrder.get(o.id);
+      const totalInr = roundInr(Number(o.totalInr || 0));
+      const paidInr = roundInr(paidByOrder.get(o.id) || 0);
+      return {
+        id: o.id,
+        orderNumber: o.orderNumber,
+        customerId: o.customerId ?? null,
+        customerName: (o.customerName || 'Walk-in Guest').trim(),
+        customerPhone: (o.customerPhone || '').trim(),
+        orderType: o.orderType,
+        status: o.status,
+        paymentStatus: o.paymentStatus,
+        paymentMethod: methods && methods.size > 0 ? Array.from(methods).join(', ') : '',
+        subtotalInr: roundInr(Number(o.subtotalInr || 0)),
+        discountInr: roundInr(Number(o.discountInr || 0)),
+        taxInr: roundInr(Number(o.taxInr || 0)),
+        serviceChargeInr: roundInr(Number(o.serviceChargeInr || 0)),
+        totalInr,
+        paidInr,
+        balanceDueInr: roundInr(Math.max(0, totalInr - paidInr)),
+        itemsCount: activeOrdItems.reduce((sum, it) => sum + Number(it.quantity || 0), 0),
+        cancelledItemsCount: countCancelledItemsForOrder(o),
+        itemsSummary: formatItemsSummary(activeOrdItems.length > 0 ? activeOrdItems : allOrdItems),
+        items: allOrdItems.map((it) => ({
+          name: it.itemName,
+          variantName: it.variantName || '',
+          unitPriceInr: roundInr(Number(it.unitPriceInr || 0)),
+          quantity: it.quantity,
+          kitchenStatus: o.status === 'cancelled' ? 'cancelled' : it.kitchenStatus,
+          lineTotalInr: roundInr(Number(it.lineTotalInr || 0)),
+          addons: Array.isArray(it.addonsJson) ? it.addonsJson : [],
+          specialInstructions: it.specialInstructions || '',
+        })),
+        notes: (o.notes || '').trim(),
+        createdAt: new Date(o.createdAt).toISOString(),
+        updatedAt: new Date(o.updatedAt).toISOString(),
+        completedAt:
+          o.status === 'completed' || o.status === 'cancelled'
+            ? new Date(o.updatedAt).toISOString()
+            : null,
+        durationMins: getOrderDurationMins(o),
+      };
+    });
+
+    res.json({
+      range,
+      startDate: appliedStartDate,
+      endDate: appliedEndDate,
+      generatedAt: now.toISOString(),
+      todayDateIst,
+      table: {
+        id: tableRow.id,
+        branchId: tableRow.branchId,
+        tableNumber: tableRow.tableNumber,
+        zone: tableRow.zone,
+        capacity: tableRow.capacity,
+        shape: tableRow.shape,
+        status: tableRow.status,
+        currentGuests: recordedGuestCount,
+        assignedWaiterId: tableRow.assignedWaiterId ?? null,
+        assignedWaiterName: waiterRow?.fullName || null,
+        qrToken: tableRow.qrToken,
+      },
+      live: {
+        uniqueCustomersCount,
+        currentGuestCount,
+        recordedGuestCount,
+        uniquePartiesCount,
+        activeOrdersCount: activeOrders.length,
+        activeBillTotalInr,
+        activePaidInr,
+        activeDueInr: roundInr(Math.max(0, activeBillTotalInr - activePaidInr)),
+        seatedSince,
+        longestSeatedMinutes,
+        currentGuests: currentGuestsList,
+      },
+      today: todayMetrics,
+      overall: overallMetrics,
+      selectedRange: selectedRangeMetrics,
+      hourlyDistribution: buildHourlyBuckets(rangeOrders),
+      todayHourlyDistribution: buildHourlyBuckets(todayOrders),
+      dailyTrend,
+      dailyTrendLabel,
+      paymentBreakdown,
+      topItems,
+      history,
+      reservations: tableReservations.map((r) => ({
+        ...r,
+        createdAt: new Date(r.createdAt).toISOString(),
+      })),
+      cleaningHistory: tableTasks.map((t) => ({
+        ...t,
+        createdAt: new Date(t.createdAt).toISOString(),
+        completedAt: t.completedAt ? new Date(t.completedAt).toISOString() : null,
+      })),
+    });
+  } catch (error) {
+    console.error('Table insights fetch failed:', error);
+    res.status(500).json({ error: 'Failed to load table insights.' });
   }
 });
 

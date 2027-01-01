@@ -5050,6 +5050,8 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
           'Enter a valid UPI ID (for example: restaurant@okaxis or 9876543210@ybl).'
         )
         .optional(),
+      manualBillingUseUpiQr: z.boolean().optional(),
+      autoCleaningRequestOnComplete: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -5086,7 +5088,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       }
     }
 
-    const { websiteGallery, seo, websiteEnabled, upiId, taxInclusive, serviceChargeLabel, instagram, slug, state, city, ...directFields } = parsed.data;
+    const { websiteGallery, seo, websiteEnabled, upiId, manualBillingUseUpiQr, autoCleaningRequestOnComplete, taxInclusive, serviceChargeLabel, instagram, slug, state, city, ...directFields } = parsed.data;
     const updatePayload: Record<string, unknown> = { ...directFields };
 
     if (slug !== undefined) {
@@ -5112,6 +5114,8 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       seo !== undefined ||
       websiteEnabled !== undefined ||
       upiId !== undefined ||
+      manualBillingUseUpiQr !== undefined ||
+      autoCleaningRequestOnComplete !== undefined ||
       taxInclusive !== undefined ||
       serviceChargeLabel !== undefined ||
       instagram !== undefined
@@ -5132,6 +5136,14 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
 
       if (upiId !== undefined) {
         currentSocial.upiId = upiId.trim().toLowerCase();
+      }
+
+      if (manualBillingUseUpiQr !== undefined) {
+        currentSocial.manualBillingUseUpiQr = manualBillingUseUpiQr;
+      }
+
+      if (autoCleaningRequestOnComplete !== undefined) {
+        currentSocial.autoCleaningRequestOnComplete = autoCleaningRequestOnComplete;
       }
 
       if (taxInclusive !== undefined) {
@@ -5204,6 +5216,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
 
     if (
       upiId !== undefined ||
+      manualBillingUseUpiQr !== undefined ||
       directFields.taxRatePercent !== undefined ||
       directFields.serviceChargePercent !== undefined ||
       serviceChargeLabel !== undefined ||
@@ -5212,6 +5225,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
     ) {
       const changed: string[] = [];
       if (upiId !== undefined) changed.push(`UPI → ${upiId.trim().toLowerCase() || 'cleared'}`);
+      if (manualBillingUseUpiQr !== undefined) changed.push(`manualUpiQr → ${manualBillingUseUpiQr ? 'on' : 'off'}`);
       if (directFields.taxRatePercent !== undefined) changed.push(`tax → ${directFields.taxRatePercent}%`);
       if (directFields.serviceChargePercent !== undefined) changed.push(`service → ${directFields.serviceChargePercent}%`);
       if (serviceChargeLabel !== undefined) changed.push(`serviceLabel → ${serviceChargeLabel.trim() || 'Service Charge'}`);

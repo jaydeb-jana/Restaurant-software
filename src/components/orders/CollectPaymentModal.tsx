@@ -386,6 +386,7 @@ export function CollectPaymentModal({
   onConfirmPayment,
   onConfirmCombinedPayment,
 }: CollectPaymentModalProps) {
+  const manualBillingUseUpiQr = tenant?.socialLinksJson?.manualBillingUseUpiQr !== false;
   const savedUpiId = normalizeUpiId(tenant?.socialLinksJson?.upiId);
 
   const [method, setMethod] = useState<'cash' | 'upi'>('cash');
@@ -482,21 +483,21 @@ export function CollectPaymentModal({
     settlement.valid && balanceDueInr > 0 && settlement.payableInr < balanceDueInr - 0.01;
   const activeCollectAmount = settlement.valid ? settlement.payableInr : balanceDueInr;
 
-  const activeUpiId = isValidUpiId(savedUpiId) ? savedUpiId : '';
+  const activeUpiId = manualBillingUseUpiQr && isValidUpiId(savedUpiId) ? savedUpiId : '';
 
   const upiOrderLabel = isCombinedSelection
     ? `${selectedOrders.length}BILLS-${selectedOrders[0].orderNumber}`
     : order?.orderNumber || '';
 
   const upiUri = useMemo(() => {
-    if (!order || method !== 'upi' || !activeUpiId || !settlement.valid) return null;
+    if (!order || method !== 'upi' || !manualBillingUseUpiQr || !activeUpiId || !settlement.valid) return null;
     return buildUpiPaymentUri({
       upiId: activeUpiId,
       merchantName: tenant?.name || 'Restaurant',
       amountInr: settlement.payableInr,
       orderNumber: upiOrderLabel,
     });
-  }, [order, method, activeUpiId, tenant?.name, settlement.valid, settlement.payableInr, upiOrderLabel]);
+  }, [order, method, manualBillingUseUpiQr, activeUpiId, tenant?.name, settlement.valid, settlement.payableInr, upiOrderLabel]);
 
   // Debounce QR rendering so typing amounts never stalls mobile UI
   useEffect(() => {
@@ -910,7 +911,16 @@ export function CollectPaymentModal({
               data-testid="upi-qr-section"
               className="rounded-2xl border border-amber-300/90 dark:border-amber-800/80 bg-amber-50/55 dark:bg-amber-950/20 p-3.5 sm:p-4 space-y-3"
             >
-              {editingUpi || !activeUpiId ? (
+              {!manualBillingUseUpiQr ? (
+                <div className="space-y-1.5 py-1">
+                  <div className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                    Manual UPI QR is turned off
+                  </div>
+                  <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
+                    In Settings → Billing &amp; ordering, &ldquo;Use this UPI ID QR code for manual billing&rdquo; is unchecked. Collect via your Payment Gateway, or enter an optional UTR/reference below to record this manual UPI payment.
+                  </p>
+                </div>
+              ) : editingUpi || !activeUpiId ? (
                 <form onSubmit={handleSaveUpi} className="space-y-2.5">
                   <div className="text-xs font-bold text-stone-900 dark:text-stone-100">
                     Set Restaurant UPI ID for Dynamic QR

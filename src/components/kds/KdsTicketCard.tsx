@@ -4,11 +4,13 @@ import {
   Ban,
   BellRing,
   Check,
+  CheckCheck,
   CheckCircle2,
   Clock,
   Flame,
   MessageSquareText,
   MoreVertical,
+  PauseCircle,
   Printer,
   RotateCcw,
   Snowflake,
@@ -24,6 +26,7 @@ import {
   type KdsTableAddonMeta,
 } from '../../lib/kds-helpers';
 import { getCancelledItemDetailsMap } from '../../lib/orders-helpers';
+import { getActiveGuestAwayState } from '../../lib/waiter-helpers';
 import type { OrderRecord } from '../../types/restaurant';
 
 function formatShortTime(iso: string): string {
@@ -66,6 +69,7 @@ interface KdsTicketCardProps {
   onKitchenNote?: (ticket: OrderRecord) => void;
   onStepBackToPrep?: (orderId: number) => void;
   onRelease?: (orderId: number) => void;
+  onResumeCooking?: (orderId: number) => void;
   onPrint?: (ticket: OrderRecord, stage: 'incoming' | 'preparing' | 'ready') => void;
 }
 
@@ -91,6 +95,7 @@ export function KdsTicketCard({
   onKitchenNote,
   onStepBackToPrep,
   onRelease,
+  onResumeCooking,
   onPrint,
 }: KdsTicketCardProps) {
   const [moreMenuOpen, setMoreMenuOpen] = React.useState(false);
@@ -133,9 +138,12 @@ export function KdsTicketCard({
   const cancelledItemsCount = cancelledItems.length;
   const cancelledDetailsMap = getCancelledItemDetailsMap(ticket);
   const totalQty = activeItems.reduce((sum, i) => sum + Math.max(1, Number(i.quantity) || 1), 0);
-  const readyItemsCount = activeItems.filter(
-    (i) => i.kitchenStatus === 'ready' || i.kitchenStatus === 'served'
-  ).length;
+  const readyOnlyCount = activeItems.filter((i) => i.kitchenStatus === 'ready').length;
+  const pickedUpItemsCount = activeItems.filter((i) => i.kitchenStatus === 'picked_up').length;
+  const servedItemsCount = activeItems.filter((i) => i.kitchenStatus === 'served').length;
+  const readyItemsCount = readyOnlyCount + pickedUpItemsCount + servedItemsCount;
+  const remainingToReadyCount = Math.max(0, activeItems.length - readyItemsCount);
+  // Dishes can only be marked Ready one-by-one AFTER cooking has started (preparing stage)
   const showDishChecklist = stage === 'preparing' && Boolean(onToggleItemReady);
 
   const rawTable = (ticket.tableNumber || '').trim();
@@ -167,12 +175,20 @@ export function KdsTicketCard({
     : 'border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] border-t-[3px] border-t-emerald-500';
 
   const chefNote = getLatestKitchenNote(ticket);
+  const guestAway = getActiveGuestAwayState(ticket, nowMs);
+  const isCookingPaused = Boolean(guestAway?.pauseCooking && remainingToReadyCount > 0);
 
   const canManageDishRemoval =
     Boolean(onMarkItemUnavailable) &&
     (stage === 'incoming' || stage === 'preparing') &&
     activeItems.some(
-      (i) => !(showDishChecklist && (i.kitchenStatus === 'ready' || i.kitchenStatus === 'served'))
+      (i) =>
+        !(
+          showDishChecklist &&
+          (i.kitchenStatus === 'ready' ||
+            i.kitchenStatus === 'picked_up' ||
+            i.kitchenStatus === 'served')
+        )
     );
 
   const hasMoreMenuActions =
@@ -471,7 +487,7 @@ export function KdsTicketCard({
                 <span>At pass {formatDurationClock(passWaitSeconds)}</span>
               </span>
             )}
-            {showDishChecklist && activeItems.length >= 2 && (
+            {showDishChecklist && (activeItems.length >= 2 || servedItemsCount > 0) && (
               <span
                 data-testid={`kds-ready-progress-${ticket.id}`}
                 className={`whitespace-nowrap inline-flex items-center gap-1.5 font-medium ${
@@ -481,7 +497,13 @@ export function KdsTicketCard({
                 }`}
               >
                 <span aria-hidden="true" className="text-stone-300 dark:text-stone-600">·</span>
-                <span>{readyItemsCount}/{activeItems.length} done</span>
+                <span>
+                  {servedItemsCount > 0
+                    ? readyOnlyCount > 0
+                      ? `${servedItemsCount} served · ${readyOnlyCount} ready`
+                      : `${servedItemsCount}/${activeItems.length} served`
+                    : `${readyItemsCount}/${activeItems.length} ready`}
+                </span>
               </span>
             )}
             {cancelledItemsCount > 0 && (
@@ -493,6 +515,45 @@ export function KdsTicketCard({
           </div>
         </div>
       </div>
+
+      {/* Guest Temporarily Away Notice (Keep warm / Cooking Paused) */}
+      {guestAway && (
+        isCookingPaused ? (
+          <div
+            data-testid={`kds-guest-away-${ticket.id}`}
+            className="px-4 py-2 bg-orange-50 dark:bg-orange-950/50 border-b border-orange-200 dark:border-orange-800/70 flex items-center justify-between gap-2 text-[11px] text-orange-950 dark:text-orange-100"
+          >
+            <div className="flex items-start gap-1.5 min-w-0">
+              <PauseCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-orange-600 dark:text-orange-400" />
+              <div className="min-w-0 leading-snug">
+                <span className="font-bold">Cooking paused · Guest Away:</span>{' '}
+                <span>{guestAway.reason}</span>
+              </div>
+            </div>
+            {onResumeCooking && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onResumeCooking(ticket.id)}
+                data-testid={`kds-resume-cooking-btn-${ticket.id}`}
+                className="shrink-0 px-2 py-1 rounded-md bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-[10.5px] font-semibold whitespace-nowrap cursor-pointer"
+              >
+                Resume
+              </button>
+            )}
+          </div>
+        ) : (
+          <div
+            data-testid={`kds-guest-away-${ticket.id}`}
+            className="px-4 py-1.5 bg-amber-50 dark:bg-amber-950/45 border-b border-amber-200/80 dark:border-amber-800/60 flex items-center gap-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+          >
+            <Clock className="w-3 h-3 shrink-0 text-amber-700 dark:text-amber-400" />
+            <span className="leading-snug">
+              <strong className="font-semibold">Guest Away:</strong> {guestAway.reason} — keep warm
+            </span>
+          </div>
+        )
+      )}
 
       {/* Intentional Dish Removal Mode Bar (Shown ONLY when Chef taps More -> Mark Dish Unavailable) */}
       {manageMode && canManageDishRemoval && (
@@ -563,9 +624,11 @@ export function KdsTicketCard({
           <ul className="divide-y divide-stone-100 dark:divide-stone-800/80">
             {activeItems.map((item) => {
               const isNonCooked = Boolean(item.menuItemId && nonCookedItemIds?.has(item.menuItemId));
-              const isItemReady =
-                showDishChecklist && (item.kitchenStatus === 'ready' || item.kitchenStatus === 'served');
-              void busyItemIds;
+              const isItemServed = item.kitchenStatus === 'served';
+              const isItemPickedUp = item.kitchenStatus === 'picked_up';
+              const isItemAtPass = item.kitchenStatus === 'ready';
+              const isItemReady = showDishChecklist && (isItemAtPass || isItemPickedUp || isItemServed);
+              const isItemBusy = Boolean(busyItemIds?.has(item.id));
 
               const rowBody = (
                 <div className="min-w-0 flex-1 text-left">
@@ -574,12 +637,20 @@ export function KdsTicketCard({
                       <span
                         aria-hidden="true"
                         className={`mt-0.5 w-[22px] h-[22px] rounded-md border flex items-center justify-center shrink-0 transition-all duration-150 ${
-                          isItemReady
+                          isItemServed
+                            ? 'bg-emerald-700 border-emerald-700 text-white'
+                            : isItemPickedUp
+                            ? 'bg-sky-600 border-sky-600 text-white'
+                            : isItemAtPass
                             ? 'bg-emerald-600 border-emerald-600 text-white'
                             : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900 group-hover:border-emerald-600'
                         }`}
                       >
-                        {isItemReady && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                        {isItemServed || isItemPickedUp ? (
+                          <CheckCheck className="w-3.5 h-3.5 stroke-[2.5]" />
+                        ) : isItemAtPass ? (
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        ) : null}
                       </span>
                     )}
 
@@ -595,12 +666,39 @@ export function KdsTicketCard({
                       {item.quantity}×
                     </span>
                     <span
-                      className={`text-[15px] font-semibold leading-snug break-words ${
+                      className={`flex-1 min-w-0 text-[15px] font-semibold leading-snug break-words ${
                         isItemReady ? 'line-through text-stone-400 dark:text-stone-500' : ''
                       }`}
                     >
                       {item.itemName}
                     </span>
+
+                    {showDishChecklist && isItemServed && (
+                      <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100/90 dark:bg-emerald-950/70 text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300 whitespace-nowrap">
+                        Served
+                      </span>
+                    )}
+                    {showDishChecklist && isItemPickedUp && !isItemServed && (
+                      <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100/90 dark:bg-sky-950/70 text-[10px] font-bold uppercase tracking-wide text-sky-800 dark:text-sky-300 whitespace-nowrap">
+                        Picked Up
+                      </span>
+                    )}
+                    {showDishChecklist && isItemAtPass && !isItemServed && !isItemPickedUp && (
+                      <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/90 dark:border-emerald-800/70 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                        At pass · Sent
+                      </span>
+                    )}
+                    {showDishChecklist && !isItemAtPass && !isItemServed && !manageMode && (
+                      <span
+                        className={`shrink-0 inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                          isCookingPaused
+                            ? 'border-orange-200 dark:border-orange-800/70 bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300'
+                            : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/70 text-stone-500 dark:text-stone-400 group-hover:border-emerald-500 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 group-hover:bg-emerald-50 dark:group-hover:bg-emerald-950/50'
+                        }`}
+                      >
+                        {isCookingPaused ? 'Paused' : 'Ready'}
+                      </span>
+                    )}
                   </div>
 
                   {isNonCooked && (
@@ -670,33 +768,47 @@ export function KdsTicketCard({
                   key={item.id}
                   data-non-cooked={isNonCooked ? 'true' : undefined}
                   className={`py-2.5 first:pt-1 last:pb-1 flex items-center gap-2 transition-opacity duration-150 ${
-                    isItemReady ? 'opacity-70' : ''
+                    isItemServed ? 'opacity-65' : isItemAtPass && showDishChecklist ? 'opacity-85' : ''
                   }`}
                 >
-                  {showDishChecklist && !manageMode ? (
+                  {showDishChecklist && !manageMode && !isItemServed ? (
                     <button
                       type="button"
-                      disabled={busy}
-                      aria-pressed={isItemReady}
+                      disabled={busy || isItemBusy || (isCookingPaused && !isItemAtPass)}
+                      aria-pressed={isItemAtPass}
                       aria-label={
-                        isItemReady
-                          ? `Undo ${item.itemName} done`
-                          : `Mark ${item.itemName} done`
+                        isItemAtPass
+                          ? `Undo ${item.itemName} ready`
+                          : isCookingPaused
+                          ? `${item.itemName} paused while guest is away`
+                          : `Mark ${item.itemName} ready for waiter`
+                      }
+                      title={
+                        isItemAtPass
+                          ? 'Tap to move back to cooking'
+                          : isCookingPaused
+                          ? 'Cooking paused until guest returns'
+                          : 'Tap when this dish is ready to serve'
                       }
                       data-testid={`kds-item-check-${item.id}`}
                       onClick={() =>
                         onToggleItemReady?.(
                           ticket.id,
                           item.id,
-                          isItemReady ? 'preparing' : 'ready'
+                          isItemAtPass ? 'preparing' : 'ready'
                         )
                       }
-                      className="group min-w-0 flex-1 text-left flex items-start gap-2.5 rounded-lg -mx-1.5 px-1.5 py-1 hover:bg-stone-50 dark:hover:bg-stone-800/50 active:scale-[0.99] transition-all duration-150 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                      className="group min-w-0 flex-1 text-left flex items-start gap-2.5 rounded-lg -mx-1.5 px-1.5 py-1 hover:bg-stone-50 dark:hover:bg-stone-800/50 active:scale-[0.99] transition-all duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                     >
                       {rowBody}
                     </button>
                   ) : (
-                    <div className="min-w-0 flex-1">{rowBody}</div>
+                    <div
+                      data-testid={showDishChecklist && isItemServed ? `kds-item-served-${item.id}` : undefined}
+                      className="min-w-0 flex-1 -mx-1.5 px-1.5 py-1"
+                    >
+                      {rowBody}
+                    </div>
                   )}
 
                   {showUnavailBtn && (
@@ -803,25 +915,62 @@ export function KdsTicketCard({
         {stage === 'incoming' && (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || isCookingPaused}
             onClick={() => onAccept?.(ticket.id)}
-            className="w-full h-10 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+            className="w-full h-10 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
           >
-            <Flame className="w-3.5 h-3.5" />
-            Start Cooking
+            {isCookingPaused ? (
+              <>
+                <PauseCircle className="w-3.5 h-3.5" />
+                Paused — Guest Away
+              </>
+            ) : (
+              <>
+                <Flame className="w-3.5 h-3.5" />
+                Start Cooking All
+              </>
+            )}
           </button>
         )}
 
         {stage === 'preparing' && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onMarkReady?.(ticket.id)}
-            className="w-full h-10 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-          >
-            <BellRing className="w-3.5 h-3.5" />
-            Order Ready
-          </button>
+          <div className="space-y-2">
+            {readyItemsCount > 0 && remainingToReadyCount > 0 && (
+              <div
+                data-testid={`kds-partial-status-${ticket.id}`}
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/70 dark:border-emerald-900/50 text-[11px] font-medium text-emerald-800 dark:text-emerald-300"
+              >
+                <span>
+                  {servedItemsCount > 0
+                    ? `${servedItemsCount} served${readyOnlyCount > 0 ? `, ${readyOnlyCount} at pass` : ''}`
+                    : `${readyOnlyCount} sent to waiter`}
+                </span>
+                <span className={isCookingPaused ? 'text-orange-700 dark:text-orange-300 font-semibold' : 'text-stone-500 dark:text-stone-400'}>
+                  {remainingToReadyCount} {isCookingPaused ? 'paused' : 'cooking'}
+                </span>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={busy || isCookingPaused}
+              onClick={() => onMarkReady?.(ticket.id)}
+              className="w-full h-10 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+            >
+              {isCookingPaused ? (
+                <>
+                  <PauseCircle className="w-3.5 h-3.5" />
+                  Paused — Guest Away
+                </>
+              ) : (
+                <>
+                  <BellRing className="w-3.5 h-3.5" />
+                  {readyItemsCount > 0 && remainingToReadyCount > 0
+                    ? `Finish All Remaining (${remainingToReadyCount})`
+                    : 'All Dishes Ready'}
+                </>
+              )}
+            </button>
+          </div>
         )}
 
         {stage === 'ready' && (

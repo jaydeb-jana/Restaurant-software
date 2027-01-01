@@ -44,6 +44,15 @@ const WaiterView = lazy(() =>
 const TablesReservationsView = lazy(() =>
   import('./views/TablesReservationsView').then((m) => ({ default: m.TablesReservationsView }))
 );
+const CctvCamerasView = lazy(() =>
+  import('./views/CctvCamerasView').then((m) => ({ default: m.CctvCamerasView }))
+);
+const GuestWifiView = lazy(() =>
+  import('./views/GuestWifiView').then((m) => ({ default: m.GuestWifiView }))
+);
+const PublicWifiConnectView = lazy(() =>
+  import('./views/PublicWifiConnectView').then((m) => ({ default: m.PublicWifiConnectView }))
+);
 const MenuCatalogView = lazy(() =>
   import('./views/MenuCatalogView').then((m) => ({ default: m.MenuCatalogView }))
 );
@@ -61,6 +70,9 @@ const AnalyticsView = lazy(() =>
 );
 const GstFilingView = lazy(() =>
   import('./views/GstFilingView').then((m) => ({ default: m.GstFilingView }))
+);
+const ReportsView = lazy(() =>
+  import('./views/ReportsView').then((m) => ({ default: m.ReportsView }))
 );
 const WhatsAppView = lazy(() =>
   import('./views/WhatsAppView').then((m) => ({ default: m.WhatsAppView }))
@@ -520,6 +532,9 @@ function AuthenticatedWorkspace() {
     socket.on('order:updated', handleOrderUpdated);
     socket.on('table:updated', invalidateTables);
     socket.on('reservation:updated', invalidateTables);
+    socket.on('wifi:updated', () => {
+      qc.invalidateQueries({ queryKey: ['wifi-dashboard'] });
+    });
     socket.on('task:created', invalidateStaffTasks);
     socket.on('task:updated', invalidateStaffTasks);
     socket.on('menu:availability_updated', invalidateMenu);
@@ -924,6 +939,20 @@ function AuthenticatedWorkspace() {
           )}
         />
         <Route
+          path="/cctv"
+          element={guardRoute(
+            '/cctv',
+            <CctvCamerasView userRole={effectiveRole} />
+          )}
+        />
+        <Route
+          path="/wifi"
+          element={guardRoute(
+            '/wifi',
+            <GuestWifiView userRole={effectiveRole} />
+          )}
+        />
+        <Route
           path="/menu"
           element={guardRoute(
             '/menu',
@@ -954,6 +983,26 @@ function AuthenticatedWorkspace() {
         <Route path="/ai-advisor" element={guardRoute('/ai-advisor', <AiAssistantView />)} />
         <Route path="/analytics" element={guardRoute('/analytics', <AnalyticsView />)} />
         <Route path="/analytics/gst-filing" element={guardRoute('/analytics', <GstFilingView />)} />
+        <Route
+          path="/analytics/reports"
+          element={guardRoute('/reports', <ReportsView initialTab="catalogue" />)}
+        />
+        <Route
+          path="/reports"
+          element={guardRoute('/reports', <ReportsView initialTab="catalogue" />)}
+        />
+        <Route
+          path="/reports/catalogue"
+          element={guardRoute('/reports', <ReportsView initialTab="catalogue" />)}
+        />
+        <Route
+          path="/reports/custom"
+          element={guardRoute('/reports', <ReportsView initialTab="custom" />)}
+        />
+        <Route
+          path="/reports/:reportId"
+          element={guardRoute('/reports', <ReportsView initialTab="catalogue" />)}
+        />
         <Route
           path="/website"
           element={guardRoute('/website', <WebsiteView tenant={tenant} />)}
@@ -1086,7 +1135,9 @@ function WorkspaceRouter() {
       if (user) {
         try {
           const idToken = await user.getIdToken();
-          const isQrRoute = window.location.pathname.startsWith('/qr/');
+          const isQrRoute =
+            window.location.pathname.startsWith('/qr/') ||
+            window.location.pathname.startsWith('/wifi/');
           // Never auto-provision an unverified Google account before Step 3 business onboarding completes
           const res = await fetch('/api/auth/session?checkOnly=1', {
             headers: { Authorization: `Bearer ${idToken}` },
@@ -1184,6 +1235,7 @@ function WorkspaceRouter() {
         {/* Dedicated Separate Dining Customer Portal, Table QR Ordering, 5-Page Public Restaurant Website, Subdomain Studio & Team Invite */}
         <Route path="/customer" element={<CustomerPortalView />} />
         <Route path="/qr/:token" element={<QrCustomerView />} />
+        <Route path="/wifi/:token" element={<PublicWifiConnectView />} />
         <Route path="/shop/:slug" element={<RestaurantWebsiteView />} />
         <Route path="/shop/:slug/:page" element={<RestaurantWebsiteView />} />
         <Route path="/site/:slug" element={<RestaurantWebsiteView />} />

@@ -124,6 +124,14 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
   const [restoreMenuAvailable, setRestoreMenuAvailable] = useState(true);
   const [restoreSubmitting, setRestoreSubmitting] = useState(false);
 
+  // Dish-level Ready / Undo confirmation popup (prevents accidental taps on checkboxes)
+  const [dishConfirmTarget, setDishConfirmTarget] = useState<{
+    ticket: OrderRecord;
+    item: OrderRecord['items'][number];
+    nextStatus: 'queued' | 'preparing' | 'ready';
+  } | null>(null);
+  const [dishConfirmSubmitting, setDishConfirmSubmitting] = useState(false);
+
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -158,6 +166,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
         e.key === 'Escape' &&
         isFullscreenOverlay &&
         !rejectingTicket &&
+        !dishConfirmTarget &&
         !steppingBackTicket &&
         !noteModalTicket &&
         !unavailTarget &&
@@ -428,13 +437,64 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
         setSelectedIds((prev) => prev.filter((id) => id !== orderId));
         addToast({ type: 'info', title: 'Order rejected & removed from queue' });
       }
+      return true;
     } catch (err: unknown) {
       addToast({
         type: 'error',
         title: err instanceof Error ? err.message : 'Could not update order',
       });
+      return false;
     } finally {
       setOrderBusy(orderId, false);
+    }
+  }
+
+  function requestToggleItemReady(
+    orderId: number,
+    itemId: number,
+    nextStatus: 'queued' | 'preparing' | 'ready'
+  ) {
+    const ordersQueryKey = ['orders', activeTenantId, activeBranchId] as const;
+    const currentOrders = queryClient.getQueryData<OrderRecord[]>(ordersQueryKey) || [];
+    const ticket =
+      currentOrders.find((o) => o.id === orderId) ||
+      preparing.find((o) => o.id === orderId);
+    const item = ticket?.items?.find((i) => i.id === itemId);
+    if (!ticket || !item) return;
+    if (item.kitchenStatus === 'served' || item.kitchenStatus === 'picked_up') return;
+    setDishConfirmTarget({ ticket, item, nextStatus });
+  }
+
+  async function handleConfirmDishToggle() {
+    if (!dishConfirmTarget || dishConfirmSubmitting) return;
+    const { ticket, item, nextStatus } = dishConfirmTarget;
+    setDishConfirmSubmitting(true);
+    try {
+      await handleToggleItemReady(ticket.id, item.id, nextStatus);
+      setDishConfirmTarget(null);
+    } finally {
+      setDishConfirmSubmitting(false);
+    }
+  }
+
+  async function handleResumeCooking(orderId: number) {
+    if (busyOrderIds.has(orderId)) return;
+    setBusyOrderIds((prev) => new Set(prev).add(orderId));
+    try {
+      await apiFetch(`/api/orders/${orderId}/guest-back`, { method: 'POST' });
+      queryClient.invalidateQueries({ queryKey: ['orders', activeTenantId, activeBranchId] });
+      addToast({ type: 'success', title: 'Cooking resumed' });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not resume cooking',
+      });
+    } finally {
+      setBusyOrderIds((prev) => {
+        const next = new Set(prev);
+        next.delete(orderId);
+        return next;
+      });
     }
   }
 
@@ -474,13 +534,12 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
 
     // 2. Send request in background; rollback & resync if anything fails
     try {
-      const res = await apiFetch<OrderRecord & { autoCompletedOrder?: boolean }>(
-        `/api/orders/${orderId}/items/${itemId}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ kitchenStatus: nextStatus }),
-        }
-      );
+      const res = await apiFetch<
+        OrderRecord & { autoCompletedOrder?: boolean; partialReady?: boolean }
+      >(`/api/orders/${orderId}/items/${itemId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ kitchenStatus: nextStatus }),
+      });
 
       const currentPending = pendingItemToggleRef.current.get(itemId);
       if (currentPending?.seq === seq) {
@@ -493,7 +552,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
       );
 
       if (res && typeof res === 'object' && 'id' in res && Array.isArray(res.items)) {
-        const { autoCompletedOrder, ...serverOrder } = res;
+        const { autoCompletedOrder, partialReady, ...serverOrder } = res;
         queryClient.setQueryData<OrderRecord[]>(ordersQueryKey, (old) => {
           if (!Array.isArray(old)) return old;
           return old.map((order) => {
@@ -504,7 +563,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
             // Merge server order while keeping concurrent optimistic item toggles intact
             return {
               ...serverOrder,
-              status: order.status,
+              status: order.status === 'accepted' ? serverOrder.status : order.status,
               items: serverOrder.items.map((item) => {
                 const pending = pendingItemToggleRef.current.get(item.id);
                 return pending ? { ...item, kitchenStatus: pending.status } : item;
@@ -519,6 +578,13 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
           addToast({
             type: 'success',
             title: 'All dishes ready — ticket moved to Ready',
+          });
+        } else if (partialReady && targetItem) {
+          queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          addToast({
+            type: 'success',
+            title: `${targetItem.quantity}× ${targetItem.itemName} ready`,
+            description: 'Sent to Waiter pass while remaining dishes keep cooking.',
           });
         }
       } else if (!hasPendingSibling) {
@@ -626,11 +692,63 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
     setNoteSubmitting(true);
     try {
       if (noteModalMode === 'mark_ready') {
-        await advanceOrder(
-          noteModalTicket.id,
-          'ready',
-          trimmed ? `Chef Note: ${trimmed}` : undefined
+        const activeItems = (noteModalTicket.items || []).filter(
+          (i) => i.kitchenStatus !== 'cancelled'
         );
+        const alreadyDoneItems = activeItems.filter(
+          (i) =>
+            i.kitchenStatus === 'ready' ||
+            i.kitchenStatus === 'picked_up' ||
+            i.kitchenStatus === 'served'
+        );
+        const remainingItems = activeItems.filter(
+          (i) =>
+            i.kitchenStatus !== 'ready' &&
+            i.kitchenStatus !== 'picked_up' &&
+            i.kitchenStatus !== 'served'
+        );
+
+        if (alreadyDoneItems.length > 0 && remainingItems.length > 0) {
+          // Only mark remaining unready dishes so already-ready/served dishes aren't re-notified or reset
+          setOrderBusy(noteModalTicket.id, true);
+          try {
+            if (trimmed) {
+              await apiFetch(`/api/orders/${noteModalTicket.id}/kitchen-note`, {
+                method: 'POST',
+                body: JSON.stringify({ note: trimmed }),
+              });
+            }
+            const res = await apiFetch<OrderRecord & { updatedCount?: number }>(
+              `/api/orders/${noteModalTicket.id}/items/batch-status`,
+              {
+                method: 'PATCH',
+                body: JSON.stringify({
+                  itemIds: remainingItems.map((i) => i.id),
+                  kitchenStatus: 'ready',
+                }),
+              }
+            );
+            await queryClient.invalidateQueries({ queryKey: ['orders'] });
+            queryClient.invalidateQueries({ queryKey: ['inventory'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            queryClient.invalidateQueries({ queryKey: ['notifications'] });
+            const count = res?.updatedCount || remainingItems.length;
+            addToast({
+              type: 'success',
+              title: `${count} remaining ${count === 1 ? 'dish' : 'dishes'} ready — order complete`,
+              description: 'Waiter notified for remaining items at pass.',
+            });
+          } finally {
+            setOrderBusy(noteModalTicket.id, false);
+          }
+        } else {
+          const ok = await advanceOrder(
+            noteModalTicket.id,
+            'ready',
+            trimmed ? `Chef Note: ${trimmed}` : undefined
+          );
+          if (!ok) return;
+        }
       } else {
         await apiFetch(`/api/orders/${noteModalTicket.id}/kitchen-note`, {
           method: 'POST',
@@ -1042,7 +1160,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
                   selected={stage === 'incoming' && activeSelectedIds.includes(ticket.id)}
                   busy={batchAccepting || busyOrderIds.has(ticket.id)}
                   onToggleSelect={stage === 'incoming' ? toggleSelect : undefined}
-                  onToggleItemReady={stage === 'preparing' ? handleToggleItemReady : undefined}
+                  onToggleItemReady={stage === 'preparing' ? requestToggleItemReady : undefined}
                   onMarkItemUnavailable={
                     stage === 'incoming' || stage === 'preparing'
                       ? openItemUnavailableModal
@@ -1089,6 +1207,7 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
                       ? (id) => advanceOrder(id, 'served')
                       : undefined
                   }
+                  onResumeCooking={handleResumeCooking}
                   onPrint={handlePrintTicket}
                 />
               ))}
@@ -1230,7 +1349,25 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
       <ModalDialog
         open={Boolean(noteModalTicket)}
         onClose={() => !noteSubmitting && setNoteModalTicket(null)}
-        title={noteModalMode === 'mark_ready' ? 'Mark Order Ready' : 'Chef Note'}
+        title={
+          noteModalMode === 'mark_ready'
+            ? (() => {
+                const active = (noteModalTicket?.items || []).filter(
+                  (i) => i.kitchenStatus !== 'cancelled'
+                );
+                const done = active.filter(
+                  (i) =>
+                    i.kitchenStatus === 'ready' ||
+                    i.kitchenStatus === 'picked_up' ||
+                    i.kitchenStatus === 'served'
+                );
+                const rem = active.length - done.length;
+                return done.length > 0 && rem > 0
+                  ? 'Finish Remaining Dishes'
+                  : 'Mark All Dishes Ready';
+              })()
+            : 'Chef Note'
+        }
         subtitle={
           noteModalTicket
             ? `${
@@ -1245,25 +1382,66 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
         maxWidth="max-w-md"
       >
         {noteModalTicket && (() => {
-          const activeCount = (noteModalTicket.items || [])
-            .filter((i) => i.kitchenStatus !== 'cancelled')
-            .reduce((sum, i) => sum + Math.max(1, Number(i.quantity) || 1), 0);
+          const activeItems = (noteModalTicket.items || []).filter(
+            (i) => i.kitchenStatus !== 'cancelled'
+          );
+          const alreadyDoneItems = activeItems.filter(
+            (i) =>
+              i.kitchenStatus === 'ready' ||
+              i.kitchenStatus === 'picked_up' ||
+              i.kitchenStatus === 'served'
+          );
+          const remainingItems = activeItems.filter(
+            (i) =>
+              i.kitchenStatus !== 'ready' &&
+              i.kitchenStatus !== 'picked_up' &&
+              i.kitchenStatus !== 'served'
+          );
+          const isPartialFinish = alreadyDoneItems.length > 0 && remainingItems.length > 0;
+          const activeQty = activeItems.reduce(
+            (sum, i) => sum + Math.max(1, Number(i.quantity) || 1),
+            0
+          );
+          const remainingQty = remainingItems.reduce(
+            (sum, i) => sum + Math.max(1, Number(i.quantity) || 1),
+            0
+          );
 
           return (
             <form onSubmit={handleSubmitChefNoteModal} className="space-y-4">
               {noteModalMode === 'mark_ready' && (
-                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-                      {activeCount} {activeCount === 1 ? 'dish' : 'dishes'} ready for pickup
+                <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                        {isPartialFinish
+                          ? `${remainingQty} remaining ${remainingQty === 1 ? 'dish' : 'dishes'} will be sent to waiter`
+                          : `${activeQty} ${activeQty === 1 ? 'dish' : 'dishes'} ready for pickup`}
+                      </div>
+                      <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                        {isPartialFinish
+                          ? `${alreadyDoneItems.length} already at pass / served · Waiter notified for remaining`
+                          : 'Waiter will be notified immediately'}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                      Waiter will be notified immediately
+                    <div className="w-8 h-8 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
+                      <BellRing className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                     </div>
                   </div>
-                  <div className="w-8 h-8 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
-                    <BellRing className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                  </div>
+                  {isPartialFinish && (
+                    <div className="pt-1.5 border-t border-emerald-200/70 dark:border-emerald-800/60 space-y-1 text-[11px]">
+                      <div className="text-stone-700 dark:text-stone-200">
+                        <span className="font-semibold text-emerald-800 dark:text-emerald-300">
+                          Ready now:
+                        </span>{' '}
+                        {remainingItems.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
+                      </div>
+                      <div className="text-stone-500 dark:text-stone-400">
+                        <span className="font-semibold">Already sent:</span>{' '}
+                        {alreadyDoneItems.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1324,7 +1502,11 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
                   {noteModalMode === 'mark_ready' ? (
                     <>
                       <BellRing className="w-4 h-4" />
-                      {noteSubmitting ? 'Marking Ready...' : 'Mark Ready'}
+                      {noteSubmitting
+                        ? 'Marking Ready...'
+                        : isPartialFinish
+                        ? `Mark ${remainingItems.length} Remaining Ready`
+                        : 'Mark All Ready'}
                     </>
                   ) : (
                     <>
@@ -1555,6 +1737,137 @@ export function KdsView({ tenant }: KdsViewProps = {}) {
                 </button>
               </div>
             </form>
+          );
+        })()}
+      </ModalDialog>
+
+      {/* Confirm Single Dish Ready / Undo Popup (Prevents Accidental Checkbox Taps) */}
+      <ModalDialog
+        open={Boolean(dishConfirmTarget)}
+        onClose={() => !dishConfirmSubmitting && setDishConfirmTarget(null)}
+        title={
+          dishConfirmTarget?.nextStatus === 'ready'
+            ? 'Mark Dish Ready?'
+            : 'Move Dish Back to Cooking?'
+        }
+        subtitle={
+          dishConfirmTarget
+            ? `${
+                dishConfirmTarget.ticket.tableNumber
+                  ? /^table\b/i.test(dishConfirmTarget.ticket.tableNumber.trim())
+                    ? dishConfirmTarget.ticket.tableNumber.trim()
+                    : `Table ${dishConfirmTarget.ticket.tableNumber.trim()}`
+                  : 'Order'
+              } · #${dishConfirmTarget.ticket.orderNumber}`
+            : undefined
+        }
+        maxWidth="max-w-sm"
+      >
+        {dishConfirmTarget && (() => {
+          const { ticket, item, nextStatus } = dishConfirmTarget;
+          const isMarkingReady = nextStatus === 'ready';
+          const activeItems = (ticket.items || []).filter((i) => i.kitchenStatus !== 'cancelled');
+          const otherUnreadyCount = activeItems.filter(
+            (i) =>
+              i.id !== item.id &&
+              i.kitchenStatus !== 'ready' &&
+              i.kitchenStatus !== 'picked_up' &&
+              i.kitchenStatus !== 'served'
+          ).length;
+
+          return (
+            <div
+              data-testid="kds-dish-confirm-modal"
+              className="space-y-4"
+            >
+              <div className="px-3.5 py-3 rounded-xl bg-stone-50 dark:bg-stone-900/70 border border-stone-200/80 dark:border-stone-800 space-y-1">
+                <div className="text-[15px] font-semibold text-stone-900 dark:text-stone-100 leading-snug break-words">
+                  <span
+                    className={`font-mono-num mr-1.5 ${
+                      isMarkingReady
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {item.quantity}×
+                  </span>
+                  {item.itemName}
+                </div>
+                {item.variantName && (
+                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                    Portion: {item.variantName}
+                  </div>
+                )}
+                {item.specialInstructions && (
+                  <div className="text-xs font-medium text-red-700 dark:text-red-300">
+                    Mod: {item.specialInstructions}
+                  </div>
+                )}
+              </div>
+
+              <div
+                className={`px-3.5 py-2.5 rounded-xl border text-xs leading-snug ${
+                  isMarkingReady
+                    ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-900/60 text-emerald-900 dark:text-emerald-200'
+                    : 'bg-amber-50/75 dark:bg-amber-950/30 border-amber-200/80 dark:border-amber-900/60 text-amber-900 dark:text-amber-200'
+                }`}
+              >
+                {isMarkingReady ? (
+                  otherUnreadyCount > 0 ? (
+                    <span>
+                      Only this dish will be sent to the <strong className="font-semibold">Waiter pass</strong>. The remaining{' '}
+                      <strong className="font-semibold">
+                        {otherUnreadyCount} {otherUnreadyCount === 1 ? 'dish' : 'dishes'}
+                      </strong>{' '}
+                      will keep cooking.
+                    </span>
+                  ) : (
+                    <span>
+                      This is the last cooking dish — confirming will mark the <strong className="font-semibold">entire order Ready</strong> for Waiter pickup.
+                    </span>
+                  )
+                ) : (
+                  <span>
+                    This dish will return to <strong className="font-semibold">Cooking</strong> and its Waiter pickup alert will be cleared until marked ready again.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2 border-t border-stone-100 dark:border-stone-800">
+                <button
+                  type="button"
+                  disabled={dishConfirmSubmitting}
+                  onClick={() => setDishConfirmTarget(null)}
+                  data-testid="kds-dish-confirm-cancel-btn"
+                  className="h-10 px-4 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+                >
+                  {isMarkingReady ? 'Cancel' : 'Keep Ready'}
+                </button>
+                <button
+                  type="button"
+                  disabled={dishConfirmSubmitting}
+                  onClick={() => void handleConfirmDishToggle()}
+                  data-testid="kds-dish-confirm-submit-btn"
+                  className={`flex-1 h-10 px-4 rounded-xl disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    isMarkingReady
+                      ? 'bg-emerald-600 hover:bg-emerald-700 shadow-xs'
+                      : 'bg-amber-700 hover:bg-amber-800 shadow-xs'
+                  }`}
+                >
+                  {isMarkingReady ? (
+                    <>
+                      <BellRing className="w-4 h-4" />
+                      {dishConfirmSubmitting ? 'Sending...' : 'Yes, Mark Ready'}
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-4 h-4" />
+                      {dishConfirmSubmitting ? 'Updating...' : 'Yes, Move Back'}
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           );
         })()}
       </ModalDialog>

@@ -179,9 +179,12 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
       '/kds',
       '/waiter',
       '/tables',
+      '/cctv',
+      '/wifi',
       '/menu',
       '/crm',
       '/analytics',
+      '/reports',
       '/whatsapp',
       '/integrations',
       '/ai-advisor',
@@ -209,9 +212,12 @@ export const TEAM_ROLES: TeamRoleMeta[] = [
       '/kds',
       '/waiter',
       '/tables',
+      '/cctv',
+      '/wifi',
       '/menu',
       '/crm',
       '/analytics',
+      '/reports',
       '/whatsapp',
       '/integrations',
       '/ai-advisor',
@@ -434,6 +440,11 @@ export function canAccessRoute(
     return false;
   }
 
+  // CCTV Camera feeds & Guest Wi-Fi controls are restricted strictly to Owner and Manager roles
+  if (matches('/cctv') || matches('/wifi')) {
+    return normalized === 'manager';
+  }
+
   // If explicit custom permissions are supplied, evaluate routes dynamically from effective permissions
   const effective = resolveEffectivePermissions(normalized, permissions);
   const permSet = new Set<PermissionKey>(effective);
@@ -479,7 +490,7 @@ export function canAccessRoute(
   if (matches('/whatsapp') || matches('/integrations')) {
     return permSet.has('whatsapp:manage');
   }
-  if (matches('/ai-advisor') || matches('/analytics')) {
+  if (matches('/ai-advisor') || matches('/analytics') || matches('/reports')) {
     return permSet.has('analytics:view');
   }
   if (matches('/website')) {

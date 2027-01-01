@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Search,
@@ -32,6 +32,7 @@ import {
   Loader2,
   Lock,
   Phone,
+  RotateCcw,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
@@ -255,6 +256,8 @@ export function NewOrderView({
   const canAcceptOrders = userHasPermission(userRole, userPermissions, 'orders:accept');
 
   // Order header & metadata state
+  const [searchParams] = useSearchParams();
+  const appliedUrlTableRef = useRef<number | null>(null);
   const [orderType, setOrderType] = useState<OrderTypeChoice>('dine_in');
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
   const [customerName, setCustomerName] = useState('');
@@ -291,6 +294,7 @@ export function NewOrderView({
   const [shortfallMode, setShortfallMode] = useState<'waive' | 'due'>('waive');
   const [upiQrModalOpen, setUpiQrModalOpen] = useState(false);
   const [upiPaymentConfirmed, setUpiPaymentConfirmed] = useState(false);
+  const [upiUndoConfirmOpen, setUpiUndoConfirmOpen] = useState(false);
   const [upiTempIdInput, setUpiTempIdInput] = useState('');
 
   // Menu browsing state
@@ -466,6 +470,22 @@ export function NewOrderView({
     () => tables.find((t) => t.id === selectedTableId) || null,
     [tables, selectedTableId]
   );
+
+  // Auto-select table when navigated from Table Details modal (/new-order?tableId=...)
+  useEffect(() => {
+    const rawTableId = searchParams.get('tableId');
+    if (!rawTableId) return;
+    const parsedId = Number(rawTableId);
+    if (!Number.isInteger(parsedId) || parsedId <= 0) return;
+    if (appliedUrlTableRef.current === parsedId) return;
+    if (tables.length === 0) return;
+    const exists = tables.some((t) => t.id === parsedId);
+    if (exists) {
+      appliedUrlTableRef.current = parsedId;
+      setOrderType('dine_in');
+      setSelectedTableId(parsedId);
+    }
+  }, [searchParams, tables]);
 
   const simpleItemQtyMap = useMemo(() => {
     const map = new Map<number, number>();
@@ -702,16 +722,19 @@ export function NewOrderView({
   // Note: UPI QR modal intentionally ignores backdrop clicks and Escape key so staff MUST choose "Not Paid" or "Payment Received".
   // Once "Payment Received" is confirmed, payment state stays locked until order placement or full cart clear.
 
-  // UPI QR data locked to exact collect amount
+  // UPI QR data locked to exact collect amount (only when enabled in Settings → Billing & ordering)
+  const manualBillingUseUpiQr = tenant?.socialLinksJson?.manualBillingUseUpiQr !== false;
   const savedUpiId = normalizeUpiId(tenant?.socialLinksJson?.upiId);
-  const activeUpiId = isValidUpiId(savedUpiId)
+  const activeUpiId = !manualBillingUseUpiQr
+    ? ''
+    : isValidUpiId(savedUpiId)
     ? savedUpiId
     : isValidUpiId(upiTempIdInput)
     ? normalizeUpiId(upiTempIdInput)
     : '';
 
   const upiUri = useMemo(() => {
-    if (!activeUpiId || effectiveCollectAmount <= 0) return null;
+    if (!manualBillingUseUpiQr || !activeUpiId || effectiveCollectAmount <= 0) return null;
     return buildUpiPaymentUri({
       upiId: activeUpiId,
       merchantName: tenant?.name || 'Restaurant',
@@ -720,9 +743,9 @@ export function NewOrderView({
         ? formatTableDisplayName(selectedTable.tableNumber)
         : 'NEW ORDER',
     });
-  }, [activeUpiId, effectiveCollectAmount, tenant?.name, selectedTable]);
+  }, [manualBillingUseUpiQr, activeUpiId, effectiveCollectAmount, tenant?.name, selectedTable]);
 
-  const upiQrSvg = useMemo(() => buildUpiQrSvgData(upiUri, 2), [upiUri]);
+  const upiQrSvg = useMemo(() => buildUpiQrSvgData(upiUri, 1), [upiUri]);
 
   function addSimpleItem(item: MenuItem) {
     if (upiPaymentConfirmed) {
@@ -924,6 +947,7 @@ export function NewOrderView({
     setCollectAmountInput('');
     setShortfallMode('waive');
     setUpiPaymentConfirmed(false);
+    setUpiUndoConfirmOpen(false);
     setUpiQrModalOpen(false);
     setExpandedNoteKey(null);
     setValidationError('');
@@ -971,7 +995,7 @@ export function NewOrderView({
       if (
         paymentChoice !== 'pay_later' &&
         effectiveCollectAmount > 0 &&
-        (paymentChoice !== 'upi' || upiPaymentConfirmed)
+        (paymentChoice !== 'upi' || upiPaymentConfirmed || !manualBillingUseUpiQr)
       ) {
         payload.payment = {
           method: paymentChoice,
@@ -1036,7 +1060,12 @@ export function NewOrderView({
   });
 
   function proceedPlaceOrder(tableIdOverride?: number | null) {
-    if (paymentChoice === 'upi' && effectiveCollectAmount > 0 && !upiPaymentConfirmed) {
+    if (
+      manualBillingUseUpiQr &&
+      paymentChoice === 'upi' &&
+      effectiveCollectAmount > 0 &&
+      !upiPaymentConfirmed
+    ) {
       setUpiQrModalOpen(true);
       return;
     }
@@ -1783,7 +1812,12 @@ export function NewOrderView({
                 disabled={lockedOther}
                 data-testid={`payment-mode-${opt.value}`}
                 onClick={() => {
-                  if (upiPaymentConfirmed) return;
+                  if (upiPaymentConfirmed) {
+                    if (isUpiVerified) {
+                      setUpiUndoConfirmOpen(true);
+                    }
+                    return;
+                  }
                   if (opt.value === 'upi') {
                     setPaymentChoice('upi');
                     if (cart.length > 0 && totals.totalInr > 0) {
@@ -1879,10 +1913,67 @@ export function NewOrderView({
             )}
 
             {paymentChoice === 'upi' && (
-              upiPaymentConfirmed ? (
-                <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  <Lock className="w-3.5 h-3.5 shrink-0" />
-                  <span>Payment received &amp; locked</span>
+              !manualBillingUseUpiQr ? (
+                <div className="pt-2 border-t border-stone-100 dark:border-stone-800 text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                  Manual UPI QR is turned off in Settings → Billing &amp; ordering. Use Payment Gateway or place order to record this UPI payment directly.
+                </div>
+              ) : upiPaymentConfirmed ? (
+                <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>Payment received &amp; locked</span>
+                    </div>
+                    {!upiUndoConfirmOpen && (
+                      <button
+                        type="button"
+                        data-testid="upi-unlock-request-btn"
+                        onClick={() => setUpiUndoConfirmOpen(true)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:border-amber-300 dark:hover:border-amber-800 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:text-amber-800 dark:hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Undo</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {upiUndoConfirmOpen && (
+                    <div
+                      data-testid="upi-unlock-confirm-box"
+                      className="rounded-xl border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/35 p-2.5 space-y-2"
+                    >
+                      <div className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                        <span className="font-semibold">Marked paid by mistake?</span>{' '}
+                        Unlock to change payment mode, amount, or edit items.
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          data-testid="upi-unlock-cancel-btn"
+                          onClick={() => setUpiUndoConfirmOpen(false)}
+                          className="h-8 px-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-[11px] font-semibold text-stone-700 dark:text-stone-200 transition-colors cursor-pointer"
+                        >
+                          Keep Paid
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="upi-unlock-confirm-btn"
+                          onClick={() => {
+                            setUpiPaymentConfirmed(false);
+                            setUpiUndoConfirmOpen(false);
+                            addToast({
+                              type: 'info',
+                              title: 'UPI payment unlocked',
+                              description: 'You can now switch payment mode, change amount, or edit items.',
+                            });
+                          }}
+                          className="h-8 px-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                        >
+                          Yes, Unlock
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <button
@@ -1931,7 +2022,7 @@ export function NewOrderView({
             {placeOrderMutation.isPending
               ? 'Placing Order...'
               : cart.length > 0
-              ? paymentChoice === 'upi' && !upiPaymentConfirmed
+              ? manualBillingUseUpiQr && paymentChoice === 'upi' && !upiPaymentConfirmed
                 ? `Verify UPI & Place · ${formatInr(effectiveCollectAmount)}`
                 : `Place Order · ${formatInr(
                     paymentChoice !== 'pay_later' ? effectiveCollectAmount : totals.totalInr
@@ -3151,101 +3242,138 @@ export function NewOrderView({
           data-testid="upi-qr-payment-modal"
         >
           <div className="fixed inset-0 bg-stone-950/70 backdrop-blur-[2px] site-backdrop-enter" />
-          <div className="relative z-10 w-full sm:max-w-[380px] bg-white dark:bg-[#181F26] rounded-t-3xl sm:rounded-2xl shadow-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden rc-sheet-enter">
-            <div className="sm:hidden pt-2.5 flex justify-center">
+          <div className="relative z-10 w-full sm:max-w-[368px] bg-white dark:bg-[#181F26] rounded-t-3xl sm:rounded-2xl shadow-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden rc-sheet-enter">
+            {/* Mobile Sheet Handle */}
+            <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
               <div className="w-10 h-1 rounded-full bg-stone-300 dark:bg-stone-700" />
             </div>
 
-            <div className="px-5 pt-4 pb-3 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <QrCode className="w-4 h-4" />
+            {/* Header */}
+            <div className="px-5 pt-3 pb-3.5 sm:pt-4 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <QrCode className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
                   <h2
                     id="upi-qr-modal-title"
-                    className="text-sm font-semibold tracking-tight text-stone-900 dark:text-stone-100 leading-tight"
+                    className="text-[15px] font-semibold tracking-tight text-stone-900 dark:text-stone-100 leading-tight"
                   >
                     UPI QR Payment
                   </h2>
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
-                    Scan &amp; confirm payment status below
+                  <p className="text-[11.5px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                    Scan &amp; confirm payment below
                   </p>
                 </div>
               </div>
-              <div className="text-right shrink-0">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500">
+              <div className="text-right shrink-0 pl-2 border-l border-stone-100 dark:border-stone-800">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-stone-400 dark:text-stone-500">
                   Payable
                 </div>
-                <div className="text-lg font-bold font-mono-num tracking-tight text-stone-900 dark:text-stone-100 leading-tight">
+                <div className="text-xl font-bold font-mono-num tracking-tight text-amber-800 dark:text-amber-400 leading-tight tabular-nums">
                   {formatInr(effectiveCollectAmount)}
                 </div>
               </div>
             </div>
 
-            <div className="px-5 py-4 flex flex-col items-center text-center space-y-3.5 bg-stone-50/40 dark:bg-stone-900/20">
+            {/* Body */}
+            <div className="px-5 py-4 space-y-3 bg-stone-50/60 dark:bg-stone-950/30">
               {collectDiffInr > 0.01 && (
-                <div className="w-full px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 text-[11px] text-amber-800 dark:text-amber-300 font-medium">
-                  Original bill {formatInr(totals.totalInr)} ·{' '}
-                  {shortfallMode === 'waive'
-                    ? `${formatInr(collectDiffInr)} waived`
-                    : `${formatInr(collectDiffInr)} left due`}
+                <div className="w-full px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/50 text-xs text-amber-900 dark:text-amber-300 font-medium flex items-center justify-between gap-2">
+                  <span>Original bill {formatInr(totals.totalInr)}</span>
+                  <span className="font-mono-num font-semibold">
+                    {formatInr(collectDiffInr)} {shortfallMode === 'waive' ? 'discount' : 'due'}
+                  </span>
                 </div>
               )}
 
-              {/* Scannable QR Code */}
               {upiQrSvg && upiUri ? (
-                <div className="flex flex-col items-center space-y-2.5">
-                  <div className="p-3 bg-white rounded-2xl border border-stone-200/90 shadow-[0_6px_20px_-6px_rgba(28,25,23,0.10)] inline-block">
-                    <svg
-                      width={184}
-                      height={184}
-                      viewBox={`0 0 ${upiQrSvg.viewBoxSize} ${upiQrSvg.viewBoxSize}`}
-                      role="img"
-                      aria-label={`UPI Payment QR for ${formatInr(effectiveCollectAmount)}`}
-                      shapeRendering="crispEdges"
-                    >
-                      <rect
-                        width={upiQrSvg.viewBoxSize}
-                        height={upiQrSvg.viewBoxSize}
-                        fill="#FFFFFF"
-                      />
-                      <path d={upiQrSvg.pathData} fill="#1C1917" />
-                    </svg>
+                <div className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1E262E] shadow-xs overflow-hidden">
+                  {/* Top merchant + verified strip */}
+                  <div className="px-4 py-2.5 border-b border-stone-100 dark:border-stone-800/80 flex items-center justify-between gap-2 bg-stone-50/70 dark:bg-stone-900/40">
+                    <span className="text-xs font-semibold text-stone-800 dark:text-stone-200 truncate">
+                      {tenant?.name || 'Counter Payment'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>Exact amount</span>
+                    </span>
                   </div>
-                  <div className="space-y-1">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-700 text-xs font-semibold font-mono-num text-stone-800 dark:text-stone-200 shadow-2xs">
+
+                  {/* Crisp framed QR code */}
+                  <div className="px-4 pt-5 pb-4 flex flex-col items-center">
+                    <div className="relative p-3 rounded-2xl bg-white border border-stone-200/80 shadow-[0_4px_16px_-4px_rgba(28,25,23,0.08)]">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-px -left-px w-5 h-5 border-t-[3px] border-l-[3px] border-amber-600 rounded-tl-2xl"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-px -right-px w-5 h-5 border-t-[3px] border-r-[3px] border-amber-600 rounded-tr-2xl"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-px -left-px w-5 h-5 border-b-[3px] border-l-[3px] border-amber-600 rounded-bl-2xl"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-px -right-px w-5 h-5 border-b-[3px] border-r-[3px] border-amber-600 rounded-br-2xl"
+                      />
+                      <svg
+                        width={204}
+                        height={204}
+                        viewBox={`0 0 ${upiQrSvg.viewBoxSize} ${upiQrSvg.viewBoxSize}`}
+                        role="img"
+                        aria-label={`UPI Payment QR for ${formatInr(effectiveCollectAmount)}`}
+                        shapeRendering="crispEdges"
+                        className="block"
+                      >
+                        <rect
+                          width={upiQrSvg.viewBoxSize}
+                          height={upiQrSvg.viewBoxSize}
+                          fill="#FFFFFF"
+                        />
+                        <path d={upiQrSvg.pathData} fill="#1C1917" />
+                      </svg>
+                    </div>
+
+                    <div className="mt-4 flex items-center gap-1.5 text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                      <Smartphone className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                      <span>GPay · PhonePe · Paytm · BHIM</span>
+                    </div>
+                  </div>
+
+                  {/* Clean UPI ID footer row inside the same card */}
+                  <div className="px-4 py-2.5 border-t border-stone-100 dark:border-stone-800/80 flex items-center justify-between gap-3 bg-stone-50/50 dark:bg-stone-900/30">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500 shrink-0">
+                      UPI ID
+                    </span>
+                    <span className="text-xs font-semibold font-mono-num text-stone-800 dark:text-stone-100 truncate">
                       {activeUpiId}
-                    </div>
-                    <div className="text-[11px] text-stone-400 dark:text-stone-500">
-                      GPay · PhonePe · Paytm · BHIM
-                    </div>
+                    </span>
                   </div>
                 </div>
               ) : (
-                <div className="w-full rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900/50 p-4 space-y-3">
-                  <QrCode className="w-8 h-8 mx-auto text-stone-400" />
-                  <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-                    No UPI ID is saved yet. Enter one below to generate the QR now, or add it permanently in Settings.
+                <div className="w-full rounded-2xl border border-dashed border-stone-300 dark:border-stone-700 bg-white dark:bg-[#1E262E] p-5 text-center space-y-3">
+                  <div className="w-11 h-11 mx-auto rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-400 flex items-center justify-center">
+                    <QrCode className="w-5 h-5" />
+                  </div>
+                  <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed max-w-[260px] mx-auto">
+                    No UPI ID is saved yet. Enter one below to generate a QR now, or save it in Settings.
                   </p>
                   <input
                     type="text"
                     value={upiTempIdInput}
                     onChange={(e) => setUpiTempIdInput(e.target.value)}
-                    placeholder="e.g. restaurant@upi"
-                    className="w-full h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-mono-num text-center text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
+                    placeholder="e.g. restaurant@okaxis"
+                    className="w-full h-10 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-xs font-mono-num text-center text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600"
                   />
                 </div>
               )}
-
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900/50 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Amount pre-filled inside QR</span>
-              </div>
             </div>
 
             {/* Two Clear Decision Buttons: Not Paid vs Payment Received */}
-            <div className="px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-stone-100 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 grid grid-cols-2 gap-2.5">
+            <div className="px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-stone-200/70 dark:border-stone-800 bg-white dark:bg-[#181F26] grid grid-cols-2 gap-3">
               <button
                 type="button"
                 data-testid="upi-not-paid-btn"
@@ -3259,7 +3387,7 @@ export function NewOrderView({
                     description: 'Order switched to Pay Later (unpaid).',
                   });
                 }}
-                className="h-11 px-3 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-800 dark:text-stone-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                className="h-11.5 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 Not Paid
               </button>
@@ -3270,14 +3398,15 @@ export function NewOrderView({
                 onClick={() => {
                   setPaymentChoice('upi');
                   setUpiPaymentConfirmed(true);
+                  setUpiUndoConfirmOpen(false);
                   setUpiQrModalOpen(false);
                   addToast({
                     type: 'success',
                     title: 'UPI payment confirmed',
-                    description: `${formatInr(effectiveCollectAmount)} will be marked as paid.`,
+                    description: `${formatInr(effectiveCollectAmount)} will be marked as paid. Tap Undo if pressed by mistake.`,
                   });
                 }}
-                className="h-11 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.985] text-white text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap shadow-xs"
+                className="h-11.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.985] text-white text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap shadow-[0_2px_8px_rgba(5,150,105,0.28)]"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Payment Received</span>

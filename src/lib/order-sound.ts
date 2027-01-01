@@ -70,6 +70,7 @@ const clientWavCache = new Map<string, ArrayBuffer>();
 const announcedOrderIds = new Set<number>();
 const announcedKdsOrderIds = new Set<number>();
 const announcedWaiterReadyOrderIds = new Set<number>();
+const announcedWaiterReadyItemKeys = new Set<string>();
 
 export function configureSoundboxAuthHeaders(provider: AuthHeaderProvider): void {
   authHeaderProvider = provider;
@@ -165,6 +166,28 @@ export function claimWaiterReadyAnnouncement(orderId?: number | null): boolean {
 
 export function resetWaiterReadyAnnouncementTracking(): void {
   announcedWaiterReadyOrderIds.clear();
+  announcedWaiterReadyItemKeys.clear();
+}
+
+export function markWaiterReadyItemsSeen(keys: string[]): void {
+  for (const key of keys) {
+    if (key) announcedWaiterReadyItemKeys.add(key);
+  }
+}
+
+export function clearWaiterReadyItemSeen(key: string): void {
+  announcedWaiterReadyItemKeys.delete(key);
+}
+
+export function claimWaiterReadyItemAnnouncement(key: string): boolean {
+  if (!key) return true;
+  if (announcedWaiterReadyItemKeys.has(key)) return false;
+  announcedWaiterReadyItemKeys.add(key);
+  if (announcedWaiterReadyItemKeys.size > 4000) {
+    const oldest = announcedWaiterReadyItemKeys.values().next().value;
+    if (oldest !== undefined) announcedWaiterReadyItemKeys.delete(oldest);
+  }
+  return true;
 }
 
 function getAudioContext(): AudioContext | null {

@@ -8,11 +8,16 @@ import {
   CheckCheck,
   CheckCircle2,
   Clock,
+  Lock,
   MoreVertical,
   Navigation,
+  PauseCircle,
+  Phone,
   RefreshCw,
   Search,
   Sparkles,
+  UserCheck,
+  UserX,
   UtensilsCrossed,
   Volume2,
   VolumeX,
@@ -21,11 +26,11 @@ import {
 import { apiFetch } from '../lib/api';
 import { formatDurationClock, getLatestKitchenNote } from '../lib/kds-helpers';
 import {
-  claimWaiterReadyAnnouncement,
-  clearWaiterReadyOrderSeen,
+  claimWaiterReadyItemAnnouncement,
+  clearWaiterReadyItemSeen,
   getWaiterAudioPreference,
   isOrderAudioUnlocked,
-  markWaiterReadyOrdersSeen,
+  markWaiterReadyItemsSeen,
   playWaiterCleaningVoiceAlert,
   playWaiterReadyVoiceAlert,
   primeOrderAudio,
@@ -35,8 +40,10 @@ import {
 } from '../lib/order-sound';
 import {
   formatWaiterOrderLocation,
+  getActiveGuestAwayState,
+  getGuestAwaySummary,
+  getWaiterDishCounts,
   getWaiterPassWaitSeconds,
-  getWaiterPickupInfo,
   mergeWaiterCleaningQueue,
   partitionWaiterOrders,
   type WaiterCleaningEntry,
@@ -66,6 +73,16 @@ const QUICK_WAITER_CANCEL_REASONS = [
   'Wrong order / remaking',
   'Dish unavailable',
 ];
+
+const QUICK_GUEST_AWAY_REASONS = [
+  'Went to washroom',
+  'On a phone call',
+  'Stepped outside',
+  'Not at table yet',
+  'Gone to car / ATM',
+];
+
+const GUEST_AWAY_HOLD_OPTIONS = [3, 5, 10, 15];
 
 interface StaffWorkspacePayload {
   staff: StaffMember[];
@@ -104,6 +121,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
   const [testingVoice, setTestingVoice] = useState(false);
 
   const [busyOrderIds, setBusyOrderIds] = useState<Set<number>>(new Set());
+  const [busyItemIds, setBusyItemIds] = useState<Set<number>>(new Set());
   const [busyCleaningKeys, setBusyCleaningKeys] = useState<Set<string>>(new Set());
   const [requestCleaningModalOpen, setRequestCleaningModalOpen] = useState(false);
   const [requestingTableId, setRequestingTableId] = useState<number | null>(null);
@@ -112,6 +130,12 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
   const [cancellingOrder, setCancellingOrder] = useState<OrderRecord | null>(null);
   const [cancelReason, setCancelReason] = useState(QUICK_WAITER_CANCEL_REASONS[0]);
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
+
+  const [guestAwayOrder, setGuestAwayOrder] = useState<OrderRecord | null>(null);
+  const [guestAwayReason, setGuestAwayReason] = useState(QUICK_GUEST_AWAY_REASONS[0]);
+  const [guestAwayMinutes, setGuestAwayMinutes] = useState(10);
+  const [guestAwayPauseCooking, setGuestAwayPauseCooking] = useState(false);
+  const [guestAwaySubmitting, setGuestAwaySubmitting] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
@@ -176,9 +200,14 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
 
   const isLoading = ordersLoading || tablesLoading || staffLoading;
 
-  const { readyForPickup, pickedUpOrders, inKitchenCount } = useMemo(
+  const { partialReadyOrders, readyForPickup, pickedUpOrders, inKitchenCount } = useMemo(
     () => partitionWaiterOrders(ordersList),
     [ordersList]
+  );
+
+  const allPickupOrders = useMemo(
+    () => [...readyForPickup, ...partialReadyOrders],
+    [readyForPickup, partialReadyOrders]
   );
 
   const { pendingVerification: pendingVerificationOrders } = useMemo(
@@ -187,74 +216,116 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
   );
 
   const activeDeliveryQueue = useMemo(() => {
-    if (activeTab === 'ready') return readyForPickup;
+    if (activeTab === 'ready') return allPickupOrders;
     if (activeTab === 'transit') return pickedUpOrders;
-    return [...pickedUpOrders, ...readyForPickup];
-  }, [activeTab, pickedUpOrders, readyForPickup]);
+    return [...pickedUpOrders, ...allPickupOrders];
+  }, [activeTab, pickedUpOrders, allPickupOrders]);
 
   const cleaningQueue = useMemo(
     () => mergeWaiterCleaningQueue(tablesList, staffData?.tasks || []),
     [tablesList, staffData?.tasks]
   );
 
-  // Real-time audio & toast notification whenever Kitchen marks an order Ready for pickup
-  const prevReadyIdsRef = useRef<Set<number> | null>(null);
+  // Real-time per-dish audio & toast notification whenever Kitchen marks ANY dish (partial or full) Ready
+  const prevReadyItemKeysRef = useRef<Set<string> | null>(null);
   const prevCleaningKeysRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
-    prevReadyIdsRef.current = null;
+    prevReadyItemKeysRef.current = null;
     prevCleaningKeysRef.current = null;
   }, [activeTenantId, effectiveBranchId]);
 
   useEffect(() => {
     if (ordersLoading) return;
-    const currentIds = new Set(readyForPickup.map((o) => o.id));
 
-    if (prevReadyIdsRef.current === null) {
-      markWaiterReadyOrdersSeen(readyForPickup.map((o) => o.id));
-      prevReadyIdsRef.current = currentIds;
+    const currentItems: Array<{
+      key: string;
+      order: OrderRecord;
+      item: OrderRecord['items'][number];
+    }> = [];
+    for (const order of allPickupOrders) {
+      const counts = getWaiterDishCounts(order);
+      for (const item of counts.readyItems) {
+        currentItems.push({ key: `${order.id}:${item.id}`, order, item });
+      }
+    }
+    const currentKeys = new Set(currentItems.map((entry) => entry.key));
+
+    if (prevReadyItemKeysRef.current === null) {
+      markWaiterReadyItemsSeen(Array.from(currentKeys));
+      prevReadyItemKeysRef.current = currentKeys;
       return;
     }
 
-    // If a ticket was stepped back to Preparing from Ready, allow it to re-announce if marked Ready again
-    for (const oldId of prevReadyIdsRef.current) {
-      if (!currentIds.has(oldId)) {
-        clearWaiterReadyOrderSeen(oldId);
+    // If a dish is stepped back to Preparing from Ready, allow it to re-announce if marked Ready again
+    for (const oldKey of prevReadyItemKeysRef.current) {
+      if (!currentKeys.has(oldKey)) {
+        clearWaiterReadyItemSeen(oldKey);
       }
     }
 
-    const newlyReady = readyForPickup.filter(
-      (o) => !prevReadyIdsRef.current?.has(o.id) && claimWaiterReadyAnnouncement(o.id)
+    const newlyReadyEntries = currentItems.filter(
+      (entry) =>
+        !prevReadyItemKeysRef.current?.has(entry.key) &&
+        claimWaiterReadyItemAnnouncement(entry.key)
     );
-    prevReadyIdsRef.current = currentIds;
+    prevReadyItemKeysRef.current = currentKeys;
 
-    if (newlyReady.length > 0) {
-      const first = newlyReady[0];
-      const loc = formatWaiterOrderLocation(first);
+    if (newlyReadyEntries.length > 0) {
+      // Group newly ready dishes by order so voice & toast stay crisp
+      const byOrder = new Map<
+        number,
+        { order: OrderRecord; items: OrderRecord['items'] }
+      >();
+      for (const entry of newlyReadyEntries) {
+        const existing = byOrder.get(entry.order.id);
+        if (existing) {
+          existing.items.push(entry.item);
+        } else {
+          byOrder.set(entry.order.id, { order: entry.order, items: [entry.item] });
+        }
+      }
+
+      const grouped = Array.from(byOrder.values());
+      const firstGroup = grouped[0];
+      const firstLoc = formatWaiterOrderLocation(firstGroup.order);
+      const firstCounts = getWaiterDishCounts(firstGroup.order);
+      const firstIsPartial = firstCounts.isPartialReady;
+      const dishesPreview = firstGroup.items
+        .slice(0, 3)
+        .map((i) => `${i.quantity}× ${i.itemName}`)
+        .join(', ');
+
       addToast({
         type: 'success',
         title:
-          newlyReady.length === 1
-            ? `Order Ready: ${loc.primaryLabel}`
-            : `${newlyReady.length} Orders Ready at Kitchen Pass`,
+          grouped.length === 1
+            ? firstIsPartial
+              ? `Dish Ready (${firstCounts.readyCount + firstCounts.servedCount}/${firstCounts.totalCount}): ${firstLoc.primaryLabel}`
+              : `Order Ready: ${firstLoc.primaryLabel}`
+            : `${grouped.length} Tables Have Dishes Ready`,
         description:
-          newlyReady.length === 1
-            ? `#${first.orderNumber} ready to pick up and serve.`
-            : 'Check Ready Pickup queue to deliver dishes.',
+          grouped.length === 1
+            ? firstIsPartial
+              ? `${dishesPreview} ready at pass${
+                  firstCounts.cookingCount > 0 ? ` · ${firstCounts.cookingCount} still cooking` : ''
+                }.`
+              : `${dishesPreview} — #${firstGroup.order.orderNumber} ready to serve.`
+            : 'Check Pickup Requests to serve ready dishes.',
       });
 
       if (voiceEnabled) {
         void playWaiterReadyVoiceAlert(
-          newlyReady.map((o) => ({
-            orderId: o.id,
-            tableNumber: o.tableNumber,
-            orderType: o.orderType,
-            items: o.items,
+          grouped.map(({ order, items }) => ({
+            orderId: order.id,
+            tableNumber: order.tableNumber,
+            orderType: order.orderType,
+            items,
           }))
         );
       }
     }
-  }, [readyForPickup, ordersLoading, voiceEnabled, addToast]);
+  }, [allPickupOrders, ordersLoading, voiceEnabled, addToast]);
 
   useEffect(() => {
     if (tablesLoading || staffLoading) return;
@@ -278,11 +349,11 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
           : 'Table awaiting cleaning & reset.',
       });
 
-      if (voiceEnabled && readyForPickup.length === 0) {
+      if (voiceEnabled && allPickupOrders.length === 0) {
         void playWaiterCleaningVoiceAlert(first.table?.tableNumber || first.tableLabel);
       }
     }
-  }, [cleaningQueue, tablesLoading, staffLoading, voiceEnabled, readyForPickup.length, addToast]);
+  }, [cleaningQueue, tablesLoading, staffLoading, voiceEnabled, allPickupOrders.length, addToast]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -368,8 +439,19 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   }
 
+  function blockIfGuestAway(order: OrderRecord): boolean {
+    if (!getActiveGuestAwayState(order)) return false;
+    addToast({
+      type: 'info',
+      title: 'Order is on hold',
+      description: 'Tap "Guest is Back" first before picking up or serving.',
+    });
+    return true;
+  }
+
   async function handlePickUpOrder(order: OrderRecord) {
     if (order.status !== 'ready' || busyOrderIds.has(order.id)) return;
+    if (blockIfGuestAway(order)) return;
     setBusyOrderIds((prev) => new Set(prev).add(order.id));
     const loc = formatWaiterOrderLocation(order);
 
@@ -403,6 +485,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
 
   async function handleMarkDelivered(order: OrderRecord) {
     if (order.status !== 'out_for_delivery' || busyOrderIds.has(order.id)) return;
+    if (blockIfGuestAway(order)) return;
     setBusyOrderIds((prev) => new Set(prev).add(order.id));
     const loc = formatWaiterOrderLocation(order);
 
@@ -424,6 +507,150 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
       addToast({
         type: 'error',
         title: err instanceof Error ? err.message : 'Could not mark order delivered',
+      });
+    } finally {
+      setBusyOrderIds((prev) => {
+        const next = new Set(prev);
+        next.delete(order.id);
+        return next;
+      });
+    }
+  }
+
+  async function handlePickUpSingleItem(order: OrderRecord, item: OrderRecord['items'][number]) {
+    if (busyItemIds.has(item.id) || busyOrderIds.has(order.id)) return;
+    if (blockIfGuestAway(order)) return;
+    setBusyItemIds((prev) => new Set(prev).add(item.id));
+    const loc = formatWaiterOrderLocation(order);
+
+    try {
+      await apiFetch(`/api/orders/${order.id}/items/${item.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ kitchenStatus: 'picked_up' }),
+      });
+      invalidateWorkspace();
+      addToast({
+        type: 'info',
+        title: `Picked Up: ${item.quantity}× ${item.itemName}`,
+        description: `Taking to ${loc.primaryLabel}. Tap Serve once delivered at table.`,
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not mark dish picked up',
+      });
+    } finally {
+      setBusyItemIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+    }
+  }
+
+  async function handlePickUpBatchItems(order: OrderRecord, itemIds: number[]) {
+    const uniqueIds = Array.from(new Set(itemIds));
+    if (uniqueIds.length === 0 || busyOrderIds.has(order.id)) return;
+    if (blockIfGuestAway(order)) return;
+    setBusyOrderIds((prev) => new Set(prev).add(order.id));
+    const loc = formatWaiterOrderLocation(order);
+
+    try {
+      const res = await apiFetch<OrderRecord & { updatedCount?: number }>(
+        `/api/orders/${order.id}/items/batch-status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ itemIds: uniqueIds, kitchenStatus: 'picked_up' }),
+        }
+      );
+      invalidateWorkspace();
+      const count = res?.updatedCount || uniqueIds.length;
+      addToast({
+        type: 'info',
+        title: `Picked Up ${count} ${count === 1 ? 'dish' : 'dishes'}: ${loc.primaryLabel}`,
+        description: 'Now taking to table. Tap Serve once delivered.',
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not pick up ready dishes',
+      });
+    } finally {
+      setBusyOrderIds((prev) => {
+        const next = new Set(prev);
+        next.delete(order.id);
+        return next;
+      });
+    }
+  }
+
+  async function handleServeSingleItem(order: OrderRecord, item: OrderRecord['items'][number]) {
+    if (busyItemIds.has(item.id) || busyOrderIds.has(order.id)) return;
+    if (blockIfGuestAway(order)) return;
+    setBusyItemIds((prev) => new Set(prev).add(item.id));
+    const loc = formatWaiterOrderLocation(order);
+
+    try {
+      const res = await apiFetch<OrderRecord & { autoServedOrder?: boolean }>(
+        `/api/orders/${order.id}/items/${item.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ kitchenStatus: 'served' }),
+        }
+      );
+      invalidateWorkspace();
+      addToast({
+        type: 'success',
+        title: res?.autoServedOrder
+          ? `All Dishes Served: ${loc.primaryLabel}`
+          : `Served: ${item.quantity}× ${item.itemName}`,
+        description: res?.autoServedOrder
+          ? `#${order.orderNumber} completed and delivered to table.`
+          : `Delivered to ${loc.primaryLabel}. Remaining dishes continue in kitchen.`,
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not mark dish served',
+      });
+    } finally {
+      setBusyItemIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+    }
+  }
+
+  async function handleServeBatchItems(order: OrderRecord, itemIds: number[]) {
+    const uniqueIds = Array.from(new Set(itemIds));
+    if (uniqueIds.length === 0 || busyOrderIds.has(order.id)) return;
+    if (blockIfGuestAway(order)) return;
+    setBusyOrderIds((prev) => new Set(prev).add(order.id));
+    const loc = formatWaiterOrderLocation(order);
+
+    try {
+      const res = await apiFetch<
+        OrderRecord & { updatedCount?: number; autoServedOrder?: boolean }
+      >(`/api/orders/${order.id}/items/batch-status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ itemIds: uniqueIds, kitchenStatus: 'served' }),
+      });
+      invalidateWorkspace();
+      const count = res?.updatedCount || uniqueIds.length;
+      addToast({
+        type: 'success',
+        title: res?.autoServedOrder
+          ? `All Dishes Served: ${loc.primaryLabel}`
+          : `Served ${count} ${count === 1 ? 'dish' : 'dishes'}`,
+        description: res?.autoServedOrder
+          ? `#${order.orderNumber} delivered completely.`
+          : `Delivered to ${loc.primaryLabel}. Remaining dishes stay in kitchen.`,
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not mark picked up dishes served',
       });
     } finally {
       setBusyOrderIds((prev) => {
@@ -499,30 +726,87 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
     }
   }
 
-  async function handleToggleChecklistStep(entry: WaiterCleaningEntry, stepIndex: number) {
-    if (!entry.task || busyCleaningKeys.has(entry.key)) return;
-    const nextChecklist = entry.checklist.map((step, idx) =>
-      idx === stepIndex ? { ...step, done: !step.done } : step
-    );
-    setBusyCleaningKeys((prev) => new Set(prev).add(entry.key));
+  function openGuestAwayModal(order: OrderRecord) {
+    setOpenMenuOrderId(null);
+    setGuestAwayOrder(order);
+    setGuestAwayReason(QUICK_GUEST_AWAY_REASONS[0]);
+    setGuestAwayMinutes(10);
+    setGuestAwayPauseCooking(false);
+  }
+
+  async function handleConfirmGuestAway(e: React.FormEvent) {
+    e.preventDefault();
+    if (!guestAwayOrder || guestAwaySubmitting) return;
+    setGuestAwaySubmitting(true);
+    const targetOrder = guestAwayOrder;
+    const loc = formatWaiterOrderLocation(targetOrder);
+    const trimmedReason = guestAwayReason.trim() || QUICK_GUEST_AWAY_REASONS[0];
+    const hasCookingItems = getWaiterDishCounts(targetOrder).cookingCount > 0;
+    const shouldPauseCooking = hasCookingItems && guestAwayPauseCooking;
+
     try {
-      await apiFetch(`/api/staff/tasks/${entry.task.id}`, {
-        method: 'PATCH',
+      const res = await apiFetch<
+        OrderRecord & { returnedToPassCount?: number; pausedCooking?: boolean }
+      >(`/api/orders/${targetOrder.id}/guest-away`, {
+        method: 'POST',
         body: JSON.stringify({
-          status: 'in_progress',
-          checklistJson: nextChecklist,
+          reason: trimmedReason,
+          holdMinutes: guestAwayMinutes,
+          returnPickedUpToPass: true,
+          pauseCooking: shouldPauseCooking,
         }),
       });
-      queryClient.invalidateQueries({ queryKey: ['staff-workspace'] });
+      invalidateWorkspace();
+      setGuestAwayOrder(null);
+      const returned = res?.returnedToPassCount || 0;
+      const details: string[] = [trimmedReason];
+      if (returned > 0) {
+        details.push(
+          `Returned ${returned} ${returned === 1 ? 'dish' : 'dishes'} to pass to keep warm`
+        );
+      }
+      if (res?.pausedCooking) {
+        details.push('Kitchen cooking paused');
+      } else if (returned === 0) {
+        details.push('Order kept active (not cancelled)');
+      }
+      addToast({
+        type: 'info',
+        title: `Held for ${guestAwayMinutes} min: ${loc.primaryLabel}`,
+        description: details.join(' · ') + '.',
+      });
     } catch (err: unknown) {
       addToast({
         type: 'error',
-        title: err instanceof Error ? err.message : 'Could not update checklist',
+        title: err instanceof Error ? err.message : 'Could not mark guest away',
       });
     } finally {
-      setBusyCleaningKeys((prev) => {
+      setGuestAwaySubmitting(false);
+    }
+  }
+
+  async function handleMarkGuestBack(order: OrderRecord) {
+    if (busyOrderIds.has(order.id)) return;
+    setBusyOrderIds((prev) => new Set(prev).add(order.id));
+    const loc = formatWaiterOrderLocation(order);
+
+    try {
+      await apiFetch(`/api/orders/${order.id}/guest-back`, { method: 'POST' });
+      invalidateWorkspace();
+      addToast({
+        type: 'success',
+        title: `Guest is back: ${loc.primaryLabel}`,
+        description: 'Ready to pick up and serve.',
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Could not clear guest away hold',
+      });
+    } finally {
+      setBusyOrderIds((prev) => {
         const next = new Set(prev);
-        next.delete(entry.key);
+        next.delete(order.id);
         return next;
       });
     }
@@ -669,15 +953,17 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
           <div
             data-testid="waiter-kpi-pickup-requests"
             className={`mt-1 text-[22px] leading-tight font-semibold tracking-tight font-mono-num tabular-nums ${
-              readyForPickup.length > 0
+              allPickupOrders.length > 0
                 ? 'text-emerald-700 dark:text-emerald-400'
                 : 'text-stone-900 dark:text-stone-100'
             }`}
           >
-            {readyForPickup.length}
+            {allPickupOrders.length}
           </div>
           <div className="mt-0.5 text-[11px] text-stone-400 dark:text-stone-500">
-            Ready at kitchen pass
+            {partialReadyOrders.length > 0
+              ? `${readyForPickup.length} full · ${partialReadyOrders.length} partial ready`
+              : 'Ready at kitchen pass'}
           </div>
         </div>
 
@@ -771,7 +1057,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                 label: 'All Active',
                 count:
                   pendingVerificationOrders.length +
-                  readyForPickup.length +
+                  allPickupOrders.length +
                   pickedUpOrders.length +
                   cleaningQueue.length,
               },
@@ -780,7 +1066,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                 label: 'Pending Verification',
                 count: pendingVerificationOrders.length,
               },
-              { key: 'ready', label: 'Pickup Requests', count: readyForPickup.length },
+              { key: 'ready', label: 'Pickup Requests', count: allPickupOrders.length },
               { key: 'transit', label: 'Taking to Table', count: pickedUpOrders.length },
               { key: 'cleaning', label: 'Cleaning', count: cleaningQueue.length },
             ] as const
@@ -897,26 +1183,43 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
                   {filteredReadyOrders.map((order) => {
-                    const activeItems = (order.items || []).filter(
-                      (i) => i.kitchenStatus !== 'cancelled'
-                    );
+                    const dishCounts = getWaiterDishCounts(order);
+                    const {
+                      activeItems,
+                      readyItems,
+                      pickedUpItems,
+                      readyCount,
+                      pickedUpCount,
+                      servedCount,
+                      cookingCount,
+                      totalCount,
+                      isPartialReady,
+                    } = dishCounts;
                     const totalDishes = activeItems.reduce(
                       (sum, i) => sum + Math.max(1, Number(i.quantity) || 1),
                       0
                     );
-                    const isInTransit = order.status === 'out_for_delivery';
-                    const pickupInfo = isInTransit ? getWaiterPickupInfo(order) : null;
-                    const waitSeconds = isInTransit && pickupInfo
-                      ? Math.max(0, Math.floor((nowMs - pickupInfo.pickedUpAtMs) / 1000))
-                      : getWaiterPassWaitSeconds(order, nowMs);
+                    const isInTransit =
+                      order.status === 'out_for_delivery' ||
+                      (readyCount === 0 && pickedUpCount > 0);
+                    const waitSeconds = getWaiterPassWaitSeconds(order, nowMs);
                     const isUrgentWait = !isInTransit && waitSeconds >= 240;
                     const loc = formatWaiterOrderLocation(order);
                     const isBusy = busyOrderIds.has(order.id);
+                    const guestAwaySummary = getGuestAwaySummary(order, nowMs);
+                    const activeGuestAway = guestAwaySummary.activeHold;
+                    const pastGuestAway = guestAwaySummary.pastHold;
+                    const guestAwayHoldCount = guestAwaySummary.holdCount;
+                    const isHoldLocked = Boolean(activeGuestAway);
 
                     return (
                       <article
                         key={order.id}
-                        data-testid={`waiter-ready-card-${order.id}`}
+                        data-testid={
+                          isPartialReady
+                            ? `waiter-partial-card-${order.id}`
+                            : `waiter-ready-card-${order.id}`
+                        }
                         className={`relative h-full rounded-xl border border-stone-200/90 dark:border-stone-800 border-t-[3px] flex flex-col bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:shadow-[0_4px_14px_rgba(0,0,0,0.05)] transition-shadow ${
                           isInTransit
                             ? 'border-t-sky-500'
@@ -948,7 +1251,13 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                                       : 'bg-emerald-500'
                                   }`}
                                 />
-                                {isInTransit ? 'Taking to Table' : 'Ready for Pickup'}
+                                {isInTransit
+                                  ? pickedUpCount > 0 && cookingCount > 0
+                                    ? `Picked Up · ${pickedUpCount + servedCount}/${totalCount}`
+                                    : 'Taking to Table'
+                                  : isPartialReady
+                                  ? `Partial Ready · ${readyCount + pickedUpCount + servedCount}/${totalCount}`
+                                  : 'Ready for Pickup'}
                               </span>
                               {order.priority !== 'normal' && (
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-red-50 dark:bg-red-950/50 text-[10px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">
@@ -993,8 +1302,23 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                                     role="menu"
                                     aria-label="Waiter order options"
                                     data-testid={`waiter-more-menu-${order.id}`}
-                                    className="absolute right-0 top-full mt-1.5 z-30 w-48 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1E262E] shadow-lg py-1"
+                                    className="absolute right-0 top-full mt-1.5 z-30 w-max min-w-[216px] max-w-[calc(100vw-2.5rem)] rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1E262E] shadow-lg py-1"
                                   >
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      disabled={isBusy}
+                                      data-testid={`waiter-guest-away-menuitem-${order.id}`}
+                                      onClick={() => openGuestAwayModal(order)}
+                                      className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center gap-2 transition-colors whitespace-nowrap border-b border-stone-100 dark:border-stone-800 cursor-pointer"
+                                    >
+                                      <UserX className="w-3.5 h-3.5 shrink-0" />
+                                      <span>
+                                        {activeGuestAway
+                                          ? 'Update Guest Away Hold'
+                                          : 'Guest Temporarily Away'}
+                                      </span>
+                                    </button>
                                     <button
                                       type="button"
                                       role="menuitem"
@@ -1005,10 +1329,10 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                                         setCancellingOrder(order);
                                         setCancelReason(QUICK_WAITER_CANCEL_REASONS[0]);
                                       }}
-                                      className="w-full px-3 py-2 text-left text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2 transition-colors whitespace-nowrap"
+                                      className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                                     >
                                       <X className="w-3.5 h-3.5 shrink-0" />
-                                      <span>Cancel / Reject Order...</span>
+                                      <span>Cancel / Reject Order</span>
                                     </button>
                                   </div>
                                 )}
@@ -1080,6 +1404,77 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                               </div>
                             );
                           })()}
+                          {activeGuestAway && (() => {
+                            const remainingSec = Math.max(
+                              0,
+                              Math.floor((activeGuestAway.checkAtMs - nowMs) / 1000)
+                            );
+                            const timerText = `Re-check in ${formatDurationClock(remainingSec)}`;
+                            const cleanPhone = (order.customerPhone || '').replace(/[^\d+]/g, '');
+                            return (
+                              <div
+                                data-testid={`waiter-guest-away-banner-${order.id}`}
+                                className="mb-2.5 px-3 py-2.5 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs flex items-start justify-between gap-2.5"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold flex items-start gap-1.5 leading-snug">
+                                    <UserX className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
+                                    <span className="break-words">
+                                      Guest Away · {activeGuestAway.reason}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] opacity-85 mt-0.5 font-mono-num tabular-nums">
+                                    {timerText} ·{' '}
+                                    {activeGuestAway.pauseCooking && cookingCount > 0
+                                      ? 'Kitchen paused · Locked'
+                                      : 'Pick Up & Serve locked'}
+                                  </div>
+                                </div>
+                                {cleanPhone.length >= 7 && (
+                                  <a
+                                    href={`tel:${cleanPhone}`}
+                                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 text-[11px] font-medium whitespace-nowrap hover:bg-stone-50"
+                                  >
+                                    <Phone className="w-3 h-3 shrink-0" />
+                                    <span>Call</span>
+                                  </a>
+                                )}
+                              </div>
+                            );
+                          })()}
+                          {!activeGuestAway && pastGuestAway && (
+                            <div
+                              data-testid={`waiter-previously-held-${order.id}`}
+                              className="mb-2.5 px-2.5 py-1.5 rounded-lg border border-stone-200/90 dark:border-stone-700/80 bg-stone-50/90 dark:bg-stone-900/50 text-[11px] text-stone-600 dark:text-stone-300 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex items-start gap-1.5 leading-snug">
+                                <Clock className="w-3 h-3 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
+                                <span className="break-words">
+                                  <strong className="font-semibold text-stone-700 dark:text-stone-200">
+                                    Previously held
+                                    {guestAwayHoldCount > 1 ? ` (${guestAwayHoldCount}×)` : ''}
+                                  </strong>{' '}
+                                  · {pastGuestAway.reason}
+                                  {pastGuestAway.wasExpired
+                                    ? ' · Hold timer ended'
+                                    : ' · Guest returned'}
+                                </span>
+                              </div>
+                              {pastGuestAway.wasExpired && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setCancellingOrder(order);
+                                    setCancelReason('Table left / no-show');
+                                  }}
+                                  className="shrink-0 text-[10.5px] font-semibold text-red-700 dark:text-red-400 hover:underline whitespace-nowrap cursor-pointer"
+                                >
+                                  No-Show?
+                                </button>
+                              )}
+                            </div>
+                          )}
                           {(() => {
                             const chefNote = getLatestKitchenNote(order);
                             if (!chefNote) return null;
@@ -1093,64 +1488,242 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                               </div>
                             );
                           })()}
-                          <ul className="divide-y divide-stone-100 dark:divide-stone-800/80">
-                            {activeItems.map((item) => (
-                              <li
-                                key={item.id}
-                                className="py-2 first:pt-1 last:pb-1 flex items-baseline gap-2.5"
-                              >
-                                <span
-                                  className={`font-mono-num text-[13.5px] font-bold shrink-0 tabular-nums min-w-[22px] ${
-                                    isInTransit
-                                      ? 'text-sky-700 dark:text-sky-400'
-                                      : 'text-emerald-700 dark:text-emerald-400'
+                          <ul className="space-y-1.5">
+                            {activeItems.map((item) => {
+                              const isDishReady = item.kitchenStatus === 'ready';
+                              const isDishPickedUp = item.kitchenStatus === 'picked_up';
+                              const isDishServed = item.kitchenStatus === 'served';
+                              const isDishCooking =
+                                !isDishReady && !isDishPickedUp && !isDishServed;
+                              const isItemBusy = busyItemIds.has(item.id);
+
+                              return (
+                                <li
+                                  key={item.id}
+                                  data-testid={`waiter-dish-row-${item.id}`}
+                                  className={`rounded-lg px-2.5 py-2 flex items-center gap-2 transition-colors ${
+                                    isDishPickedUp
+                                      ? 'bg-sky-50/75 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/60'
+                                      : isDishReady && isPartialReady
+                                      ? 'bg-emerald-50/75 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60'
+                                      : isDishServed
+                                      ? 'bg-stone-50/80 dark:bg-stone-900/40 border border-stone-100 dark:border-stone-800/60 opacity-65'
+                                      : isDishCooking
+                                      ? 'border border-dashed border-stone-200/80 dark:border-stone-800 opacity-65'
+                                      : 'border border-stone-100 dark:border-stone-800/80'
                                   }`}
                                 >
-                                  {item.quantity}×
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[14px] font-semibold text-stone-900 dark:text-stone-100 leading-snug break-words">
-                                    {item.itemName}
+                                  <span
+                                    className={`font-mono-num text-[13px] font-bold shrink-0 tabular-nums min-w-[22px] ${
+                                      isDishServed
+                                        ? 'text-stone-400 dark:text-stone-500'
+                                        : isDishPickedUp
+                                        ? 'text-sky-700 dark:text-sky-400'
+                                        : isDishCooking
+                                        ? 'text-stone-400 dark:text-stone-500'
+                                        : 'text-amber-700 dark:text-amber-400'
+                                    }`}
+                                  >
+                                    {item.quantity}×
+                                  </span>
+
+                                  <div className="min-w-0 flex-1">
+                                    <div
+                                      className={`text-[13.5px] font-semibold leading-snug break-words ${
+                                        isDishServed
+                                          ? 'line-through text-stone-400 dark:text-stone-500'
+                                          : isDishCooking
+                                          ? 'text-stone-600 dark:text-stone-400'
+                                          : 'text-stone-900 dark:text-stone-100'
+                                      }`}
+                                    >
+                                      {item.itemName}
+                                    </div>
+                                    {item.variantName && (
+                                      <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                                        Portion: {item.variantName}
+                                      </div>
+                                    )}
+                                    {item.specialInstructions && (
+                                      <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400 mt-0.5">
+                                        Note: {item.specialInstructions}
+                                      </div>
+                                    )}
                                   </div>
-                                  {item.variantName && (
-                                    <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                                      Portion: {item.variantName}
-                                    </div>
+
+                                  {isDishServed ? (
+                                    <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100/90 dark:bg-emerald-950/70 text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300 whitespace-nowrap">
+                                      <CheckCheck className="w-3 h-3" />
+                                      Served
+                                    </span>
+                                  ) : isDishCooking ? (
+                                    <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-[10px] font-semibold text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                                      <Clock className="w-2.5 h-2.5" />
+                                      Cooking
+                                    </span>
+                                  ) : isDishPickedUp ? (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy || isItemBusy || isHoldLocked}
+                                      onClick={() => handleServeSingleItem(order, item)}
+                                      data-testid={`waiter-serve-dish-${item.id}`}
+                                      title={
+                                        isHoldLocked
+                                          ? 'Order is on hold — tap Guest is Back first'
+                                          : undefined
+                                      }
+                                      className="shrink-0 h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+                                    >
+                                      {isHoldLocked ? (
+                                        <Lock className="w-3 h-3" />
+                                      ) : (
+                                        <Check className="w-3 h-3 stroke-[2.5]" />
+                                      )}
+                                      <span>{isItemBusy ? '...' : 'Serve'}</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy || isItemBusy || isHoldLocked}
+                                      onClick={() => handlePickUpSingleItem(order, item)}
+                                      data-testid={`waiter-pickup-dish-${item.id}`}
+                                      title={
+                                        isHoldLocked
+                                          ? 'Order is on hold — tap Guest is Back first'
+                                          : undefined
+                                      }
+                                      className="shrink-0 h-7 px-2.5 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-45 disabled:cursor-not-allowed text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+                                    >
+                                      {isHoldLocked ? (
+                                        <Lock className="w-3 h-3" />
+                                      ) : (
+                                        <Navigation className="w-3 h-3" />
+                                      )}
+                                      <span>{isItemBusy ? '...' : 'Pick Up'}</span>
+                                    </button>
                                   )}
-                                  {item.specialInstructions && (
-                                    <div className="text-xs font-medium text-amber-700 dark:text-amber-400 mt-0.5">
-                                      Note: {item.specialInstructions}
-                                    </div>
-                                  )}
-                                </div>
-                              </li>
-                            ))}
+                                </li>
+                              );
+                            })}
                           </ul>
                         </div>
 
-                        <div className="px-4 pb-3.5 pt-3 border-t border-stone-100 dark:border-stone-800/80">
-                          {isInTransit ? (
+                        <div className="px-4 pb-3.5 pt-3 border-t border-stone-100 dark:border-stone-800/80 space-y-2">
+                          {isHoldLocked ? (
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleMarkDelivered(order)}
+                              onClick={() => handleMarkGuestBack(order)}
+                              data-testid={`waiter-guest-back-btn-${order.id}`}
+                              className="w-full h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                            >
+                              <UserCheck className="w-4 h-4 shrink-0" />
+                              <span>{isBusy ? 'Unlocking...' : 'Guest is Back · Unlock Order'}</span>
+                            </button>
+                          ) : readyCount > 0 && pickedUpCount > 0 ? (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handlePickUpBatchItems(
+                                    order,
+                                    readyItems.map((i) => i.id)
+                                  )
+                                }
+                                data-testid={`waiter-pickup-ready-${order.id}`}
+                                className="flex-1 h-10 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                              >
+                                <Navigation className="w-3.5 h-3.5" />
+                                <span>{isBusy ? 'Updating...' : `Pick Up (${readyCount})`}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleServeBatchItems(
+                                    order,
+                                    pickedUpItems.map((i) => i.id)
+                                  )
+                                }
+                                data-testid={`waiter-serve-picked-${order.id}`}
+                                className="flex-1 h-10 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                              >
+                                <CheckCheck className="w-3.5 h-3.5" />
+                                <span>{isBusy ? 'Updating...' : `Serve (${pickedUpCount})`}</span>
+                              </button>
+                            </div>
+                          ) : readyCount > 0 ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                isPartialReady || servedCount > 0
+                                  ? handlePickUpBatchItems(
+                                      order,
+                                      readyItems.map((i) => i.id)
+                                    )
+                                  : handlePickUpOrder(order)
+                              }
+                              data-testid={
+                                isPartialReady
+                                  ? `waiter-pickup-ready-${order.id}`
+                                  : `waiter-pickup-btn-${order.id}`
+                              }
+                              className="w-full h-10 px-4 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                              <span>
+                                {isBusy
+                                  ? 'Picking Up...'
+                                  : isPartialReady || servedCount > 0
+                                  ? readyCount === 1
+                                    ? 'Pick Up 1 Ready Dish'
+                                    : `Pick Up Ready (${readyCount})`
+                                  : 'Pick Up Order'}
+                              </span>
+                            </button>
+                          ) : pickedUpCount > 0 ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                order.status === 'out_for_delivery' && cookingCount === 0
+                                  ? handleMarkDelivered(order)
+                                  : handleServeBatchItems(
+                                      order,
+                                      pickedUpItems.map((i) => i.id)
+                                    )
+                              }
                               data-testid={`waiter-mark-delivered-${order.id}`}
                               className="w-full h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{isBusy ? 'Marking Delivered...' : 'Mark Delivered'}</span>
+                              <span>
+                                {isBusy
+                                  ? 'Marking Served...'
+                                  : pickedUpCount === 1
+                                  ? 'Serve 1 Picked Up Dish'
+                                  : `Serve All (${pickedUpCount})`}
+                              </span>
                             </button>
-                          ) : (
+                          ) : null}
+                          {!activeGuestAway && (
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handlePickUpOrder(order)}
-                              data-testid={`waiter-pickup-btn-${order.id}`}
-                              className="w-full h-10 px-4 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                              onClick={() => openGuestAwayModal(order)}
+                              data-testid={`waiter-hold-btn-${order.id}`}
+                              className="w-full h-9 px-3 rounded-lg border border-amber-300/90 dark:border-amber-700/70 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100/80 dark:hover:bg-amber-950/50 disabled:opacity-50 text-amber-900 dark:text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                             >
-                              <Navigation className="w-3.5 h-3.5" />
-                              <span>{isBusy ? 'Picking Up...' : 'Pick Up Order'}</span>
+                              <UserX className="w-3.5 h-3.5 shrink-0" />
+                              <span>Hold Order · Guest Away</span>
                             </button>
+                          )}
+                          {cookingCount > 0 && (
+                            <div className="text-[11px] text-center text-stone-500 dark:text-stone-400">
+                              {cookingCount} {cookingCount === 1 ? 'dish' : 'dishes'} still cooking in kitchen
+                            </div>
                           )}
                         </div>
                       </article>
@@ -1173,7 +1746,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                   </span>
                 </h2>
                 <span className="text-xs text-stone-500 dark:text-stone-400 hidden sm:inline">
-                  Complete checklist or mark clean to reopen tables
+                  Tap once when table is clean and ready
                 </span>
               </div>
 
@@ -1204,7 +1777,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                         data-testid={`waiter-cleaning-card-${entry.key}`}
                         className="h-full rounded-xl border border-stone-200/90 dark:border-stone-800 border-t-[3px] border-t-amber-500 bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:shadow-[0_4px_14px_rgba(0,0,0,0.05)] transition-shadow overflow-hidden flex flex-col"
                       >
-                        <div className="px-4 pt-3.5 pb-3 border-b border-stone-100 dark:border-stone-800/80 flex flex-col gap-2">
+                        <div className="px-4 pt-3.5 pb-3 flex flex-col gap-2 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-[0.04em] bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                               <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-500" />
@@ -1230,42 +1803,6 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                             </div>
                           </div>
                         </div>
-
-                        {entry.checklist.length > 0 && (
-                          <div className="px-4 py-3 flex-1">
-                            <ul className="space-y-1.5">
-                              {entry.checklist.map((step, idx) => {
-                                const interactive = Boolean(entry.task);
-                                return (
-                                  <li key={idx}>
-                                    <button
-                                      type="button"
-                                      disabled={isBusy || !interactive}
-                                      onClick={() => handleToggleChecklistStep(entry, idx)}
-                                      aria-pressed={step.done}
-                                      className={`w-full min-h-[38px] px-3 py-1.5 rounded-lg border text-left flex items-center gap-2.5 text-xs transition-colors ${
-                                        step.done
-                                          ? 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/70 dark:border-emerald-900/50 text-stone-400 dark:text-stone-500 line-through'
-                                          : 'bg-white dark:bg-stone-900/40 border-stone-200/80 dark:border-stone-800 text-stone-700 dark:text-stone-200 hover:border-amber-400'
-                                      }`}
-                                    >
-                                      <span
-                                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                                          step.done
-                                            ? 'bg-emerald-600 border-emerald-600 text-white'
-                                            : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900'
-                                        }`}
-                                      >
-                                        {step.done && <Check className="w-3 h-3 stroke-[2.5]" />}
-                                      </span>
-                                      <span className="font-medium leading-snug">{step.label}</span>
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          </div>
-                        )}
 
                         <div className="px-4 pb-3.5 pt-3 border-t border-stone-100 dark:border-stone-800/80">
                           <button
@@ -1342,6 +1879,166 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
         </div>
       </ModalDialog>
 
+      {/* Guest Temporarily Away Modal (Washroom / Stepped Outside — Hold & Optional Pause Cooking) */}
+      <ModalDialog
+        open={Boolean(guestAwayOrder)}
+        onClose={() => !guestAwaySubmitting && setGuestAwayOrder(null)}
+        title="Guest Temporarily Away"
+        subtitle={
+          guestAwayOrder
+            ? `#${guestAwayOrder.orderNumber} · ${formatWaiterOrderLocation(guestAwayOrder).primaryLabel}`
+            : undefined
+        }
+        maxWidth="max-w-md"
+        footer={
+          guestAwayOrder ? (
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={guestAwaySubmitting}
+                onClick={() => setGuestAwayOrder(null)}
+                className="flex-1 sm:flex-none h-10 px-4 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="waiter-guest-away-form"
+                disabled={guestAwaySubmitting}
+                data-testid="waiter-confirm-guest-away-btn"
+                className="flex-1 sm:flex-none h-10 inline-flex items-center justify-center gap-1.5 px-5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {guestAwaySubmitting ? 'Holding...' : `Hold ${guestAwayMinutes}m`}
+                </span>
+              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        {guestAwayOrder && (() => {
+          const modalCounts = getWaiterDishCounts(guestAwayOrder);
+          const hasCookingItems = modalCounts.cookingCount > 0;
+          return (
+            <form
+              id="waiter-guest-away-form"
+              onSubmit={handleConfirmGuestAway}
+              className="space-y-4"
+            >
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-stone-600 dark:text-stone-400">
+                  Reason (order will NOT be cancelled)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {QUICK_GUEST_AWAY_REASONS.map((reason, idx) => {
+                    const active = guestAwayReason === reason;
+                    const isLastOdd =
+                      QUICK_GUEST_AWAY_REASONS.length % 2 === 1 &&
+                      idx === QUICK_GUEST_AWAY_REASONS.length - 1;
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() => setGuestAwayReason(reason)}
+                        className={`px-3 py-2.5 rounded-lg border text-xs font-medium text-left leading-snug transition-colors cursor-pointer ${
+                          isLastOdd ? 'col-span-2' : ''
+                        } ${
+                          active
+                            ? 'border-amber-600 bg-amber-50/85 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+                            : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        {reason}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="waiter-guest-away-note"
+                  className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1"
+                >
+                  Note (optional)
+                </label>
+                <input
+                  id="waiter-guest-away-note"
+                  type="text"
+                  maxLength={140}
+                  value={guestAwayReason}
+                  onChange={(e) => setGuestAwayReason(e.target.value)}
+                  placeholder="e.g. Guest went to washroom, back soon"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-stone-600 dark:text-stone-400">
+                  Re-check table after
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {GUEST_AWAY_HOLD_OPTIONS.map((mins) => {
+                    const active = guestAwayMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => setGuestAwayMinutes(mins)}
+                        className={`h-9 rounded-lg border text-xs font-semibold font-mono-num whitespace-nowrap transition-colors cursor-pointer ${
+                          active
+                            ? 'border-amber-700 bg-amber-700 text-white'
+                            : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        {mins}m
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {modalCounts.pickedUpCount > 0 && (
+                <div className="text-[11.5px] text-stone-600 dark:text-stone-400 leading-snug">
+                  {modalCounts.pickedUpCount} picked-up{' '}
+                  {modalCounts.pickedUpCount === 1 ? 'dish' : 'dishes'} will return to the kitchen
+                  pass automatically.
+                </div>
+              )}
+
+              {hasCookingItems && (
+                <label
+                  data-testid="waiter-pause-cooking-option"
+                  className="flex items-start gap-2.5 p-3 rounded-lg border border-orange-200/90 dark:border-orange-800/70 bg-orange-50/70 dark:bg-orange-950/30 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={guestAwayPauseCooking}
+                    onChange={(e) => setGuestAwayPauseCooking(e.target.checked)}
+                    className="mt-0.5 accent-orange-600 shrink-0"
+                  />
+                  <span className="min-w-0 text-xs text-orange-950 dark:text-orange-100 leading-snug">
+                    <span className="font-semibold inline-flex items-center gap-1">
+                      <PauseCircle className="w-3.5 h-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
+                      <span>
+                        Pause cooking remaining {modalCounts.cookingCount}{' '}
+                        {modalCounts.cookingCount === 1 ? 'dish' : 'dishes'}
+                      </span>
+                    </span>
+                    <br />
+                    <span className="text-[11px] opacity-85 block mt-0.5">
+                      Kitchen will wait to cook the rest until the guest returns and receives this
+                      food.
+                    </span>
+                  </span>
+                </label>
+              )}
+            </form>
+          );
+        })()}
+      </ModalDialog>
+
       {/* Hidden Cancel / Reject Confirmation Modal */}
       <ModalDialog
         open={Boolean(cancellingOrder)}
@@ -1353,9 +2050,37 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
             : undefined
         }
         maxWidth="max-w-md"
+        footer={
+          cancellingOrder ? (
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={cancelSubmitting}
+                onClick={() => setCancellingOrder(null)}
+                className="flex-1 sm:flex-none h-10 px-4 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                Keep Order
+              </button>
+              <button
+                type="submit"
+                form="waiter-cancel-order-form"
+                disabled={cancelSubmitting}
+                data-testid="waiter-confirm-cancel-btn"
+                className="flex-1 sm:flex-none h-10 inline-flex items-center justify-center gap-1.5 px-5 rounded-lg bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" />
+                <span>{cancelSubmitting ? 'Cancelling...' : 'Cancel Order'}</span>
+              </button>
+            </div>
+          ) : undefined
+        }
       >
         {cancellingOrder && (
-          <form onSubmit={handleConfirmCancelOrder} className="space-y-4">
+          <form
+            id="waiter-cancel-order-form"
+            onSubmit={handleConfirmCancelOrder}
+            className="space-y-4"
+          >
             <div className="space-y-2">
               <div className="text-xs font-medium text-stone-600 dark:text-stone-400">
                 Quick reason
@@ -1368,7 +2093,7 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                       key={reason}
                       type="button"
                       onClick={() => setCancelReason(reason)}
-                      className={`px-3 py-2 rounded-lg border text-xs font-medium text-left transition-colors ${
+                      className={`px-3 py-2 rounded-lg border text-xs font-medium text-left leading-snug transition-colors cursor-pointer ${
                         active
                           ? 'border-red-600 bg-red-50/70 dark:bg-red-950/30 text-red-800 dark:text-red-300'
                           : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
@@ -1397,26 +2122,6 @@ export function WaiterView({ branches = [] }: WaiterViewProps = {}) {
                 placeholder="Enter reason for cancelling this order..."
                 className="w-full px-3 py-2 text-sm rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100"
               />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={cancelSubmitting}
-                onClick={() => setCancellingOrder(null)}
-                className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
-              >
-                Keep Order
-              </button>
-              <button
-                type="submit"
-                disabled={cancelSubmitting}
-                data-testid="waiter-confirm-cancel-btn"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-semibold"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>{cancelSubmitting ? 'Cancelling...' : 'Cancel Order'}</span>
-              </button>
             </div>
           </form>
         )}

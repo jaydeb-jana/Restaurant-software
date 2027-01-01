@@ -31,7 +31,7 @@ export interface OrderEditPayload {
     quantity: number;
     unitPriceInr: number;
     specialInstructions: string;
-    kitchenStatus: 'queued' | 'preparing' | 'ready' | 'served' | 'cancelled';
+    kitchenStatus: 'queued' | 'preparing' | 'ready' | 'picked_up' | 'served' | 'cancelled';
   }>;
 }
 
@@ -44,7 +44,7 @@ interface DraftOrderLine {
   quantity: number;
   unitPriceInr: number;
   specialInstructions: string;
-  kitchenStatus: 'queued' | 'preparing' | 'ready' | 'served' | 'cancelled';
+  kitchenStatus: 'queued' | 'preparing' | 'ready' | 'picked_up' | 'served' | 'cancelled';
 }
 
 interface OrderEditModalProps {

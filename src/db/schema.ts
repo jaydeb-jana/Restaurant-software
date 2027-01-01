@@ -102,6 +102,8 @@ export const tenants = pgTable('tenants', {
       website?: string;
       whatsapp?: string;
       upiId?: string;
+      manualBillingUseUpiQr?: boolean;
+      autoCleaningRequestOnComplete?: boolean;
       taxInclusive?: boolean;
       serviceChargeLabel?: string;
       websiteEnabled?: boolean;
@@ -569,7 +571,7 @@ export const orderItems = pgTable('order_items', {
   unitPriceInr: doublePrecision('unit_price_inr').notNull(),
   lineTotalInr: doublePrecision('line_total_inr').notNull(),
   specialInstructions: text('special_instructions').notNull().default(''),
-  kitchenStatus: text('kitchen_status').notNull().default('queued'), // queued | preparing | ready | served | cancelled
+  kitchenStatus: text('kitchen_status').notNull().default('queued'), // queued | preparing | ready | picked_up | served | cancelled
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -1222,4 +1224,108 @@ export const qrScans = pgTable('qr_scans', {
   deviceId: text('device_id').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// 43. Saved Custom Reports & AI-Combined Reports
+export const customReports = pgTable(
+  'custom_reports',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    category: text('category').notNull().default('custom'),
+    configJson: jsonb('config_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdByAi: boolean('created_by_ai').notNull().default(false),
+    createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdByName: text('created_by_name').notNull().default('Owner'),
+    isFavorite: boolean('is_favorite').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('custom_reports_tenant_idx').on(table.tenantId, table.updatedAt)]
+);
+
+// 44. AI Report Chat Sessions (Persistent multi-turn history)
+export const aiReportSessions = pgTable(
+  'ai_report_sessions',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    title: text('title').notNull().default('New report chat'),
+    messagesJson: jsonb('messages_json').$type<Array<Record<string, unknown>>>().notNull().default([]),
+    lastReportContextJson: jsonb('last_report_context_json').$type<Record<string, unknown> | null>().default(null),
+    lastMessageAt: timestamp('last_message_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('ai_report_sessions_tenant_idx').on(table.tenantId, table.lastMessageAt)]
+);
+
+// 45. Guest Wi-Fi Configuration (Password-free time-limited access per tenant)
+export const guestWifiConfigs = pgTable('guest_wifi_configs', {
+  tenantId: integer('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(false),
+  autoGrantOnOrder: boolean('auto_grant_on_order').notNull().default(true),
+  ssid: text('ssid').notNull().default('Guest-WiFi'),
+  defaultDurationMinutes: integer('default_duration_minutes').notNull().default(60),
+  maxDevicesPerOrder: integer('max_devices_per_order').notNull().default(2),
+  controllerType: text('controller_type').notNull().default('webhook'),
+  authorizeUrl: text('authorize_url').notNull().default(''),
+  disconnectUrl: text('disconnect_url').notNull().default(''),
+  encryptedApiSecret: text('encrypted_api_secret').notNull().default(''),
+  hasApiSecret: boolean('has_api_secret').notNull().default(false),
+  welcomeMessage: text('welcome_message')
+    .notNull()
+    .default('Enjoy complimentary time-limited Wi-Fi with your order.'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 46. Guest Wi-Fi Sessions (Per-order / per-guest time-limited tokens)
+export const guestWifiSessions = pgTable(
+  'guest_wifi_sessions',
+  {
+    id: text('id').primaryKey(),
+    tenantId: integer('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    branchId: integer('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    orderId: integer('order_id').references(() => orders.id, { onDelete: 'set null' }),
+    orderNumber: text('order_number'),
+    tableId: integer('table_id').references(() => diningTables.id, { onDelete: 'set null' }),
+    tableNumber: text('table_number'),
+    tableZone: text('table_zone'),
+    customerName: text('customer_name').notNull().default('Guest'),
+    customerPhone: text('customer_phone').notNull().default(''),
+    token: text('token').notNull().unique(),
+    ssid: text('ssid').notNull().default('Guest-WiFi'),
+    durationMinutes: integer('duration_minutes').notNull().default(60),
+    maxDevices: integer('max_devices').notNull().default(2),
+    status: text('status').notNull().default('pending'),
+    clientIp: text('client_ip').notNull().default(''),
+    clientUserAgent: text('client_user_agent').notNull().default(''),
+    clientDeviceLabel: text('client_device_label').notNull().default(''),
+    grantedBy: text('granted_by').notNull().default('Auto (Order)'),
+    routerSynced: boolean('router_synced').notNull().default(false),
+    routerSyncNote: text('router_sync_note').notNull().default(''),
+    connectedAt: timestamp('connected_at'),
+    expiresAt: timestamp('expires_at').notNull(),
+    disconnectedAt: timestamp('disconnected_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_guest_wifi_sessions_tenant_status').on(
+      table.tenantId,
+      table.status,
+      table.expiresAt
+    ),
+    index('idx_guest_wifi_sessions_tenant_created').on(table.tenantId, table.createdAt),
+  ]
+);
+
 

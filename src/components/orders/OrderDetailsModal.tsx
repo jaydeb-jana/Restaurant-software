@@ -11,6 +11,16 @@ import {
   StickyNote,
   CheckCircle2,
   Ban,
+  ShieldCheck,
+  ShieldAlert,
+  UserCheck,
+  Mail,
+  Smartphone,
+  Calendar,
+  Award,
+  Sparkles,
+  ChefHat,
+  Layers,
 } from 'lucide-react';
 import { ModalDialog } from '../ui/Primitives';
 import { deriveOrderTaxMeta, formatInr } from '../../lib/restaurant-engine';
@@ -31,10 +41,15 @@ interface OrderDetailsModalProps {
   canDelete: boolean;
   canRefund: boolean;
   canCollectPayment?: boolean;
+  relatedOrdersCount?: number;
+  combinedDueInr?: number;
   onClose: () => void;
   onCollectPayment: (order: OrderRecord) => void;
+  onPayAll?: (order: OrderRecord) => void;
   onRefund: (order: OrderRecord) => void;
   onDelete: (order: OrderRecord) => void;
+  onPrintBill?: (order: OrderRecord) => void;
+  onPrintKitchenSlip?: (order: OrderRecord) => void;
   onRestoreItem?: (order: OrderRecord, item: OrderRecord['items'][number]) => void;
   restoringItemId?: number | null;
 }
@@ -53,16 +68,44 @@ function formatDateTime(iso: string): string {
   }
 }
 
+function formatMonthYear(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString('en-IN', {
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function getGuestInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return 'G';
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getPhoneDigitCount(phone: string): number {
+  return (phone || '').replace(/\D/g, '').length;
+}
+
 export function OrderDetailsModal({
   order,
   tenant,
   canDelete,
   canRefund,
   canCollectPayment = true,
+  relatedOrdersCount = 0,
+  combinedDueInr,
   onClose,
   onCollectPayment,
+  onPayAll,
   onRefund,
   onDelete,
+  onPrintBill,
+  onPrintKitchenSlip,
   onRestoreItem,
   restoringItemId = null,
 }: OrderDetailsModalProps) {
@@ -218,61 +261,304 @@ export function OrderDetailsModal({
         )}
 
         {/* Customer & Logistics Details */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-          <div className="space-y-1.5">
-            <div className="text-xs font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">
-              Guest Details
-            </div>
-            <div className="font-semibold text-stone-900 dark:text-stone-100">
-              {order.customerName || 'Walk-in Guest'}
-              {order.priority !== 'normal' && (
-                <span className="ml-2 text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">
-                  · {order.priority}
-                </span>
-              )}
-            </div>
-            {order.customerPhone && (
-              <div className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">
-                <Phone className="w-3.5 h-3.5 shrink-0" />
-                <span>{order.customerPhone}</span>
-              </div>
-            )}
-            {order.tableNumber && (
-              <div className="text-xs text-stone-600 dark:text-stone-400">
-                Table {order.tableNumber}
-                {order.tableZone ? ` (${order.tableZone})` : ''}
-              </div>
-            )}
-          </div>
+        {(() => {
+          const profile = order.customerProfile || null;
+          const risk = order.riskAssessment || null;
+          const displayName = order.customerName || profile?.fullName || 'Walk-in Guest';
+          const displayPhone = order.customerPhone || profile?.phone || '';
+          const phoneDigits = getPhoneDigitCount(displayPhone);
+          const hasValidPhone = phoneDigits >= 10;
+          const totalOrders = profile?.totalOrders ?? 0;
+          const paidOrders = profile?.paidOrders ?? 0;
+          const completedOrders = profile?.completedOrders ?? 0;
+          const cancelledOrders = profile?.cancelledOrders ?? 0;
+          const isRestricted =
+            profile?.accessStatus === 'blocked' || profile?.accessStatus === 'suspended';
+          const isFlagged = risk?.verdict === 'flagged';
+          const highCancelRate = cancelledOrders >= 3 && cancelledOrders > completedOrders;
 
-          <div className="space-y-1.5">
-            <div className="text-xs font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">
-              Notes & Delivery
+          const trustBadge = isRestricted
+            ? {
+                label: profile?.accessStatus === 'blocked' ? 'Blocked Guest' : 'Suspended Guest',
+                tone: 'border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300',
+                Icon: ShieldAlert,
+              }
+            : isFlagged || highCancelRate
+            ? {
+                label: isFlagged ? 'Needs Check' : 'High Cancellations',
+                tone: 'border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300',
+                Icon: ShieldAlert,
+              }
+            : completedOrders >= 3 || paidOrders >= 3
+            ? {
+                label: 'Verified Regular',
+                tone: 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300',
+                Icon: ShieldCheck,
+              }
+            : profile?.hasAccount || paidOrders >= 1
+            ? {
+                label: profile?.hasAccount ? 'Verified Account' : 'Verified Guest',
+                tone: 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300',
+                Icon: UserCheck,
+              }
+            : totalOrders >= 2
+            ? {
+                label: 'Returning Guest',
+                tone: 'border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300',
+                Icon: Sparkles,
+              }
+            : {
+                label: 'New Guest',
+                tone: 'border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800/80 text-stone-600 dark:text-stone-300',
+                Icon: UserCheck,
+              };
+
+          const TrustIcon = trustBadge.Icon;
+          const trustClues: Array<{ key: string; icon: typeof Mail; label: string }> = [];
+          if (profile?.hasAccount) {
+            trustClues.push({ key: 'account', icon: UserCheck, label: 'Signed-in account' });
+          }
+          if (profile?.membershipTier && profile.membershipTier !== 'Bronze') {
+            trustClues.push({
+              key: 'tier',
+              icon: Award,
+              label: `${profile.membershipTier} tier`,
+            });
+          }
+          if (profile?.memberSince) {
+            trustClues.push({
+              key: 'since',
+              icon: Calendar,
+              label: `Member since ${formatMonthYear(profile.memberSince)}`,
+            });
+          }
+          if (profile && profile.loyaltyPoints > 0) {
+            trustClues.push({
+              key: 'pts',
+              icon: Sparkles,
+              label: `${profile.loyaltyPoints} pts`,
+            });
+          }
+          if (profile && profile.walletBalanceInr > 0) {
+            trustClues.push({
+              key: 'wallet',
+              icon: Wallet,
+              label: `Wallet ${formatInr(profile.walletBalanceInr)}`,
+            });
+          }
+          const deviceLabel = profile?.lastDeviceName || risk?.deviceId || '';
+          if (deviceLabel) {
+            trustClues.push({
+              key: 'device',
+              icon: Smartphone,
+              label: deviceLabel.length > 26 ? `${deviceLabel.slice(0, 26)}…` : deviceLabel,
+            });
+          }
+
+          return (
+            <div className="grid grid-cols-1 sm:grid-cols-[1.2fr_1fr] gap-4 text-sm">
+              <div
+                data-testid="details-guest-card"
+                className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-900/40 p-3.5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                    Guest Details
+                  </span>
+                  <span
+                    data-testid="details-guest-trust-badge"
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold whitespace-nowrap ${trustBadge.tone}`}
+                  >
+                    <TrustIcon className="w-3 h-3 shrink-0" />
+                    <span>{trustBadge.label}</span>
+                  </span>
+                </div>
+
+                {/* Identity Header */}
+                <div className="flex items-start gap-3">
+                  {profile?.avatarUrl ? (
+                    <img
+                      src={profile.avatarUrl}
+                      alt={displayName}
+                      className="w-10 h-10 rounded-full object-cover border border-stone-200 dark:border-stone-700 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center justify-center shrink-0">
+                      {getGuestInitials(displayName)}
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-semibold text-stone-900 dark:text-stone-100 leading-tight truncate">
+                      {displayName}
+                      {order.priority !== 'normal' && (
+                        <span className="ml-1.5 text-[11px] font-semibold uppercase text-amber-700 dark:text-amber-400">
+                          · {order.priority}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 dark:text-stone-400">
+                      {displayPhone ? (
+                        <a
+                          href={`tel:${displayPhone}`}
+                          className="inline-flex items-center gap-1 font-mono-num hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
+                        >
+                          <Phone className="w-3 h-3 shrink-0 text-stone-400" />
+                          <span>{displayPhone}</span>
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-stone-400 dark:text-stone-500">
+                          <Phone className="w-3 h-3 shrink-0" />
+                          <span>No phone saved</span>
+                        </span>
+                      )}
+
+                      {hasValidPhone ? (
+                        <span className="text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                          Valid 10+ digit no.
+                        </span>
+                      ) : displayPhone ? (
+                        <span className="text-[10.5px] font-medium text-amber-700 dark:text-amber-400">
+                          Short number
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {profile?.email && (
+                      <a
+                        href={`mailto:${profile.email}`}
+                        className="flex items-center gap-1 text-[11.5px] text-stone-500 dark:text-stone-400 hover:text-amber-700 dark:hover:text-amber-400 truncate transition-colors"
+                      >
+                        <Mail className="w-3 h-3 shrink-0 text-stone-400" />
+                        <span className="truncate">{profile.email}</span>
+                      </a>
+                    )}
+
+                    {order.tableNumber && (
+                      <div className="text-[11.5px] text-stone-500 dark:text-stone-400">
+                        Table {order.tableNumber}
+                        {order.tableZone ? ` (${order.tableZone})` : ''}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Genuine History Metrics */}
+                {profile && (
+                  <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-stone-100 dark:border-stone-800">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                        Orders
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100">
+                        {totalOrders}
+                      </div>
+                      {totalOrders <= 1 && (
+                        <div className="text-[10px] text-stone-400 dark:text-stone-500">
+                          First visit
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                        Paid
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+                        {paidOrders}
+                      </div>
+                      {cancelledOrders > 0 ? (
+                        <div className="text-[10px] font-medium text-red-600 dark:text-red-400">
+                          {cancelledOrders} cancelled
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-stone-400 dark:text-stone-500">
+                          0 cancelled
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                        Spent
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold font-mono-num text-stone-900 dark:text-stone-100 truncate">
+                        {formatInr(profile.totalSpentInr)}
+                      </div>
+                      <div className="text-[10px] text-stone-400 dark:text-stone-500">
+                        {profile.membershipTier}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Real Trust Clues */}
+                {trustClues.length > 0 && (
+                  <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500 dark:text-stone-400">
+                    {trustClues.map((clue) => {
+                      const Icon = clue.icon;
+                      return (
+                        <span key={clue.key} className="inline-flex items-center gap-1 min-w-0">
+                          <Icon className="w-3 h-3 shrink-0 text-stone-400 dark:text-stone-500" />
+                          <span className="truncate">{clue.label}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Restriction or Risk Alert */}
+                {(isRestricted || isFlagged) && (
+                  <div className="rounded-lg border border-red-200/80 dark:border-red-900/60 bg-red-50/75 dark:bg-red-950/35 px-2.5 py-2 text-[11px] text-red-800 dark:text-red-300 space-y-0.5">
+                    {isRestricted && (
+                      <div>
+                        <span className="font-semibold capitalize">
+                          Account {profile?.accessStatus}
+                        </span>
+                        {profile?.restrictionReason ? ` — ${profile.restrictionReason}` : ''}
+                      </div>
+                    )}
+                    {isFlagged && risk?.reasons && risk.reasons.length > 0 && (
+                      <div>
+                        <span className="font-semibold">Flagged:</span>{' '}
+                        {risk.reasons.map((r) => r.label).join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 p-3.5 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                  Notes &amp; Delivery
+                </div>
+                {order.deliveryAddress ? (
+                  <div className="flex items-start gap-1.5 text-xs text-stone-700 dark:text-stone-300">
+                    <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-stone-400" />
+                    <span>{order.deliveryAddress}</span>
+                  </div>
+                ) : (
+                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                    {tenant?.name ? `${tenant.name} · ` : ''}
+                    {formatOrderTypeDisplay(order.orderType)} service
+                  </div>
+                )}
+                {order.deliveryInstructions && (
+                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                    Delivery note: {order.deliveryInstructions}
+                  </div>
+                )}
+                {order.notes && (
+                  <div className="flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 rounded-lg px-2.5 py-1.5">
+                    <StickyNote className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{order.notes}</span>
+                  </div>
+                )}
+              </div>
             </div>
-            {order.deliveryAddress ? (
-              <div className="flex items-start gap-1.5 text-xs text-stone-700 dark:text-stone-300">
-                <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-stone-400" />
-                <span>{order.deliveryAddress}</span>
-              </div>
-            ) : (
-              <div className="text-xs text-stone-500 dark:text-stone-400">
-                {tenant?.name ? `${tenant.name} · ` : ''}
-                {formatOrderTypeDisplay(order.orderType)} service
-              </div>
-            )}
-            {order.deliveryInstructions && (
-              <div className="text-xs text-stone-500 dark:text-stone-400">
-                Delivery note: {order.deliveryInstructions}
-              </div>
-            )}
-            {order.notes && (
-              <div className="flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 rounded-lg px-2.5 py-1.5">
-                <StickyNote className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                <span>{order.notes}</span>
-              </div>
-            )}
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Itemized Bill Table */}
         <div>
@@ -561,16 +847,28 @@ export function OrderDetailsModal({
         )}
 
         {/* Action Bar */}
-        <div className="sticky -bottom-6 -mx-6 px-6 py-3.5 bg-white/95 dark:bg-[#181F26]/95 backdrop-blur-sm border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 no-print">
+        <div className="sticky -bottom-6 -mx-6 px-5 sm:px-6 py-3.5 bg-white/95 dark:bg-[#181F26]/95 backdrop-blur-sm border-t border-stone-200 dark:border-stone-800 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 no-print">
           <div className="flex flex-wrap items-center gap-2">
+            {onPrintKitchenSlip && order.status !== 'cancelled' && (
+              <button
+                type="button"
+                onClick={() => onPrintKitchenSlip(order)}
+                data-testid="details-kitchen-slip-btn"
+                title="Print / save Kitchen Slip (KOT) — does not affect Kitchen Display"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/75 dark:bg-amber-950/35 hover:bg-amber-100/80 dark:hover:bg-amber-950/60 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <ChefHat className="w-3.5 h-3.5 shrink-0" />
+                <span>Kitchen Slip</span>
+              </button>
+            )}
             {canPrintOrderInvoice(order.status) && (
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => (onPrintBill ? onPrintBill(order) : window.print())}
                 data-testid="details-print-bill-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
                 <span>Print Bill</span>
               </button>
             )}
@@ -582,9 +880,9 @@ export function OrderDetailsModal({
                   onRefund(order);
                 }}
                 data-testid="details-refund-btn"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/45 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/70 transition-colors"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/45 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/70 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span>Refund ({formatInr(order.paidInr)})</span>
               </button>
             )}
@@ -595,27 +893,48 @@ export function OrderDetailsModal({
                   onClose();
                   onDelete(order);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-red-200 dark:border-red-900/60 bg-white dark:bg-stone-900 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Delete</span>
               </button>
             )}
           </div>
 
           {showCollectPayment ? (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onCollectPayment(order);
-              }}
-              data-testid="details-collect-payment-btn"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors"
-            >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>Collect {formatInr(order.balanceDueInr)}</span>
-            </button>
+            <div className="flex items-center gap-2 sm:justify-end">
+              {relatedOrdersCount > 0 && onPayAll && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onPayAll(order);
+                  }}
+                  data-testid="details-pay-all-btn"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-lg border border-amber-600/50 dark:border-amber-500/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70 text-amber-900 dark:text-amber-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Pay All ({relatedOrdersCount + 1})
+                    {typeof combinedDueInr === 'number' && combinedDueInr > 0
+                      ? ` · ${formatInr(combinedDueInr)}`
+                      : ''}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onCollectPayment(order);
+                }}
+                data-testid="details-collect-payment-btn"
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+              >
+                <Wallet className="w-3.5 h-3.5 shrink-0" />
+                <span>Collect {formatInr(order.balanceDueInr)}</span>
+              </button>
+            </div>
           ) : awaitingAcceptanceForPayment ? (
             <span
               data-testid="details-payment-locked-hint"

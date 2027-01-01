@@ -450,6 +450,7 @@ export function computeKdsAllDayCounts(orders: OrderRecord[]): KdsAllDayItem[] {
       if (
         item.kitchenStatus === 'cancelled' ||
         item.kitchenStatus === 'ready' ||
+        item.kitchenStatus === 'picked_up' ||
         item.kitchenStatus === 'served'
       ) {
         continue;
@@ -514,6 +515,7 @@ export function computeKdsTelemetry(
       if (
         item.kitchenStatus !== 'cancelled' &&
         item.kitchenStatus !== 'ready' &&
+        item.kitchenStatus !== 'picked_up' &&
         item.kitchenStatus !== 'served'
       ) {
         pendingDishesCount += Math.max(1, Number(item.quantity) || 1);

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { db } from '../db/index.ts';
+import { db, isTransientDbError } from '../db/index.ts';
 import { users, tenants, branches, subscriptionPlans, diningTables } from '../db/schema.ts';
 import { eq } from 'drizzle-orm';
 import {
@@ -203,7 +203,12 @@ export function extractSessionCookie(req: Request): string | null {
   for (const part of parts) {
     const [k, ...rest] = part.trim().split('=');
     if (k === SESSION_COOKIE_NAME) {
-      return decodeURIComponent(rest.join('='));
+      const raw = rest.join('=');
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw || null;
+      }
     }
   }
   return null;
@@ -256,9 +261,17 @@ export async function resolveOptionalSession(
     authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const cookieToken = extractSessionCookie(req) || '';
 
-  const requestedTenantId = req.headers['x-tenant-id']
-    ? Number(req.headers['x-tenant-id'])
-    : undefined;
+  const rawTenantHeader = req.headers['x-tenant-id'];
+  const parsedTenantHeader =
+    typeof rawTenantHeader === 'string' && rawTenantHeader.trim() !== ''
+      ? Number(rawTenantHeader.trim())
+      : NaN;
+  const requestedTenantId =
+    Number.isInteger(parsedTenantHeader) &&
+    parsedTenantHeader > 0 &&
+    parsedTenantHeader <= 2_147_483_647
+      ? parsedTenantHeader
+      : undefined;
 
   // 1. Check RasoiOS HMAC-signed session token (Bearer or HttpOnly cookie)
   const localToken = bearerToken.startsWith('ros_')
@@ -269,7 +282,12 @@ export async function resolveOptionalSession(
 
   if (localToken) {
     const payload = verifySessionToken(localToken);
-    if (payload) {
+    if (
+      payload &&
+      Number.isInteger(payload.userId) &&
+      payload.userId > 0 &&
+      payload.userId <= 2_147_483_647
+    ) {
       const [user] = await db.select().from(users).where(eq(users.id, payload.userId));
       if (user && user.status !== 'inactive') {
         const isPlatformAdmin = isPlatformAdminUser({
@@ -650,8 +668,24 @@ export async function resolveAuthContext(
   res: Response,
   next: NextFunction
 ) {
+  // Avoid redundant DB lookups when multiple /api routers share this middleware on one request
+  if (req.auth) {
+    return next();
+  }
+
   try {
-    const resolved = await resolveOptionalSession(req, { autoProvision: false });
+    let resolved: AuthContext | null = null;
+    try {
+      resolved = await resolveOptionalSession(req, { autoProvision: false });
+    } catch (firstErr) {
+      if (isTransientDbError(firstErr)) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        resolved = await resolveOptionalSession(req, { autoProvision: false });
+      } else {
+        throw firstErr;
+      }
+    }
+
     if (resolved) {
       // Strictly separate Dining Customer accounts from Restaurant Owner/Staff workspace APIs
       if (resolved.role === 'customer' && !req.path.startsWith('/qr/')) {
@@ -673,6 +707,11 @@ export async function resolveAuthContext(
     });
   } catch (err) {
     console.error('Auth context resolution error:', err);
+    if (isTransientDbError(err)) {
+      return res.status(503).json({
+        error: 'Database connection briefly interrupted. Please try again in a moment.',
+      });
+    }
     return res.status(500).json({ error: 'Failed to resolve authentication session.' });
   }
 }

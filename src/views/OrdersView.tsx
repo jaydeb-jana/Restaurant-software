@@ -85,6 +85,7 @@ import { SkeletonTable } from '../components/ui/Skeletons';
 import { OrderDetailsModal } from '../components/orders/OrderDetailsModal';
 import { CollectPaymentModal } from '../components/orders/CollectPaymentModal';
 import { OrderPrintReceipt } from '../components/orders/OrderPrintReceipt';
+import { KdsPrintTicket } from '../components/kds/KdsPrintTicket';
 import { IncomingNewOrdersQueue } from '../components/orders/IncomingNewOrdersQueue';
 import { PendingVerificationQueue } from '../components/orders/PendingVerificationQueue';
 import { AutoAcceptModal } from '../components/orders/AutoAcceptModal';
@@ -299,11 +300,13 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
   // Active modals & print target
   const [detailsOrder, setDetailsOrder] = useState<OrderRecord | null>(null);
   const [payingOrder, setPayingOrder] = useState<OrderRecord | null>(null);
+  const [payingSingleOrderOnly, setPayingSingleOrderOnly] = useState(false);
   const [rejectingOrder, setRejectingOrder] = useState<OrderRecord | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [refundingOrder, setRefundingOrder] = useState<OrderRecord | null>(null);
   const [deletingOrder, setDeletingOrder] = useState<OrderRecord | null>(null);
   const [printingOrder, setPrintingOrder] = useState<OrderRecord | null>(null);
+  const [printingKitchenTicket, setPrintingKitchenTicket] = useState<OrderRecord | null>(null);
   const [busyIncomingOrderId, setBusyIncomingOrderId] = useState<number | null>(null);
   const [autoAcceptModalOpen, setAutoAcceptModalOpen] = useState(false);
 
@@ -442,9 +445,25 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
   }, [showOnlyOverdueUnpaid, overdueUnpaidSummary.count]);
 
   const payingRelatedOrders = useMemo(
-    () => (payingOrder ? findRelatedPayableOrders(payingOrder, allOrders) : []),
-    [payingOrder, allOrders]
+    () =>
+      payingOrder && !payingSingleOrderOnly
+        ? findRelatedPayableOrders(payingOrder, allOrders)
+        : [],
+    [payingOrder, payingSingleOrderOnly, allOrders]
   );
+
+  const detailsRelatedOrders = useMemo(
+    () => (detailsOrder ? findRelatedPayableOrders(detailsOrder, allOrders) : []),
+    [detailsOrder, allOrders]
+  );
+
+  const detailsCombinedDueInr = useMemo(() => {
+    if (!detailsOrder) return 0;
+    return detailsRelatedOrders.reduce(
+      (sum, r) => sum + Math.max(0, Number(r.balanceDueInr) || 0),
+      Math.max(0, Number(detailsOrder.balanceDueInr) || 0)
+    );
+  }, [detailsOrder, detailsRelatedOrders]);
 
   // Track browser audio unlock state so mobile Chrome shows a 1-tap arming prompt only if locked
   useEffect(() => {
@@ -702,6 +721,7 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
     onSuccess: (updated, vars) => {
       invalidateAllOrderViews();
       setPayingOrder(null);
+      setPayingSingleOrderOnly(false);
       if (detailsOrder?.id === updated.id) setDetailsOrder(updated);
       addToast({
         type: 'success',
@@ -749,6 +769,7 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
     onSuccess: (res, vars) => {
       invalidateAllOrderViews();
       setPayingOrder(null);
+      setPayingSingleOrderOnly(false);
       if (detailsOrder) {
         const updatedDetails = res.orders.find((o) => o.id === detailsOrder.id);
         if (updatedDetails) setDetailsOrder(updatedDetails);
@@ -899,20 +920,55 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
     if (
       ord.status === 'served' &&
       getInvoicePayableQrAmount(ord) > 0 &&
+      tenant?.socialLinksJson?.manualBillingUseUpiQr !== false &&
       !isValidUpiId(tenant?.socialLinksJson?.upiId)
     ) {
       addToast({
         type: 'info',
         title: 'UPI ID not set — printing without QR',
         description:
-          'Save your restaurant UPI ID via Pay → UPI QR so Served bills print with a payment QR code.',
+          'Save your restaurant UPI ID in Settings → Billing & ordering so Served bills print with a payment QR code.',
       });
     }
+    setPrintingKitchenTicket(null);
     setPrintingOrder(ord);
     setTimeout(() => {
       window.print();
     }, 60);
   }
+
+  function deriveKdsStageFromStatus(
+    status: OrderRecord['status']
+  ): 'incoming' | 'preparing' | 'ready' {
+    if (status === 'preparing') return 'preparing';
+    if (
+      status === 'ready' ||
+      status === 'served' ||
+      status === 'out_for_delivery' ||
+      status === 'completed'
+    ) {
+      return 'ready';
+    }
+    return 'incoming';
+  }
+
+  function handlePrintKitchenSlip(ord: OrderRecord) {
+    if (ord.status === 'cancelled') return;
+    // Purely local/client-side copy of the KDS ticket — never notifies or alters Kitchen Display
+    setPrintingOrder(null);
+    setPrintingKitchenTicket(ord);
+    setTimeout(() => {
+      window.print();
+    }, 60);
+  }
+
+  useEffect(() => {
+    const handleAfterPrint = () => {
+      setPrintingKitchenTicket(null);
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => window.removeEventListener('afterprint', handleAfterPrint);
+  }, []);
 
   async function handleTestAudioAlert() {
     if (testingAudio) return;
@@ -1696,7 +1752,10 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                                   <div className="mt-1.5">
                                     <button
                                       type="button"
-                                      onClick={() => setPayingOrder(ord)}
+                                      onClick={() => {
+                                        setPayingSingleOrderOnly(false);
+                                        setPayingOrder(ord);
+                                      }}
                                       className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-medium transition-colors"
                                     >
                                       <Wallet className="w-3 h-3" />
@@ -2216,7 +2275,10 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
                           return (
                             <button
                               type="button"
-                              onClick={() => setPayingOrder(ord)}
+                              onClick={() => {
+                                setPayingSingleOrderOnly(false);
+                                setPayingOrder(ord);
+                              }}
                               aria-label={`Collect payment for ${ord.orderNumber}`}
                               data-testid={`mobile-pay-btn-${ord.orderNumber}`}
                               className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shrink-0"
@@ -2251,10 +2313,21 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
           canDelete={canDelete}
           canRefund={canRefund}
           canCollectPayment={canCollectPayment}
+          relatedOrdersCount={detailsRelatedOrders.length}
+          combinedDueInr={detailsCombinedDueInr}
           onClose={() => setDetailsOrder(null)}
-          onCollectPayment={(ord) => setPayingOrder(ord)}
+          onCollectPayment={(ord) => {
+            setPayingSingleOrderOnly(true);
+            setPayingOrder(ord);
+          }}
+          onPayAll={(ord) => {
+            setPayingSingleOrderOnly(false);
+            setPayingOrder(ord);
+          }}
           onRefund={(ord) => openRefundModal(ord)}
           onDelete={(ord) => setDeletingOrder(ord)}
+          onPrintBill={(ord) => handlePrintOrder(ord)}
+          onPrintKitchenSlip={(ord) => handlePrintKitchenSlip(ord)}
           onRestoreItem={(ord, item) =>
             restoreItemMutation.mutate({ orderId: ord.id, itemId: item.id })
           }
@@ -2273,7 +2346,10 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
           submitting={paymentMutation.isPending || combinedPaymentMutation.isPending}
           savingUpiId={saveUpiMutation.isPending}
           canApplyDiscount={canRefund}
-          onClose={() => setPayingOrder(null)}
+          onClose={() => {
+            setPayingOrder(null);
+            setPayingSingleOrderOnly(false);
+          }}
           onSaveUpiId={async (upiId) => {
             await saveUpiMutation.mutateAsync(upiId);
           }}
@@ -2697,17 +2773,25 @@ export function OrdersView({ tenant, userRole, userPermissions }: OrdersViewProp
         />
       </div>
 
-      {/* Dedicated Print-Only Receipt Container (Served with UPI QR & Completed Bills) */}
-      <OrderPrintReceipt
-        order={
-          printingOrder && canPrintOrderInvoice(printingOrder.status)
-            ? printingOrder
-            : detailsOrder && canPrintOrderInvoice(detailsOrder.status)
-            ? detailsOrder
-            : null
-        }
-        tenant={tenant}
-      />
+      {/* Dedicated Print-Only Container: exact KDS Kitchen Slip (when requested) OR Customer Bill */}
+      {printingKitchenTicket ? (
+        <KdsPrintTicket
+          ticket={printingKitchenTicket}
+          stage={deriveKdsStageFromStatus(printingKitchenTicket.status)}
+          tenant={tenant}
+        />
+      ) : (
+        <OrderPrintReceipt
+          order={
+            printingOrder && canPrintOrderInvoice(printingOrder.status)
+              ? printingOrder
+              : detailsOrder && canPrintOrderInvoice(detailsOrder.status)
+              ? detailsOrder
+              : null
+          }
+          tenant={tenant}
+        />
+      )}
     </>
   );
 }

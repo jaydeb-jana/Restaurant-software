@@ -15,7 +15,9 @@ export async function apiFetch<T = unknown>(
   if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
     headers.set('Content-Type', 'application/json');
   }
-  headers.set('x-tenant-id', String(activeTenantId));
+  if (Number.isInteger(activeTenantId) && activeTenantId > 0) {
+    headers.set('x-tenant-id', String(activeTenantId));
+  }
   if (firebaseUser?.idToken) {
     headers.set('Authorization', `Bearer ${firebaseUser.idToken}`);
   }
@@ -64,6 +66,19 @@ export async function apiFetch<T = unknown>(
       );
     } else {
       throw err;
+    }
+  }
+
+  if (res.status === 503 && isSafeRetryable) {
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    try {
+      res = await fetch(url, {
+        credentials: 'include',
+        ...options,
+        headers,
+      });
+    } catch {
+      // Fall through to normal error handling using previous 503 response
     }
   }
 

@@ -20,8 +20,9 @@ interface OrderPrintReceiptProps {
 
 export function OrderPrintReceipt({ order, tenant }: OrderPrintReceiptProps) {
   const payableQrAmount = useMemo(() => getInvoicePayableQrAmount(order), [order]);
+  const manualBillingUseUpiQr = tenant?.socialLinksJson?.manualBillingUseUpiQr !== false;
   const savedUpiId = normalizeUpiId(tenant?.socialLinksJson?.upiId);
-  const hasValidUpi = isValidUpiId(savedUpiId);
+  const hasValidUpi = manualBillingUseUpiQr && isValidUpiId(savedUpiId);
 
   const upiUri = useMemo(() => {
     if (!order || payableQrAmount <= 0 || !hasValidUpi) return null;

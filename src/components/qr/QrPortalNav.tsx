@@ -28,6 +28,7 @@ export function QrPortalBottomNav({
   hasActiveOrder,
   cartCount,
   cartTotalInr,
+  tableLabel,
   showCartBar,
   onOpenCart,
   accentText,
@@ -39,26 +40,58 @@ export function QrPortalBottomNav({
   hasActiveOrder: boolean;
   cartCount: number;
   cartTotalInr: number;
+  tableLabel?: string;
   showCartBar: boolean;
   onOpenCart: () => void;
 }) {
   return (
     <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2">
-      <div className="max-w-lg mx-auto space-y-2 pointer-events-auto">
+      <div className="max-w-lg mx-auto space-y-2.5 pointer-events-auto">
         {showCartBar && cartCount > 0 && (
           <button
             type="button"
             onClick={onOpenCart}
             data-testid="qr-floating-cart-bar"
-            className="w-full h-12 px-4 rounded-2xl shadow-[0_12px_28px_-8px_rgba(15,23,42,0.35)] flex items-center justify-between gap-3 text-sm font-bold active:scale-[0.985] transition-all hover:brightness-105"
-            style={{ backgroundColor: accent, color: accentText }}
+            className="w-full min-h-[60px] px-3.5 py-2.5 rounded-2xl shadow-[0_14px_34px_-10px_rgba(15,23,42,0.45)] ring-1 ring-white/15 flex items-center justify-between gap-3 text-left active:scale-[0.985] transition-all hover:brightness-105"
+            style={{
+              backgroundColor: accent,
+              color: accentText,
+              backgroundImage:
+                'linear-gradient(135deg, rgba(255,255,255,0.12) 0%, rgba(0,0,0,0.06) 100%)',
+            }}
           >
-            <span className="font-mono-num">
-              {cartCount} {cartCount === 1 ? 'item' : 'items'}
-            </span>
-            <span className="inline-flex items-center gap-1 font-mono-num">
-              <span>View Cart · {formatInr(cartTotalInr)}</span>
-              <ChevronRight className="w-4 h-4 shrink-0" />
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white/18 backdrop-blur-xs flex items-center justify-center shrink-0 ring-1 ring-white/20">
+                <ShoppingBag className="w-[18px] h-[18px]" strokeWidth={2.2} />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <div className="flex items-center gap-1.5 text-[14px] font-extrabold tracking-tight tabular-nums">
+                  <span>
+                    {cartCount} {cartCount === 1 ? 'Item' : 'Items'}
+                  </span>
+                  <span className="opacity-55">•</span>
+                  <span>{formatInr(cartTotalInr)}</span>
+                </div>
+                <div className="text-[11px] font-medium opacity-85 truncate mt-0.5">
+                  {tableLabel ? tableLabel : 'Tap to review & place order'}
+                </div>
+              </div>
+            </div>
+
+            <span
+              className={`inline-flex items-center gap-1 h-9 px-3.5 rounded-xl text-[12px] font-extrabold tracking-tight shadow-xs shrink-0 ${
+                accentText.toLowerCase() === '#ffffff' || accentText.toLowerCase() === '#fff'
+                  ? 'bg-white'
+                  : 'bg-stone-900 text-white'
+              }`}
+              style={
+                accentText.toLowerCase() === '#ffffff' || accentText.toLowerCase() === '#fff'
+                  ? { color: accent }
+                  : undefined
+              }
+            >
+              <span>View Cart</span>
+              <ChevronRight className="w-3.5 h-3.5 -mr-0.5" strokeWidth={2.6} />
             </span>
           </button>
         )}

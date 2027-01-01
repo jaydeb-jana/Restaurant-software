@@ -10,6 +10,7 @@ import {
   UtensilsCrossed,
   IndianRupee,
   User,
+  MapPin,
 } from 'lucide-react';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
@@ -38,7 +39,6 @@ import { getCustomerDeviceHeaders } from '../lib/device-info';
 import { getReadableTextOnHex, sanitizeBrandHex } from '../lib/restaurant-website';
 import { useAppStore } from '../store/useAppStore';
 import {
-  DietaryMark,
   DishImage,
   ModalDialog,
 } from '../components/ui/Primitives';
@@ -123,6 +123,36 @@ function getBrandInitials(name: string): string {
   if (parts.length === 0) return 'R';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function FssaiDietDot({ type, className = '' }: { type: string; className?: string }) {
+  const isNonVeg = type === 'non_veg' || type === 'egg';
+  const label = isNonVeg ? 'Non-Veg' : 'Veg';
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={`w-[15px] h-[15px] rounded-[4px] border-[1.5px] inline-flex items-center justify-center shrink-0 bg-white dark:bg-stone-950 ${
+        isNonVeg
+          ? 'border-red-600 dark:border-red-500'
+          : 'border-emerald-600 dark:border-emerald-500'
+      } ${className}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`w-[7px] h-[7px] rounded-full ${
+          isNonVeg
+            ? 'bg-red-600 dark:bg-red-500'
+            : 'bg-emerald-600 dark:bg-emerald-500'
+        }`}
+      />
+    </span>
+  );
+}
+
+function compactPriceRange(display: string): string {
+  return display.replace(/\s*–\s*/g, '–');
 }
 
 export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {}) {
@@ -1109,12 +1139,29 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             )}
 
             <div className="min-w-0 flex-1">
-              <h1 className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 truncate leading-tight">
+              <h1 className="font-display text-[17px] sm:text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 truncate leading-tight">
                 {data.tenant.name}
               </h1>
-              <p className="text-xs text-stone-600 dark:text-stone-400 truncate mt-0.5">
-                {heroMeta.eyebrow || guestSubtitle || data.branch.name}
-              </p>
+              {heroMeta.eyebrow ? (
+                <div
+                  data-testid="qr-table-area-badge"
+                  className="inline-flex items-center gap-1 mt-1 max-w-full px-2.5 py-0.5 rounded-full bg-white/95 dark:bg-[#1A212A] border shadow-[0_1px_3px_rgba(15,23,42,0.06)]"
+                  style={{ borderColor: `${accent}45` }}
+                >
+                  <MapPin
+                    className="w-3 h-3 shrink-0"
+                    style={{ color: accent }}
+                    strokeWidth={2.4}
+                  />
+                  <span className="text-[11.5px] font-bold tracking-[-0.01em] text-stone-900 dark:text-stone-100 truncate">
+                    {heroMeta.eyebrow}
+                  </span>
+                </div>
+              ) : (
+                <p className="text-xs font-medium text-stone-600 dark:text-stone-400 truncate mt-0.5">
+                  {guestSubtitle || data.branch.name}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1187,93 +1234,160 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 )}
               </div>
 
-              <div className="flex items-center gap-2.5">
-                <div className="relative flex-1 min-w-0">
-                  <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search dishes..."
-                    aria-label="Search dishes"
-                    className="w-full h-11 pl-10 pr-9 rounded-2xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      aria-label="Clear search"
-                      onClick={() => setSearchQuery('')}
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 absolute right-2 top-1/2 -translate-y-1/2"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+              {/* Full-width Search Input */}
+              <div className="relative">
+                <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search dishes, biryani, dosa..."
+                  aria-label="Search dishes"
+                  className="w-full h-11 pl-10 pr-9 rounded-2xl border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:bg-white dark:focus:bg-stone-900 focus:border-stone-400 dark:focus:border-stone-500 transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery('')}
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-stone-400 hover:bg-stone-200/70 dark:hover:bg-stone-800 absolute right-2 top-1/2 -translate-y-1/2"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
 
+              {/* Dedicated Dietary Filter Row (All · Veg · Non-Veg) */}
+              <div
+                role="group"
+                aria-label="Dietary preference"
+                className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-stone-100/90 dark:bg-stone-900/90 border border-stone-200/70 dark:border-stone-800"
+              >
+                <button
+                  type="button"
+                  onClick={() => setDietFilter('all')}
+                  aria-pressed={dietFilter === 'all'}
+                  data-testid="qr-all-diet-filter-btn"
+                  className={`h-9 rounded-xl text-xs font-bold inline-flex items-center justify-center transition-all ${
+                    dietFilter === 'all'
+                      ? 'bg-white dark:bg-[#1E2630] text-stone-900 dark:text-stone-100 shadow-[0_1px_4px_rgba(15,23,42,0.1)] ring-1 ring-stone-200/80 dark:ring-stone-700'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                  }`}
+                >
+                  All
+                </button>
                 <button
                   type="button"
                   onClick={() => setDietFilter((prev) => (prev === 'veg' ? 'all' : 'veg'))}
                   aria-pressed={dietFilter === 'veg'}
                   data-testid="qr-veg-filter-btn"
-                  className={`h-11 px-3.5 rounded-2xl border inline-flex items-center gap-2 text-xs font-bold shrink-0 transition-all ${
+                  className={`h-9 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
                     dietFilter === 'veg'
-                      ? 'bg-emerald-50 border-emerald-500 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-500 dark:text-emerald-300'
-                      : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50 dark:bg-stone-900 dark:border-stone-700 dark:text-stone-200'
+                      ? 'bg-emerald-600 text-white shadow-[0_2px_8px_-2px_rgba(5,150,105,0.45)]'
+                      : 'text-stone-700 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-800/70'
                   }`}
                 >
                   <span
                     aria-hidden="true"
-                    className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0"
-                  />
+                    className={`w-3.5 h-3.5 rounded-[4px] border-[1.5px] inline-flex items-center justify-center shrink-0 ${
+                      dietFilter === 'veg'
+                        ? 'border-white/90 bg-white'
+                        : 'border-emerald-600 bg-white dark:bg-stone-950'
+                    }`}
+                  >
+                    <span className="w-[6px] h-[6px] rounded-full bg-emerald-600" />
+                  </span>
                   <span>Veg</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDietFilter((prev) => (prev === 'non_veg' ? 'all' : 'non_veg'))}
+                  aria-pressed={dietFilter === 'non_veg'}
+                  data-testid="qr-nonveg-filter-btn"
+                  className={`h-9 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                    dietFilter === 'non_veg'
+                      ? 'bg-red-600 text-white shadow-[0_2px_8px_-2px_rgba(220,38,38,0.45)]'
+                      : 'text-stone-700 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-800/70'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-3.5 h-3.5 rounded-[4px] border-[1.5px] inline-flex items-center justify-center shrink-0 ${
+                      dietFilter === 'non_veg'
+                        ? 'border-white/90 bg-white'
+                        : 'border-red-600 bg-white dark:bg-stone-950'
+                    }`}
+                  >
+                    <span className="w-[6px] h-[6px] rounded-full bg-red-600" />
+                  </span>
+                  <span>Non-Veg</span>
                 </button>
               </div>
 
-              {/* Horizontal Category Buttons */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-0.5 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <button
-                  type="button"
-                  onClick={() => setCatFilter('all')}
-                  className={`h-9 px-4 rounded-xl border text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
-                    catFilter === 'all'
-                      ? ''
-                      : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
-                  }`}
-                  style={
-                    catFilter === 'all'
-                      ? {
-                          backgroundColor: accent,
-                          borderColor: accent,
-                          color: accentText,
-                        }
-                      : undefined
-                  }
-                >
-                  All
-                </button>
+              {/* Polished Category Filter Strip */}
+              <div className="pt-2.5 border-t border-stone-100 dark:border-stone-800/80 flex items-center gap-2 overflow-x-auto pb-0.5 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {(() => {
+                  const totalItemsCount = (data.menuItems || []).length;
+                  const activeAll = catFilter === 'all';
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setCatFilter('all')}
+                      className={`h-9 px-3.5 rounded-xl border text-xs font-bold shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 transition-all ${
+                        activeAll
+                          ? 'shadow-[0_3px_10px_-3px_rgba(15,23,42,0.3)] border-transparent'
+                          : 'bg-white dark:bg-stone-900 border-stone-200/90 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:border-stone-300 dark:hover:border-stone-600 hover:bg-stone-50 dark:hover:bg-stone-800'
+                      }`}
+                      style={
+                        activeAll
+                          ? { backgroundColor: accent, color: accentText }
+                          : undefined
+                      }
+                    >
+                      <span>All Dishes</span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
+                          activeAll
+                            ? 'bg-white/20'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400'
+                        }`}
+                      >
+                        {totalItemsCount}
+                      </span>
+                    </button>
+                  );
+                })()}
                 {data.categories.map((cat) => {
                   const active = catFilter === cat.id;
+                  const count = (data.menuItems || []).filter((m) => m.categoryId === cat.id).length;
                   return (
                     <button
                       key={cat.id}
                       type="button"
                       onClick={() => setCatFilter(cat.id)}
-                      className={`h-9 px-4 rounded-xl border text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
+                      className={`h-9 px-3.5 rounded-xl border text-xs font-bold shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 transition-all ${
                         active
-                          ? ''
-                          : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
+                          ? 'shadow-[0_3px_10px_-3px_rgba(15,23,42,0.3)] border-transparent'
+                          : 'bg-white dark:bg-stone-900 border-stone-200/90 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:border-stone-300 dark:hover:border-stone-600 hover:bg-stone-50 dark:hover:bg-stone-800'
                       }`}
                       style={
                         active
-                          ? {
-                              backgroundColor: accent,
-                              borderColor: accent,
-                              color: accentText,
-                            }
+                          ? { backgroundColor: accent, color: accentText }
                           : undefined
                       }
                     >
-                      {cat.name}
+                      <span>{cat.name}</span>
+                      {count > 0 && (
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
+                            active
+                              ? 'bg-white/20'
+                              : 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -1311,7 +1425,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                   return (
                     <article
                       key={item.id}
-                      className={`bg-white dark:bg-[#171D24] rounded-2xl border border-stone-200/80 dark:border-stone-800 p-3 flex gap-3.5 shadow-[0_4px_16px_-10px_rgba(15,23,42,0.09)] transition-shadow hover:shadow-[0_8px_22px_-12px_rgba(15,23,42,0.16)] ${
+                      className={`bg-white dark:bg-[#171D24] rounded-2xl border border-stone-200/80 dark:border-stone-800 p-3.5 flex items-stretch gap-3.5 shadow-[0_4px_18px_-12px_rgba(15,23,42,0.12)] transition-all hover:shadow-[0_10px_26px_-14px_rgba(15,23,42,0.2)] hover:border-stone-300/90 dark:hover:border-stone-700 ${
                         available ? '' : 'opacity-65'
                       }`}
                     >
@@ -1319,7 +1433,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                         type="button"
                         disabled={!available}
                         onClick={() => handleOpenItem(item)}
-                        className="w-24 h-24 sm:w-[100px] sm:h-[100px] rounded-2xl overflow-hidden bg-[#F5F1EB] dark:bg-stone-800 shrink-0 focus:outline-none"
+                        className="w-[96px] h-[96px] sm:w-[104px] sm:h-[104px] rounded-2xl overflow-hidden bg-[#F5F1EB] dark:bg-stone-800 ring-1 ring-black/5 dark:ring-white/10 shrink-0 focus:outline-none self-center"
                       >
                         <DishImage
                           src={item.imageUrl}
@@ -1329,41 +1443,41 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                       </button>
 
                       <div className="min-w-0 flex-1 flex flex-col justify-between py-0.5">
-                        <div>
-                          <div className="flex items-start gap-1.5">
-                            <DietaryMark type={item.dietaryType} />
-                            <h3 className="text-[14.5px] font-bold text-stone-900 dark:text-stone-100 leading-snug line-clamp-2">
+                        <div className="space-y-1">
+                          <div className="flex items-start gap-2">
+                            <FssaiDietDot type={item.dietaryType} className="mt-[2.5px]" />
+                            <h3 className="text-[14.5px] font-bold text-stone-900 dark:text-stone-100 leading-[1.3] tracking-[-0.01em] line-clamp-2">
                               {item.name}
                             </h3>
                           </div>
                           {hasCustomOptions && available && (
-                            <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                            <p className="pl-[23px] text-[11px] font-medium text-stone-500 dark:text-stone-400">
                               {(item.variantsJson || []).length > 0
                                 ? `${item.variantsJson.length} ${
-                                    item.variantsJson.length === 1 ? 'option' : 'options'
+                                    item.variantsJson.length === 1 ? 'portion option' : 'options'
                                   }`
                                 : 'Customizable'}
                             </p>
                           )}
                           {!available && (
-                            <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 mt-1 capitalize">
+                            <p className="pl-[23px] text-[11px] font-semibold text-rose-600 dark:text-rose-400 capitalize">
                               {item.availabilityStatus.replace(/_/g, ' ')}
                             </p>
                           )}
                         </div>
 
-                        <div className="flex items-end justify-between gap-2 mt-2">
-                          <div className="flex items-baseline gap-1.5 flex-wrap">
-                            <span className="font-mono-num text-[15px] font-extrabold text-stone-900 dark:text-stone-100">
-                              {cardPricing.sellingDisplay}
+                        <div className="flex items-center justify-between gap-2 pt-2.5">
+                          <div className="min-w-0 flex items-baseline gap-1.5 flex-wrap">
+                            <span className="text-[15px] font-extrabold text-stone-900 dark:text-stone-100 tabular-nums tracking-[-0.015em] whitespace-nowrap">
+                              {compactPriceRange(cardPricing.sellingDisplay)}
                             </span>
                             {cardPricing.hasOffer && cardPricing.originalDisplay && (
-                              <span className="font-mono-num text-[11px] text-stone-400 line-through">
-                                {cardPricing.originalDisplay}
+                              <span className="text-[11px] text-stone-400 line-through tabular-nums whitespace-nowrap">
+                                {compactPriceRange(cardPricing.originalDisplay)}
                               </span>
                             )}
                             {cardPricing.hasOffer && cardPricing.maxDiscountPercent > 0 && (
-                              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                                 {cardPricing.maxDiscountPercent}% OFF
                               </span>
                             )}
@@ -1372,7 +1486,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                           {available && (
                             qtyInCart > 0 && !hasCustomOptions ? (
                               <div
-                                className="inline-flex items-center h-9 rounded-xl overflow-hidden shadow-xs shrink-0"
+                                className="inline-flex items-center h-9 rounded-xl overflow-hidden shadow-[0_3px_10px_-3px_rgba(15,23,42,0.3)] shrink-0"
                                 style={{ backgroundColor: accent, color: accentText }}
                               >
                                 <button
@@ -1383,7 +1497,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                                 >
                                   <Minus className="w-3.5 h-3.5" strokeWidth={2.5} />
                                 </button>
-                                <span className="font-mono-num text-xs font-extrabold min-w-[20px] text-center">
+                                <span className="text-xs font-extrabold tabular-nums min-w-[22px] text-center">
                                   {qtyInCart}
                                 </span>
                                 <button
@@ -1400,11 +1514,15 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                                 type="button"
                                 aria-label={`Add ${item.name}`}
                                 onClick={() => addItemDirect(item)}
-                                className="h-9 px-3.5 rounded-xl border text-xs font-extrabold uppercase tracking-wide inline-flex items-center gap-1 shrink-0 active:scale-[0.97] transition-all bg-white dark:bg-stone-900 hover:brightness-95"
-                                style={{ borderColor: `${accent}88`, color: accent }}
+                                className="h-9 px-3.5 rounded-xl border text-[11.5px] font-extrabold uppercase tracking-wide inline-flex items-center justify-center gap-1 shrink-0 active:scale-[0.97] transition-all bg-white dark:bg-stone-900 shadow-[0_1px_3px_rgba(15,23,42,0.05)] hover:brightness-95"
+                                style={{
+                                  borderColor: `${accent}70`,
+                                  color: accent,
+                                  backgroundColor: `${accent}08`,
+                                }}
                               >
                                 <span>{qtyInCart > 0 ? `Add (${qtyInCart})` : 'Add'}</span>
-                                <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                <Plus className="w-3.5 h-3.5" strokeWidth={2.6} />
                               </button>
                             )
                           )}
@@ -1497,6 +1615,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         hasActiveOrder={Boolean(activeOrder && activeOrder.status !== 'completed' && activeOrder.status !== 'cancelled')}
         cartCount={cartCount}
         cartTotalInr={pricing.totalInr}
+        tableLabel={heroMeta.eyebrow || undefined}
         showCartBar={!cartOpen && !accountModalOpen && !customItem}
         onOpenCart={() => {
           setGoogleAuthError('');

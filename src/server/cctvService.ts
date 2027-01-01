@@ -293,6 +293,9 @@ export async function validateSafeStreamTarget(rawUrl: string): Promise<{
 function humanizeFfmpegError(stderr: string, isPrivateLan: boolean, host: string): string {
   const lower = (stderr || '').toLowerCase();
 
+  if (lower.includes('enoent') && (lower.includes('ffprobe') || lower.includes('ffmpeg'))) {
+    return 'FFmpeg / FFprobe is not installed on this server yet. Install FFmpeg (or use a direct public HTTPS .m3u8 HLS URL) to test live RTSP cameras.';
+  }
   if (lower.includes('401') || lower.includes('unauthorized') || lower.includes('authorization failed')) {
     return 'Authentication failed (401 Unauthorized). Check the camera username and password.';
   }

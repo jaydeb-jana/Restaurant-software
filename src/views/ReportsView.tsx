@@ -7,6 +7,7 @@ import {
   ArrowUp,
   BookOpen,
   Building2,
+  ChevronDown,
   ChevronRight,
   CreditCard,
   FileSpreadsheet,
@@ -94,24 +95,28 @@ const CATEGORY_ICONS: Record<string, React.ComponentType<{ className?: string }>
 const QUICK_CHAT_PROMPTS = [
   {
     id: 'compare',
+    icon: TrendingUp,
     title: 'Sales vs Purchase & Profit',
     prompt: 'I need sale purchase report for this year also need profit this year',
     hint: 'Direct live report with sales, purchase & profit',
   },
   {
     id: 'gstr1',
+    icon: ReceiptIndianRupee,
     title: 'GSTR-1 This Month',
     prompt: 'Generate GSTR-1 report for this month',
     hint: 'Tax summary and GST-ready invoice breakdown',
   },
   {
     id: 'combined_items',
+    icon: ShoppingCart,
     title: 'Item Sale & Purchase Mix',
     prompt: 'product wise sale and purchase report for this month',
     hint: 'Compare sold menu items and purchased stock',
   },
   {
     id: 'advice',
+    icon: Sparkles,
     title: 'Reduce Food Cost Tips',
     prompt: 'রেস্টুরেন্টের food cost কমানোর ৫টি বাস্তব উপায় বলো',
     hint: 'Normal chat advice in Bengali or English',
@@ -124,15 +129,23 @@ const VOICE_LANGS = [
   { code: 'hi-IN', label: 'हिन्दी' },
 ];
 
+interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
+  0: { transcript: string };
+}
+
 interface SpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
-  onresult: ((event: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onresult:
+    | ((event: { resultIndex?: number; results: ArrayLike<SpeechRecognitionResultLike> }) => void)
+    | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
 
 function formatDisplayType(type: ReportDefinition['displayType']): string {
@@ -207,6 +220,12 @@ export const ReportsView: React.FC<{
   const [voiceLang, setVoiceLang] = useState('en-IN');
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceBaseTextRef = useRef('');
+  const voiceLastCombinedRef = useRef('');
+  const voiceCancelledRef = useRef(false);
+  const voiceHadErrorRef = useRef(false);
+  const voiceRestartCountRef = useRef(0);
+  const voiceRestartTimerRef = useRef<number | null>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
@@ -241,6 +260,23 @@ export const ReportsView: React.FC<{
       document.body.style.overflow = prev;
     };
   }, [topTab]);
+
+  useEffect(() => {
+    return () => {
+      voiceCancelledRef.current = true;
+      if (voiceRestartTimerRef.current !== null) {
+        window.clearTimeout(voiceRestartTimerRef.current);
+        voiceRestartTimerRef.current = null;
+      }
+      try {
+        recognitionRef.current?.abort?.();
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore cleanup errors
+      }
+      recognitionRef.current = null;
+    };
+  }, []);
 
   const { data: catalogueData, isLoading: catalogueLoading } = useQuery({
     queryKey: ['reports-catalogue'],
@@ -495,6 +531,22 @@ export const ReportsView: React.FC<{
     const text = (customPrompt ?? promptInput).trim();
     if (!text || aiLoading) return;
 
+    if (recognitionRef.current || voiceRestartTimerRef.current !== null) {
+      voiceCancelledRef.current = true;
+      if (voiceRestartTimerRef.current !== null) {
+        window.clearTimeout(voiceRestartTimerRef.current);
+        voiceRestartTimerRef.current = null;
+      }
+      try {
+        recognitionRef.current?.abort?.();
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      recognitionRef.current = null;
+      setListening(false);
+    }
+
     const outgoingCtx = seedContextReport
       ? {
           reportId: seedContextReport.id,
@@ -565,10 +617,124 @@ export const ReportsView: React.FC<{
     }
   };
 
-  const toggleVoice = () => {
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
+  const stopVoice = () => {
+    voiceCancelledRef.current = true;
+    if (voiceRestartTimerRef.current !== null) {
+      window.clearTimeout(voiceRestartTimerRef.current);
+      voiceRestartTimerRef.current = null;
+    }
+    const active = recognitionRef.current;
+    recognitionRef.current = null;
+    if (active) {
+      try {
+        active.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
+    setListening(false);
+  };
+
+  const startRecognitionSession = (SpeechRec: new () => SpeechRecognitionLike, lang: string) => {
+    const rec = new SpeechRec();
+    rec.lang = lang;
+    rec.interimResults = true;
+    rec.continuous = true;
+
+    let sessionFinalText = '';
+
+    rec.onresult = (event) => {
+      if (voiceCancelledRef.current) return;
+      voiceRestartCountRef.current = 0;
+      let finalText = '';
+      let interimText = '';
+      for (let i = 0; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        const chunk = (result?.[0]?.transcript || '').trim();
+        if (!chunk) continue;
+        if (result.isFinal) {
+          finalText = finalText ? `${finalText} ${chunk}` : chunk;
+        } else {
+          interimText = interimText ? `${interimText} ${chunk}` : chunk;
+        }
+      }
+      sessionFinalText = finalText;
+      const combined = [voiceBaseTextRef.current, finalText, interimText]
+        .filter(Boolean)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trimStart();
+      voiceLastCombinedRef.current = combined;
+      setPromptInput(combined);
+    };
+
+    rec.onerror = (event) => {
+      const code = event.error || '';
+      if (code === 'no-speech' || code === 'aborted') {
+        return;
+      }
+      voiceHadErrorRef.current = true;
+      voiceCancelledRef.current = true;
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        addToast({
+          type: 'error',
+          title: 'Microphone blocked — allow mic in browser site settings (lock icon)',
+        });
+      } else if (code === 'audio-capture') {
+        addToast({ type: 'error', title: 'No microphone detected on this device' });
+      } else if (code === 'network') {
+        addToast({ type: 'error', title: 'Voice recognition needs an active internet connection' });
+      } else {
+        addToast({ type: 'error', title: 'Voice input stopped. Please try again.' });
+      }
+      recognitionRef.current = null;
       setListening(false);
+    };
+
+    rec.onend = () => {
+      recognitionRef.current = null;
+      if (sessionFinalText) {
+        voiceBaseTextRef.current = [voiceBaseTextRef.current, sessionFinalText]
+          .filter(Boolean)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+      } else if (voiceLastCombinedRef.current) {
+        voiceBaseTextRef.current = voiceLastCombinedRef.current.trim();
+      }
+
+      if (
+        !voiceCancelledRef.current &&
+        !voiceHadErrorRef.current &&
+        voiceRestartCountRef.current < 2
+      ) {
+        voiceRestartCountRef.current += 1;
+        voiceRestartTimerRef.current = window.setTimeout(() => {
+          voiceRestartTimerRef.current = null;
+          if (!voiceCancelledRef.current && !voiceHadErrorRef.current) {
+            startRecognitionSession(SpeechRec, lang);
+          }
+        }, 160);
+        return;
+      }
+      setListening(false);
+    };
+
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      setListening(true);
+    } catch {
+      recognitionRef.current = null;
+      voiceHadErrorRef.current = true;
+      setListening(false);
+      addToast({ type: 'error', title: 'Could not start microphone. Please tap again.' });
+    }
+  };
+
+  const toggleVoice = () => {
+    if (listening && (recognitionRef.current || voiceRestartTimerRef.current !== null)) {
+      stopVoice();
       return;
     }
     const win = window as unknown as {
@@ -577,24 +743,20 @@ export const ReportsView: React.FC<{
     };
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      addToast({ type: 'error', title: 'Voice input not supported in this browser' });
+      addToast({
+        type: 'error',
+        title: 'Voice input not supported in this browser. Try Chrome or Edge.',
+      });
       return;
     }
-    const rec = new SpeechRec();
-    rec.lang = voiceLang;
-    rec.interimResults = false;
-    rec.continuous = false;
-    rec.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript;
-      if (transcript) {
-        setPromptInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      }
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-    setListening(true);
-    rec.start();
+
+    voiceCancelledRef.current = false;
+    voiceHadErrorRef.current = false;
+    voiceRestartCountRef.current = 0;
+    voiceBaseTextRef.current = promptInput.trim();
+    voiceLastCombinedRef.current = voiceBaseTextRef.current;
+
+    startRecognitionSession(SpeechRec, voiceLang);
   };
 
   const activeDef = activeReportId ? reportById.get(activeReportId) : null;
@@ -641,117 +803,21 @@ export const ReportsView: React.FC<{
 
       {/* VIEW 1: ACTIVE REPORT VIEWER (opened from either System Reports or Custom Reports) */}
       {isViewingReport ? (
-        <div className="bg-white dark:bg-[#181F26] border border-stone-200/80 dark:border-stone-800 rounded-2xl overflow-hidden">
-          {/* Viewer Breadcrumb + Actions */}
-          <div className="px-4 py-3 border-b border-stone-200/80 dark:border-stone-800 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={handleCloseViewer}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>All Reports</span>
-              </button>
-
-              <div className="min-w-0">
-                <div className="text-xs text-stone-500 dark:text-stone-400 truncate">
-                  {activeCustom
-                    ? 'Custom Report'
-                    : activeCat?.label || 'System Report'}
-                </div>
-                <h2 className="text-sm sm:text-base font-semibold text-stone-900 dark:text-stone-100 truncate">
-                  {activeCustom?.title || activeDef?.title || viewerReport?.title || 'Report'}
-                </h2>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={preset}
-                onChange={(e) => {
-                  const next = e.target.value as ReportDatePreset;
-                  setPreset(next);
-                  if (next !== 'custom') {
-                    void runReport({ preset: next });
-                  }
-                }}
-                aria-label="Date range"
-                className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#141A21] text-xs font-medium text-stone-800 dark:text-stone-100"
-              >
-                {DATE_PRESETS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-
-              {preset === 'custom' && (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#141A21] text-xs text-stone-800 dark:text-stone-100"
-                  />
-                  <span className="text-xs text-stone-400">–</span>
-                  <input
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#141A21] text-xs text-stone-800 dark:text-stone-100"
-                  />
-                </div>
-              )}
-
-              {branches.length > 1 && (
-                <select
-                  value={branchId === null ? '' : String(branchId)}
-                  onChange={(e) => {
-                    const next = e.target.value ? Number(e.target.value) : null;
-                    setBranchId(next);
-                    void runReport({ branchId: next });
-                  }}
-                  aria-label="Branch"
-                  className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#141A21] text-xs font-medium text-stone-800 dark:text-stone-100"
-                >
-                  <option value="">All Branches</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={String(b.id)}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs text-stone-700 dark:text-stone-300 cursor-pointer whitespace-nowrap shrink-0">
-                <input
-                  type="checkbox"
-                  checked={compareWithPrevious}
-                  onChange={(e) => {
-                    setCompareWithPrevious(e.target.checked);
-                    void runReport({ compareWithPrevious: e.target.checked });
-                  }}
-                  className="accent-amber-700"
-                />
-                <span>Compare</span>
-              </label>
-
-              <button
-                type="button"
-                onClick={() => void runReport()}
-                disabled={viewerLoading}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 dark:bg-amber-700 hover:bg-stone-800 dark:hover:bg-amber-800 text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${viewerLoading ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
-              </button>
-            </div>
+        <div className="space-y-3 min-w-0">
+          <div>
+            <button
+              type="button"
+              onClick={handleCloseViewer}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>All Reports</span>
+            </button>
           </div>
 
-          <div className="p-3 sm:p-5 bg-[#F8F7F4] dark:bg-[#0F1419]">
+          <div className="min-w-0">
             {viewerLoading && !viewerReport ? (
-              <div className="py-20 flex flex-col items-center justify-center gap-2 text-sm text-stone-500 dark:text-stone-400">
+              <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26] py-20 flex flex-col items-center justify-center gap-2 text-sm text-stone-500 dark:text-stone-400">
                 <Loader2 className="w-6 h-6 animate-spin text-amber-700" />
                 <span>Loading report data...</span>
               </div>
@@ -763,10 +829,6 @@ export const ReportsView: React.FC<{
               <ReportResultCard
                 report={viewerReport}
                 onAskAi={(prompt, rep) => void handleAskAi(prompt, rep)}
-                onSaveCustom={(rep) => {
-                  setBuilderSeed(rep);
-                  setBuilderOpen(true);
-                }}
               />
             ) : null}
           </div>
@@ -804,7 +866,7 @@ export const ReportsView: React.FC<{
                 className="inline-flex items-center gap-1.5 h-10 px-3.5 sm:px-4 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
-                <span>AI Chat</span>
+                <span>Restocraft Business Ai</span>
               </button>
             </div>
           </div>
@@ -1053,18 +1115,18 @@ export const ReportsView: React.FC<{
               <button
                 type="button"
                 onClick={() => setTopTab('catalogue')}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shrink-0 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:px-2.5 sm:py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap shrink-0 transition-colors"
                 aria-label="Back to Reports"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">Reports</span>
+                <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                <span className="hidden sm:inline">Reports</span>
               </button>
               <div className="flex items-center gap-1.5 min-w-0">
                 <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center shrink-0">
                   <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
                 </div>
-                <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
-                  AI Chat
+                <span className="text-[13px] sm:text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                  Restocraft Business Ai
                 </span>
               </div>
             </div>
@@ -1073,14 +1135,15 @@ export const ReportsView: React.FC<{
               <button
                 type="button"
                 onClick={() => setSessionsOpen((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl border text-xs font-medium whitespace-nowrap transition-colors ${
                   sessionsOpen
                     ? 'border-amber-600/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
                     : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
                 }`}
+                aria-label="Chat history"
               >
                 <History className="w-3.5 h-3.5 shrink-0" />
-                <span>History</span>
+                <span className="hidden sm:inline">History</span>
                 {sessions.length > 0 && (
                   <span className="text-[11px] opacity-75 tabular-nums">({sessions.length})</span>
                 )}
@@ -1098,19 +1161,22 @@ export const ReportsView: React.FC<{
 
           {/* Body: Optional History Sidebar + Message Feed + Pinned Composer */}
           <div className="flex-1 flex min-h-0 min-w-0 relative overflow-hidden">
-            {/* Backdrop for mobile History drawer */}
+            {/* Backdrop for mobile History bottom sheet (stays below top header) */}
             {sessionsOpen && (
               <div
-                className="md:hidden fixed inset-0 z-[45] bg-stone-950/35 backdrop-blur-[1px]"
+                className="md:hidden absolute inset-0 z-20 bg-stone-950/30 backdrop-blur-[1px]"
                 onClick={() => setSessionsOpen(false)}
                 aria-hidden="true"
               />
             )}
 
-            {/* Saved Chats Drawer (Today / Last 7 Days / Earlier) */}
+            {/* Saved Chats Drawer (Bottom sheet on mobile, sidebar on desktop) */}
             {sessionsOpen && (
-              <aside className="fixed inset-y-0 left-0 z-50 md:static md:z-auto w-72 max-w-[82vw] md:w-72 border-r border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-[#141A21] shadow-2xl md:shadow-none flex flex-col shrink-0">
-                <div className="shrink-0 p-3 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-2">
+              <aside className="absolute inset-x-0 bottom-0 z-30 max-h-[75%] rounded-t-2xl border-t md:static md:inset-auto md:z-auto md:w-72 md:max-h-none md:rounded-none md:border-t-0 md:border-r border-stone-200 dark:border-stone-800 bg-white md:bg-stone-50 dark:bg-[#181F26] md:dark:bg-[#141A21] shadow-[0_-10px_30px_rgba(0,0,0,0.12)] md:shadow-none flex flex-col shrink-0">
+                <div className="md:hidden shrink-0 flex justify-center pt-2.5 pb-0.5">
+                  <div className="w-10 h-1 rounded-full bg-stone-300 dark:bg-stone-700" />
+                </div>
+                <div className="shrink-0 px-3.5 py-2.5 md:p-3 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-stone-800 dark:text-stone-100">
                     Chat History
                   </span>
@@ -1135,7 +1201,7 @@ export const ReportsView: React.FC<{
                   </button>
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto px-2.5 pb-4 space-y-4">
+                <div className="flex-1 min-h-0 overflow-y-auto px-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4">
                   {sessions.length === 0 ? (
                     <p className="text-xs text-stone-400 px-2 py-4 text-center">
                       No previous chats yet.
@@ -1175,36 +1241,47 @@ export const ReportsView: React.FC<{
               {/* Scrollable Message Area */}
               <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 space-y-4">
                 {messages.length === 0 ? (
-                  <div className="min-h-full flex flex-col items-center justify-center py-6">
-                    <div className="w-full max-w-xl space-y-5 text-center">
-                      <div className="w-11 h-11 rounded-2xl bg-amber-100/80 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 flex items-center justify-center mx-auto">
-                        <Sparkles className="w-5 h-5 text-amber-700 dark:text-amber-400" />
-                      </div>
-                      <div className="space-y-1.5 px-2">
-                        <h3 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-100">
-                          How can I help today?
-                        </h3>
-                        <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 max-w-md mx-auto">
-                          Chat normally in English, বাংলা, or हिन्दी — or ask directly for any live report.
-                        </p>
+                  <div className="min-h-full flex flex-col items-center justify-center py-4 sm:py-6">
+                    <div className="w-full max-w-xl space-y-5">
+                      <div className="text-center space-y-3">
+                        <div className="w-12 h-12 rounded-2xl bg-amber-100/90 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/70 flex items-center justify-center mx-auto shadow-xs">
+                          <Sparkles className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                        </div>
+                        <div className="space-y-1.5 px-2">
+                          <h3 className="font-display text-[22px] sm:text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
+                            How can I help today?
+                          </h3>
+                          <p className="text-[13px] sm:text-sm text-stone-500 dark:text-stone-400 max-w-md mx-auto leading-relaxed">
+                            Ask business questions or pull live reports in English, বাংলা, or हिन्दी.
+                          </p>
+                        </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
-                        {QUICK_CHAT_PROMPTS.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => void handleAskAi(item.prompt)}
-                            className="p-3.5 rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] hover:border-amber-600/70 transition-colors space-y-1 min-w-0"
-                          >
-                            <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-                              {item.title}
-                            </div>
-                            <div className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
-                              {item.hint}
-                            </div>
-                          </button>
-                        ))}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {QUICK_CHAT_PROMPTS.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => void handleAskAi(item.prompt)}
+                              className="group w-full text-left flex items-center gap-3 p-3.5 rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#181F26] shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-amber-500/70 hover:shadow-sm active:scale-[0.99] transition-all min-w-0"
+                            >
+                              <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center shrink-0">
+                                <Icon className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                              </div>
+                              <div className="flex-1 min-w-0 space-y-0.5">
+                                <div className="text-[13px] font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+                                  {item.title}
+                                </div>
+                                <div className="text-[11.5px] text-stone-500 dark:text-stone-400 leading-snug">
+                                  {item.hint}
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-stone-300 dark:text-stone-600 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors shrink-0" />
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
@@ -1276,7 +1353,7 @@ export const ReportsView: React.FC<{
                                   )}
 
                                   <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 pt-0.5">
-                                    Open full report, chart & exports →
+                                    Open full report &amp; exports →
                                   </div>
                                 </button>
                               ))}
@@ -1324,38 +1401,15 @@ export const ReportsView: React.FC<{
                   e.preventDefault();
                   void handleAskAi();
                 }}
-                className="shrink-0 px-2.5 sm:px-5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#181F26]"
+                className="shrink-0 px-3 sm:px-5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#F8F7F4] via-[#F8F7F4] to-[#F8F7F4]/90 dark:from-[#0F1419] dark:via-[#0F1419] dark:to-[#0F1419]/90"
               >
-                <div className="max-w-3xl mx-auto rounded-2xl border border-stone-300 dark:border-stone-700 bg-stone-50/70 dark:bg-[#141A21] focus-within:border-amber-600 focus-within:bg-white dark:focus-within:bg-[#141A21] transition-colors px-2 py-1.5 flex items-end gap-1.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={toggleVoice}
-                    className={`inline-flex items-center justify-center w-8 h-8 rounded-xl border transition-colors shrink-0 ${
-                      listening
-                        ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
-                        : 'border-stone-200 dark:border-stone-700 text-stone-500 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                    }`}
-                    aria-label="Voice input"
-                    title="Voice input"
-                  >
-                    {listening ? (
-                      <MicOff className="w-4 h-4" />
-                    ) : (
-                      <Mic className="w-4 h-4" />
-                    )}
-                  </button>
-                  <select
-                    value={voiceLang}
-                    onChange={(e) => setVoiceLang(e.target.value)}
-                    aria-label="Voice language"
-                    className="h-8 px-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#181F26] text-[11px] text-stone-700 dark:text-stone-300 shrink-0"
-                  >
-                    {VOICE_LANGS.map((l) => (
-                      <option key={l.code} value={l.code}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </select>
+                <div
+                  className={`max-w-3xl mx-auto rounded-2xl border bg-white dark:bg-[#181F26] transition-all px-3 pt-2.5 pb-2 flex flex-col gap-1.5 min-w-0 outline-none ${
+                    listening
+                      ? 'border-rose-400 dark:border-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.14)]'
+                      : 'border-stone-200 dark:border-stone-700 shadow-[0_2px_12px_rgba(0,0,0,0.05)] focus-within:border-amber-600 focus-within:shadow-[0_0_0_3px_rgba(217,119,6,0.14)]'
+                  }`}
+                >
                   <textarea
                     ref={composerRef}
                     rows={1}
@@ -1367,21 +1421,114 @@ export const ReportsView: React.FC<{
                         void handleAskAi();
                       }
                     }}
-                    placeholder="Message AI or request any report..."
-                    className="flex-1 min-w-0 resize-none bg-transparent text-sm text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none max-h-[120px] leading-snug py-1.5 px-1"
+                    placeholder={
+                      listening
+                        ? 'Listening... speak now'
+                        : 'Ask a business question or request a report...'
+                    }
+                    className="w-full min-w-0 resize-none bg-transparent text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none max-h-[140px] leading-relaxed py-0.5"
                   />
-                  <button
-                    type="submit"
-                    disabled={!promptInput.trim() || aiLoading}
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-amber-700 hover:bg-amber-800 text-white disabled:opacity-35 transition-colors shrink-0"
-                    aria-label="Send message"
-                  >
-                    {aiLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <ArrowUp className="w-4 h-4" />
-                    )}
-                  </button>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div
+                        className={`inline-flex items-center h-8 rounded-xl border transition-colors shrink-0 ${
+                          listening
+                            ? 'border-rose-300 dark:border-rose-500/70 bg-rose-50 dark:bg-rose-950/40'
+                            : 'border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-[#141A21]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={toggleVoice}
+                          className={`relative inline-flex items-center justify-center w-9 h-full rounded-l-[11px] focus:outline-none transition-colors shrink-0 ${
+                            listening
+                              ? 'bg-rose-100/70 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400'
+                              : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                          }`}
+                          aria-label={listening ? 'Stop voice input' : 'Voice input'}
+                          title={listening ? 'Tap to stop' : 'Voice input'}
+                        >
+                          {listening ? (
+                            <span
+                              className="inline-flex items-center justify-center gap-[2.5px] h-4"
+                              aria-hidden="true"
+                            >
+                              <span
+                                className="rc-wave-bar bg-rose-600 dark:bg-rose-400"
+                                style={{ animationDelay: '0ms' }}
+                              />
+                              <span
+                                className="rc-wave-bar bg-rose-600 dark:bg-rose-400"
+                                style={{ animationDelay: '160ms' }}
+                              />
+                              <span
+                                className="rc-wave-bar bg-rose-600 dark:bg-rose-400"
+                                style={{ animationDelay: '320ms' }}
+                              />
+                              <span
+                                className="rc-wave-bar bg-rose-600 dark:bg-rose-400"
+                                style={{ animationDelay: '120ms' }}
+                              />
+                            </span>
+                          ) : (
+                            <Mic className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <div
+                          className={`w-px h-4 shrink-0 ${
+                            listening
+                              ? 'bg-rose-200 dark:bg-rose-800'
+                              : 'bg-stone-200 dark:bg-stone-700'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <div className="relative flex items-center h-full shrink-0">
+                          <select
+                            value={voiceLang}
+                            onChange={(e) => {
+                              if (listening) stopVoice();
+                              setVoiceLang(e.target.value);
+                            }}
+                            aria-label="Voice language"
+                            className="appearance-none h-full pl-2.5 pr-6 rounded-r-[11px] bg-transparent text-xs font-medium text-stone-700 dark:text-stone-300 focus:outline-none cursor-pointer"
+                          >
+                            {VOICE_LANGS.map((l) => (
+                              <option key={l.code} value={l.code}>
+                                {l.label}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 ${
+                              listening
+                                ? 'text-rose-500 dark:text-rose-400'
+                                : 'text-stone-400 dark:text-stone-500'
+                            }`}
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </div>
+
+                      {listening && (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 whitespace-nowrap truncate">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                          <span>Listening...</span>
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={!promptInput.trim() || aiLoading}
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-amber-700 hover:bg-amber-800 text-white shadow-xs disabled:bg-stone-200 dark:disabled:bg-stone-700 disabled:text-stone-400 dark:disabled:text-stone-500 disabled:shadow-none transition-colors shrink-0"
+                      aria-label="Send message"
+                    >
+                      {aiLoading ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <ArrowUp className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </form>
             </div>
@@ -1427,10 +1574,6 @@ export const ReportsView: React.FC<{
                 onAskAi={(prompt, rep) => {
                   setAiReportModal(null);
                   void handleAskAi(prompt, rep);
-                }}
-                onSaveCustom={(rep) => {
-                  setBuilderSeed(rep);
-                  setBuilderOpen(true);
                 }}
               />
             </div>

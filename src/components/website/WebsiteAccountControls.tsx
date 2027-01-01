@@ -322,20 +322,24 @@ export function WebsiteAccountControls({
     historyData?.customer?.fullName || firebaseUser?.displayName || 'Guest';
 
   const accent = sanitizeBrandHex(restaurant.brandColor);
-  const buttonSurfaceClass = overDarkHero
-    ? 'border-white/25 bg-white/10 hover:bg-white/20 text-white backdrop-blur-xs'
-    : 'border-stone-200/90 bg-white hover:bg-stone-50 text-stone-900 shadow-[0_1px_2px_rgba(20,18,16,0.04)]';
+  const wrapperSurfaceClass = overDarkHero
+    ? 'border-white/25 bg-white/10 text-white backdrop-blur-xs'
+    : 'border-stone-200/90 bg-white text-stone-900 shadow-[0_1px_2px_rgba(20,18,16,0.04)]';
+  const itemHoverClass = overDarkHero ? 'hover:bg-white/15' : 'hover:bg-stone-50';
+  const dividerClass = overDarkHero ? 'bg-white/25' : 'bg-stone-200';
 
   return (
     <>
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        {/* Indian Rupee (₹) Wallet Balance Button right beside Profile icon */}
+      <div
+        className={`inline-flex items-center h-9 sm:h-10 rounded-xl border overflow-hidden shrink-0 ${wrapperSurfaceClass}`}
+      >
+        {/* Indian Rupee (₹) Wallet Balance segment */}
         <button
           type="button"
           onClick={() => setWalletModalOpen(true)}
           aria-label={`Account wallet balance ${formatInr(walletBalanceInr)}`}
           data-testid="website-wallet-balance-btn"
-          className={`inline-flex items-center justify-center gap-0.5 min-h-[38px] sm:min-h-[40px] px-2.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${buttonSurfaceClass}`}
+          className={`inline-flex items-center justify-center gap-0.5 h-full px-2.5 bg-transparent text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${itemHoverClass}`}
         >
           <IndianRupee
             className={`w-3.5 h-3.5 shrink-0 ${overDarkHero ? 'text-amber-300' : ''}`}
@@ -344,7 +348,9 @@ export function WebsiteAccountControls({
           <span className="font-mono-num">{formatCompactRupeeBalance(walletBalanceInr)}</span>
         </button>
 
-        {/* Customer Profile / Account Icon Button */}
+        <span aria-hidden="true" className={`w-px h-4 shrink-0 ${dividerClass}`} />
+
+        {/* Customer Profile / Account Icon segment */}
         <button
           type="button"
           onClick={() => {
@@ -358,14 +364,14 @@ export function WebsiteAccountControls({
               : 'Sign in or open customer profile'
           }
           data-testid={isGoogleSignedIn ? 'website-account-btn' : 'website-profile-btn'}
-          className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] px-2 xl:px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${buttonSurfaceClass}`}
+          className={`inline-flex items-center justify-center gap-1.5 h-full px-2.5 xl:px-3 bg-transparent text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${itemHoverClass}`}
         >
           {isGoogleSignedIn && effectiveCustomerAvatar ? (
             <img
               src={effectiveCustomerAvatar}
               alt={effectiveCustomerName}
               referrerPolicy="no-referrer"
-              className="w-5 h-5 rounded-full object-cover shrink-0"
+              className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-stone-200/80"
             />
           ) : (
             <User

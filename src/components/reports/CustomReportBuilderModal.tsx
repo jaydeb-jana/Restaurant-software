@@ -281,20 +281,7 @@ export const CustomReportBuilderModal: React.FC<CustomReportBuilderModalProps> =
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-stone-700 dark:text-slate-300 mb-1">
-                Default View
-              </label>
-              <select
-                value={defaultView}
-                onChange={(e) => setDefaultView(e.target.value as 'table' | 'chart')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-stone-900 dark:text-white"
-              >
-                <option value="table">Table</option>
-                <option value="chart">Chart</option>
-              </select>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-stone-700 dark:text-slate-300 mb-1">
                 Sort Order

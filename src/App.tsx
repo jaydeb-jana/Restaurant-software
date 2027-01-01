@@ -833,7 +833,6 @@ function AuthenticatedWorkspace() {
     return (
       <MaintenanceNoticeScreen
         message={bootstrap?.platform?.maintenanceMessage}
-        showAdminLink={isPlatformAdmin}
       />
     );
   }
@@ -1212,7 +1211,7 @@ function WorkspaceRouter() {
   if (publicPlatform?.maintenanceMode && !isAdminPath && !isPlatformAdminUser) {
     return (
       <>
-        <MaintenanceNoticeScreen message={publicPlatform.maintenanceMessage} showAdminLink />
+        <MaintenanceNoticeScreen message={publicPlatform.maintenanceMessage} />
         <ToastStack />
       </>
     );
@@ -1376,7 +1375,6 @@ function SubdomainHostShell() {
       <>
         <MaintenanceNoticeScreen
           message={subdomainPlatform.maintenanceMessage}
-          showAdminLink={false}
         />
         <ToastStack />
       </>

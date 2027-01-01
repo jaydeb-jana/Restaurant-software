@@ -6,7 +6,6 @@ import {
   Grid2x2,
   UtensilsCrossed,
   Users,
-  Sparkles,
   Store,
   CreditCard,
   Sun,
@@ -83,7 +82,6 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/analytics', label: 'Analytics', icon: BarChart3 },
       { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
       { to: '/integrations', label: 'Integrations', icon: Blocks },
-      { to: '/ai-advisor', label: 'AI Advisor', icon: Sparkles },
     ],
   },
   {
@@ -179,9 +177,6 @@ export function AppShell({
     const items = group.items.filter(
       (item) => canAccessRoute(userRole, item.to, userPermissions) && isPlatformModuleAllowed(item.to)
     );
-    if (group.label === 'Workspace' && isPlatformAdmin) {
-      items.push({ to: '/admin', label: 'Admin', icon: Shield });
-    }
     return { ...group, items };
   }).filter((group) => group.items.length > 0);
 
@@ -672,12 +667,8 @@ export function AppShell({
                       ...(userRole === 'owner' || userRole === 'super_admin'
                         ? [{ to: '/plan', label: 'Plan & Billing', icon: CreditCard }]
                         : []),
-                      ...(isPlatformAdmin ? [{ to: '/admin', label: 'Admin Console', icon: Shield }] : []),
                     ]
-                      .filter(
-                        (item) =>
-                          item.to === '/admin' || canAccessRoute(userRole, item.to, userPermissions)
-                      )
+                      .filter((item) => canAccessRoute(userRole, item.to, userPermissions))
                       .map((item) => {
                         const Icon = item.icon;
                         return (

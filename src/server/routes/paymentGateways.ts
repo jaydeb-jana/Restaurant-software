@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -393,7 +394,7 @@ paymentGatewaysRouter.post(
   }
 );
 
-// POST /api/payment-gateways/razorpay/test-payment — creates a real ₹1 (100 paise) Razorpay Payment Link
+// POST /api/payment-gateways/razorpay/test-payment — creates a ₹1 (100 paise) Razorpay Order for in-page Checkout popup
 paymentGatewaysRouter.post(
   '/payment-gateways/razorpay/test-payment',
   requirePermission('whatsapp:manage'),
@@ -422,11 +423,11 @@ paymentGatewaysRouter.post(
       }
 
       const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-      const refId = `rc_test_${tenantId}_${Date.now().toString(36)}`;
+      const refId = `rc_test_${tenantId}_${Date.now().toString(36)}`.slice(0, 40);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 10000);
 
-      const upstream = await fetch('https://api.razorpay.com/v1/payment_links', {
+      const upstream = await fetch('https://api.razorpay.com/v1/orders', {
         method: 'POST',
         headers: {
           Authorization: `Basic ${authHeader}`,
@@ -436,9 +437,8 @@ paymentGatewaysRouter.post(
         body: JSON.stringify({
           amount: 100, // ₹1.00 INR in paise
           currency: 'INR',
-          accept_partial: false,
-          description: `${existingTenant.name} — ₹1 Payment Gateway Verification`,
-          reference_id: refId,
+          receipt: refId,
+          payment_capture: config.razorpay.autoCapture ? 1 : 0,
           notes: {
             source: 'restocraft_admin_test',
             tenantId: String(tenantId),
@@ -456,7 +456,7 @@ paymentGatewaysRouter.post(
         json = {};
       }
 
-      if (!upstream.ok || !json.short_url) {
+      if (!upstream.ok || !json.id) {
         const errObj = json.error as { description?: string } | undefined;
         const detail =
           errObj?.description ||
@@ -468,11 +468,14 @@ paymentGatewaysRouter.post(
 
       return res.json({
         ok: true,
-        amountInr: 1,
         mode: config.razorpay.mode,
-        paymentUrl: String(json.short_url),
-        paymentLinkId: String(json.id || ''),
-        referenceId: refId,
+        keyId,
+        orderId: String(json.id),
+        amountPaise: Number(json.amount || 100),
+        amountInr: 1,
+        currency: String(json.currency || 'INR'),
+        restaurantName: existingTenant.name,
+        receipt: refId,
       });
     } catch (error) {
       console.error('Razorpay ₹1 test payment failed:', error);
@@ -480,8 +483,125 @@ paymentGatewaysRouter.post(
         error:
           error instanceof Error && error.name === 'AbortError'
             ? 'Razorpay API timed out. Please try again.'
-            : 'Unable to create ₹1 test payment link.',
+            : 'Unable to start ₹1 Razorpay test checkout.',
       });
+    }
+  }
+);
+
+// POST /api/payment-gateways/razorpay/verify-test-payment — verifies Razorpay in-page Checkout signature
+paymentGatewaysRouter.post(
+  '/payment-gateways/razorpay/verify-test-payment',
+  requirePermission('whatsapp:manage'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const schema = z.object({
+        razorpay_order_id: z.string().trim().min(5).max(80),
+        razorpay_payment_id: z.string().trim().min(5).max(80),
+        razorpay_signature: z.string().trim().min(10).max(256),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid Razorpay payment verification payload.' });
+      }
+
+      const tenantId = req.auth!.tenantId;
+      const [existingTenant] = await db
+        .select({ id: tenants.id, socialLinksJson: tenants.socialLinksJson })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+
+      if (!existingTenant) {
+        return res.status(404).json({ error: 'Restaurant workspace not found.' });
+      }
+
+      const config = extractPaymentGatewaysFromSocialJson(existingTenant.socialLinksJson);
+      const secrets = getPaymentGatewaySecrets(existingTenant.socialLinksJson);
+      const keySecret = secrets.razorpayKeySecret || '';
+
+      if (!keySecret) {
+        return res.status(400).json({
+          error: 'Razorpay Key Secret is not configured for this workspace.',
+        });
+      }
+
+      const expectedHex = crypto
+        .createHmac('sha256', keySecret)
+        .update(`${parsed.data.razorpay_order_id}|${parsed.data.razorpay_payment_id}`)
+        .digest('hex');
+
+      const expectedBuf = Buffer.from(expectedHex, 'utf8');
+      const receivedBuf = Buffer.from(parsed.data.razorpay_signature, 'utf8');
+      const signatureValid =
+        expectedBuf.length === receivedBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, receivedBuf);
+
+      if (!signatureValid) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Razorpay signature verification failed.',
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const message = `₹1 test payment verified (${config.razorpay.mode.toUpperCase()} · ${parsed.data.razorpay_payment_id}).`;
+
+      const existingPg =
+        existingTenant.socialLinksJson &&
+        typeof existingTenant.socialLinksJson === 'object' &&
+        (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways &&
+        typeof (existingTenant.socialLinksJson as Record<string, unknown>).paymentGateways === 'object'
+          ? {
+              ...((existingTenant.socialLinksJson as Record<string, unknown>)
+                .paymentGateways as Record<string, unknown>),
+            }
+          : {};
+      const prevRzp =
+        existingPg.razorpay && typeof existingPg.razorpay === 'object'
+          ? (existingPg.razorpay as Record<string, unknown>)
+          : {};
+
+      const nextSocial = mergePaymentGatewaySocialJson({
+        existingSocial: existingTenant.socialLinksJson,
+        paymentGateways: {
+          ...existingPg,
+          razorpay: {
+            ...prevRzp,
+            lastTestedAt: nowIso,
+            lastTestStatus: 'ok',
+            lastTestMessage: message,
+          },
+        },
+        paymentGatewaySecrets: secrets,
+      });
+
+      await db
+        .update(tenants)
+        .set({ socialLinksJson: nextSocial as typeof tenants.$inferInsert.socialLinksJson })
+        .where(eq(tenants.id, tenantId));
+
+      void recordAuditLog({
+        tenantId,
+        actorEmail: req.auth!.email,
+        actorRole: req.auth!.role,
+        action: 'payment_gateway_razorpay_test_paid',
+        entityType: 'tenant',
+        entityId: String(tenantId),
+        details: `Verified ₹1 Razorpay test payment (${config.razorpay.mode.toUpperCase()}, paymentId=${parsed.data.razorpay_payment_id})`,
+      });
+
+      const payload = await buildPaymentGatewaysResponse(req, tenantId);
+      return res.json({
+        ok: true,
+        message,
+        orderId: parsed.data.razorpay_order_id,
+        paymentId: parsed.data.razorpay_payment_id,
+        ...payload,
+      });
+    } catch (error) {
+      console.error('Razorpay ₹1 verification failed:', error);
+      return res.status(500).json({ error: 'Unable to verify Razorpay test payment.' });
     }
   }
 );

@@ -3,22 +3,13 @@ import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import {
-  ShoppingBag,
   Plus,
   Minus,
-  Star,
-  Clock,
-  CheckCircle2,
-  MapPin,
   Search,
   X,
-  Tag,
   UtensilsCrossed,
-  ChevronRight,
-  User,
   IndianRupee,
-  RefreshCw,
-  Sparkles,
+  User,
 } from 'lucide-react';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
@@ -35,6 +26,7 @@ import {
   type QrDietFilter,
 } from '../lib/qr-menu-helpers';
 import {
+  computeQrWalletCheckoutSplit,
   formatCompactRupeeBalance,
   isGoogleSignedInCustomer,
   restoreQrCartLines,
@@ -52,14 +44,18 @@ import {
 } from '../components/ui/Primitives';
 import { SkeletonWebsite } from '../components/ui/Skeletons';
 import {
-  GoogleMark,
   QrCheckoutModal,
   QrAccountModal,
-  QrWalletModal,
   type QrAccountModalView,
   type QrCartLineView,
   type QrCustomerHistoryResponse,
 } from '../components/qr/QrCustomerModals';
+import { QrPortalBottomNav, type QrPortalTabKey } from '../components/qr/QrPortalNav';
+import {
+  QrOrdersTab,
+  QrProfileTab,
+  QrRewardsTab,
+} from '../components/qr/QrPortalTabs';
 import {
   MaintenanceNoticeScreen,
   ModuleDisabledNoticeScreen,
@@ -68,7 +64,6 @@ import {
   PaymentPreviewModal,
   type PaymentPreviewSuccessPayload,
 } from '../components/integrations/PaymentPreviewModal';
-import { computeQrWalletCheckoutSplit } from '../lib/qr-customer-auth';
 import type { ActiveOnlineGatewayMeta } from '../lib/payment-gateways';
 import type {
   Branch,
@@ -120,13 +115,15 @@ interface QrContextResponse {
   onlinePayment?: ActiveOnlineGatewayMeta;
 }
 
-const ORDER_STEPS = [
-  { key: 'new', label: 'Placed' },
-  { key: 'preparing', label: 'Preparing' },
-  { key: 'ready', label: 'Ready' },
-  { key: 'served', label: 'Served' },
-  { key: 'completed', label: 'Done' },
-];
+function getBrandInitials(name: string): string {
+  const parts = (name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'R';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
 
 export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {}) {
   const { token: paramToken = 'SE-BLR-T1-A9X2' } = useParams();
@@ -134,15 +131,15 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   const queryClient = useQueryClient();
   const { firebaseUser, setFirebaseUser, addToast } = useAppStore();
 
+  const [activeTab, setActiveTab] = useState<QrPortalTabKey>('menu');
   const [dietFilter, setDietFilter] = useState<QrDietFilter>('all');
   const [catFilter, setCatFilter] = useState<number | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<QrCartLineView[]>([]);
   const [cartHydratedKey, setCartHydratedKey] = useState('');
   const [cartOpen, setCartOpen] = useState(false);
-  const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
-  const [accountModalView, setAccountModalView] = useState<QrAccountModalView>('account');
+  const [accountModalView, setAccountModalView] = useState<QrAccountModalView>('edit');
   const [customItem, setCustomItem] = useState<MenuItem | null>(null);
   const [selVariant, setSelVariant] = useState('');
   const [selAddons, setSelAddons] = useState<string[]>([]);
@@ -152,7 +149,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   const [googleSigningIn, setGoogleSigningIn] = useState(false);
   const [googleAuthError, setGoogleAuthError] = useState('');
 
-  // Checkout preference fields (no manual personal info fields!)
+  // Checkout preference fields
   const [areaTableNumber, setAreaTableNumber] = useState<string>(() => {
     try {
       return window.sessionStorage.getItem(`rasoios_area_table_${token}`) || '';
@@ -170,7 +167,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   const [placing, setPlacing] = useState(false);
   const [activeOrder, setActiveOrder] = useState<OrderRecord | null>(null);
 
-  // Feedback state
+  // Feedback & table cleaning state
   const [rating, setRating] = useState(5);
   const [feedbackComment, setFeedbackComment] = useState('');
   const [feedbackSent, setFeedbackSent] = useState(false);
@@ -179,11 +176,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   const [areaCleanPromptOpen, setAreaCleanPromptOpen] = useState(false);
   const [areaCleanTableDraft, setAreaCleanTableDraft] = useState('');
   const previousCartCountRef = useRef(0);
-  const menuSectionRef = useRef<HTMLElement | null>(null);
 
   const isGoogleSignedIn = isGoogleSignedInCustomer(firebaseUser);
 
-  const { data, isLoading, isFetching: qrFetching, error, refetch: refetchQrMenu } = useQuery<QrContextResponse>({
+  const { data, isLoading, error } = useQuery<QrContextResponse>({
     queryKey: ['qr-menu', token],
     queryFn: async () => {
       const res = await fetch(`/api/qr/${encodeURIComponent(token)}`);
@@ -199,7 +195,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     retry: false,
   });
 
-  // Helper to get a fresh verified Firebase Google ID token
   async function getFreshGoogleIdToken(): Promise<string> {
     if (auth.currentUser) {
       try {
@@ -211,16 +206,13 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     return firebaseUser?.idToken || '';
   }
 
-  // Automatically load returning Google customer's saved profile, active order & full order history
   const { data: historyData, isLoading: historyLoading } = useQuery<QrCustomerHistoryResponse>({
     queryKey: ['qr-customer-history', token, firebaseUser?.uid],
     enabled: Boolean(data?.tenant?.id && isGoogleSignedIn && firebaseUser?.uid),
     queryFn: async () => {
       const idToken = await getFreshGoogleIdToken();
       const res = await fetch(`/api/qr/${encodeURIComponent(token)}/customer-history`, {
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: { Authorization: `Bearer ${idToken}` },
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -230,21 +222,18 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     },
   });
 
-  // Restore any active live kitchen order when returning customer loads the page
   useEffect(() => {
     if (historyData?.activeOrder && !activeOrder) {
       setActiveOrder(historyData.activeOrder);
     }
   }, [historyData?.activeOrder, activeOrder]);
 
-  // Persist & restore unsent cart per restaurant + Google account across revisits
   const cartStorageKey = data?.tenant?.id
     ? `rasoios_qr_cart_${data.tenant.id}_${isGoogleSignedIn && firebaseUser?.uid ? firebaseUser.uid : 'guest'}`
     : '';
 
   useEffect(() => {
     if (!cartStorageKey || !data?.menuItems || cartHydratedKey === cartStorageKey) return;
-    // If guest already added dishes before signing into Google, keep those dishes and save them under their Google account
     if (cart.length > 0) {
       setCartHydratedKey(cartStorageKey);
       return;
@@ -289,7 +278,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     }
   }, [areaTableNumber, token]);
 
-  // Live Socket.IO subscription for live menu availability + order status tracking
   useEffect(() => {
     if (!data?.tenant?.id) return;
     const sock = io({
@@ -356,14 +344,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     });
   }, [data?.menuItems, catFilter, dietFilter, searchQuery]);
 
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<number, number>();
-    for (const item of data?.menuItems || []) {
-      counts.set(item.categoryId, (counts.get(item.categoryId) || 0) + 1);
-    }
-    return counts;
-  }, [data?.menuItems]);
-
   const cartQtyByItemId = useMemo(() => {
     const map = new Map<number, number>();
     for (const line of cart) {
@@ -425,12 +405,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     setGoogleAuthError('');
     setGoogleSigningIn(true);
     try {
-      // prompt: 'select_account' opens the full Gmail account picker with zero manual typing
       googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
       const result = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await result.user.getIdToken();
 
-      // Check existing business role read-only without ever creating a restaurant tenant for guests
       let existingRole = 'customer';
       let existingTenantId = data?.tenant?.id || 1;
       try {
@@ -464,7 +442,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       addToast({
         type: 'success',
         title: `Welcome, ${result.user.displayName || result.user.email}`,
-        description: 'Your saved orders and dining history are connected.',
+        description: 'Your saved orders and wallet balance are connected.',
       });
     } catch (err: unknown) {
       const code =
@@ -472,9 +450,9 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
           ? String((err as { code?: string }).code)
           : '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setGoogleAuthError('Google sign-in was closed. Please tap Continue with Google to select your Gmail account.');
+        setGoogleAuthError('Google sign-in was closed. Please try again to continue.');
       } else if (code === 'auth/popup-blocked') {
-        setGoogleAuthError('Popup was blocked by your browser. Please allow popups and tap Continue with Google again.');
+        setGoogleAuthError('Popup was blocked. Please allow popups and try again.');
       } else {
         setGoogleAuthError('Could not complete Google sign-in. Please try again.');
       }
@@ -493,7 +471,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     setActiveOrder(null);
     setAccountModalOpen(false);
     queryClient.removeQueries({ queryKey: ['qr-customer-history'] });
-    addToast({ type: 'info', title: 'Logged out of Google account' });
+    addToast({ type: 'info', title: 'Signed out of Google account' });
   }
 
   async function handleSaveCustomerProfile(payload: {
@@ -523,10 +501,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         return false;
       }
       queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
-      addToast({
-        type: 'success',
-        title: 'Account profile updated',
-      });
+      addToast({ type: 'success', title: 'Profile updated' });
       return true;
     } catch {
       addToast({ type: 'error', title: 'Could not update profile' });
@@ -556,7 +531,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       if (!res.ok) {
         addToast({
           type: 'error',
-          title: 'Could not submit complaint',
+          title: 'Could not submit issue',
           description: body.error || 'Please try again.',
         });
         return false;
@@ -564,12 +539,12 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
       addToast({
         type: 'success',
-        title: 'Complaint submitted',
+        title: 'Issue submitted',
         description: 'The restaurant manager has been notified.',
       });
       return true;
     } catch {
-      addToast({ type: 'error', title: 'Could not submit complaint' });
+      addToast({ type: 'error', title: 'Could not submit issue' });
       return false;
     }
   }
@@ -599,9 +574,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         return false;
       }
       try {
-        if (cartStorageKey) {
-          window.localStorage.removeItem(cartStorageKey);
-        }
+        if (cartStorageKey) window.localStorage.removeItem(cartStorageKey);
         await signOut(auth);
       } catch {
         // ignore cleanup errors
@@ -610,12 +583,9 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       setActiveOrder(null);
       setCart([]);
       setAccountModalOpen(false);
-      setAccountModalView('account');
+      setAccountModalView('edit');
       queryClient.removeQueries({ queryKey: ['qr-customer-history'] });
-      addToast({
-        type: 'info',
-        title: 'Your account has been permanently deleted',
-      });
+      addToast({ type: 'info', title: 'Your account has been permanently deleted' });
       return true;
     } catch {
       addToast({ type: 'error', title: 'Account deletion failed' });
@@ -659,7 +629,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         },
       ];
     });
-    addToast({ type: 'success', title: `Added ${item.name}` });
   }
 
   function decrementItemFromCard(itemId: number) {
@@ -697,7 +666,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       ];
     });
     setCustomItem(null);
-    addToast({ type: 'success', title: `Added ${customItem.name} to order` });
+    addToast({ type: 'success', title: `Added ${customItem.name}` });
   }
 
   function handleReorderPastOrder(order: OrderRecord) {
@@ -710,7 +679,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       for (const line of order.items) {
         const menuItem = line.menuItemId ? menuById.get(line.menuItemId) : undefined;
         if (!menuItem || menuItem.availabilityStatus !== 'available') continue;
-
         const variantObj = line.variantName
           ? (menuItem.variantsJson || []).find((v) => v.name === line.variantName)
           : undefined;
@@ -720,7 +688,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
           .map((a) => a.name)
           .sort()
           .join(',')}|${line.specialInstructions || ''}`;
-
         const existingIdx = next.findIndex((c) => c.key === key);
         if (existingIdx >= 0) {
           next[existingIdx] = {
@@ -744,17 +711,36 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     });
 
     if (addedCount > 0) {
-      setAccountModalOpen(false);
       setCartOpen(true);
       addToast({
         type: 'success',
-        title: `Added ${addedCount} ${addedCount === 1 ? 'dish' : 'dishes'} from ${order.orderNumber}`,
+        title: `Added ${addedCount} ${addedCount === 1 ? 'dish' : 'dishes'} from #${order.orderNumber}`,
       });
     } else {
       addToast({
         type: 'info',
         title: 'Items from this past order are currently unavailable',
       });
+    }
+  }
+
+  function handleApplyCouponFromRewards(code: string) {
+    const clean = code.trim().toUpperCase();
+    if (couponCode.trim().toUpperCase() === clean) {
+      setCouponCode('');
+      addToast({ type: 'info', title: `Removed coupon ${clean}` });
+      return;
+    }
+    setCouponCode(clean);
+    addToast({
+      type: 'success',
+      title: `Coupon ${clean} applied`,
+      description: cartCount > 0 ? 'Discount is ready in your cart.' : 'Add dishes to use this offer.',
+    });
+    if (cartCount > 0) {
+      setCartOpen(true);
+    } else {
+      setActiveTab('menu');
     }
   }
 
@@ -794,7 +780,9 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
           notes: orderNotes.trim(),
           useWalletBalance: Boolean(useWalletBalance && walletBalanceInr > 0),
           walletAmountInr:
-            typeof parsedWalletAmt === 'number' && Number.isFinite(parsedWalletAmt) && parsedWalletAmt > 0
+            typeof parsedWalletAmt === 'number' &&
+            Number.isFinite(parsedWalletAmt) &&
+            parsedWalletAmt > 0
               ? parsedWalletAmt
               : undefined,
           paymentMode: chosenPaymentMode,
@@ -825,6 +813,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       setUseWalletBalance(false);
       setWalletAmountRaw('');
       setFeedbackSent(false);
+      setActiveTab('orders');
       if (chosenPaymentMode !== 'online') {
         setCartOpen(false);
       }
@@ -841,9 +830,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         type: 'success',
         title: `Order ${body.orderNumber} sent to kitchen`,
         description: [
-          submittedTableNumber
-            ? `Sent for Table ${submittedTableNumber} (${data?.zone?.name || 'Area'}).`
-            : 'Live preparation status is saved to your Google account.',
+          submittedTableNumber ? `Table ${submittedTableNumber}` : 'Live status ready in Orders.',
           walletMsg,
           onlineMsg,
         ]
@@ -897,8 +884,11 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     });
     if (!walletSplit.valid) return;
 
-    // If online payment is selected and there is a remaining amount due, open the Payment Gateway Popup first
-    if (paymentMode === 'online' && !walletSplit.fullyPaidByWallet && walletSplit.remainingPayableInr > 0) {
+    if (
+      paymentMode === 'online' &&
+      !walletSplit.fullyPaidByWallet &&
+      walletSplit.remainingPayableInr > 0
+    ) {
       setPaymentModalOpen(true);
       return;
     }
@@ -931,7 +921,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     });
     if (res.ok) {
       setFeedbackSent(true);
-      addToast({ type: 'success', title: 'Thank you for rating your dining experience' });
+      addToast({ type: 'success', title: 'Thank you for rating your meal' });
     }
   }
 
@@ -984,10 +974,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         type: 'success',
         title: body.alreadyRequested
           ? `Waiter already notified for ${body.tableLabel || 'your table'}`
-          : `Cleaning request sent to waiter`,
+          : 'Cleaning request sent',
         description: body.alreadyRequested
-          ? 'A waiter is already on the way to clean your table.'
-          : `${body.tableLabel || 'Your table'} has been added directly to Waiter Service.`,
+          ? 'A waiter is already on the way.'
+          : `${body.tableLabel || 'Your table'} added to Waiter Service.`,
       });
     } catch (err: unknown) {
       addToast({
@@ -1026,8 +1016,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     }
     return (
       <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0F1419] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white dark:bg-[#171D24] border border-stone-200 dark:border-stone-800 rounded-2xl p-8 text-center shadow-xs">
-          <div className="w-12 h-12 rounded-xl bg-amber-700/10 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto mb-4">
+        <div className="max-w-md w-full bg-white dark:bg-[#171D24] border border-stone-200 dark:border-stone-800 rounded-3xl p-8 text-center shadow-xs">
+          <div className="w-12 h-12 rounded-2xl bg-amber-700/10 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto mb-4">
             <UtensilsCrossed className="w-6 h-6" />
           </div>
           <h1 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
@@ -1045,15 +1035,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
 
   const accent = sanitizeBrandHex(data.tenant.brandColor);
   const accentText = getReadableTextOnHex(accent);
-
-  const activeStepIdx = activeOrder
-    ? Math.max(
-        0,
-        ORDER_STEPS.findIndex(
-          (s) => s.key === (activeOrder.status === 'out_for_delivery' ? 'ready' : activeOrder.status)
-        )
-      )
-    : -1;
 
   const isAreaQr = data.qrMode === 'zone' || (!data.table && Boolean(data.zone));
   const effectiveTableNumber = isAreaQr
@@ -1076,9 +1057,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     data.tenant.description
   );
 
-  const hasActiveFilters =
-    catFilter !== 'all' || dietFilter !== 'all' || searchQuery.trim().length > 0;
-
   const historyCount = historyData?.orders?.length || 0;
   const walletBalanceInr = isGoogleSignedIn
     ? Number(historyData?.customer?.walletBalanceInr || 0)
@@ -1087,983 +1065,444 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     historyData?.customer?.avatarUrl || firebaseUser?.photoURL || '';
   const effectiveCustomerName =
     historyData?.customer?.fullName || firebaseUser?.displayName || '';
+  const firstName = effectiveCustomerName.trim().split(/\s+/)[0] || '';
+
+  const currentCleanKey = isAreaQr
+    ? (areaTableNumber.trim() || 'zone').toLowerCase()
+    : `table-${data.table?.id || 'current'}`;
+  const alreadyCleaned = Boolean(cleanedTableKey) && cleanedTableKey === currentCleanKey;
+
+  const hasActiveFilters =
+    catFilter !== 'all' || dietFilter !== 'all' || searchQuery.trim().length > 0;
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0E1318] text-stone-900 dark:text-stone-100 pb-28">
-      {/* Guest Sticky Top Header — Compact 56px, Restaurant Identity Left, Wallet, Profile & Cart Right */}
-      <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-[#14191F]/95 backdrop-blur-md border-b border-stone-200/80 dark:border-stone-800">
-        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+    <div
+      className={`min-h-screen bg-[#FAF8F5] dark:bg-[#0E1318] text-stone-900 dark:text-stone-100 ${
+        cartCount > 0 ? 'pb-36' : 'pb-24'
+      }`}
+    >
+      {/* Clean Soft Brand-Tinted Header Band */}
+      <header
+        className="w-full pt-[max(0.9rem,env(safe-area-inset-top))] pb-4"
+        style={{
+          backgroundImage: `linear-gradient(180deg, ${accent}22 0%, ${accent}08 75%, transparent 100%)`,
+        }}
+      >
+        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             {data.tenant.logoUrl ? (
               <img
                 src={data.tenant.logoUrl}
                 alt={data.tenant.name}
+                referrerPolicy="no-referrer"
                 data-testid="qr-header-logo"
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-contain bg-white border border-stone-200/90 dark:border-stone-700 p-0.5 shrink-0"
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-contain bg-white border border-stone-200/80 dark:border-stone-700 p-1 shadow-xs shrink-0"
               />
             ) : (
               <div
                 aria-hidden="true"
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg font-display font-bold text-sm flex items-center justify-center shrink-0"
-                style={{ backgroundColor: accent, color: accentText }}
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl font-display font-extrabold text-base sm:text-lg flex items-center justify-center border shadow-xs shrink-0 bg-white dark:bg-[#171D24]"
+                style={{ borderColor: `${accent}66`, color: accent }}
               >
-                {data.tenant.name.charAt(0).toUpperCase()}
+                {getBrandInitials(data.tenant.name)}
               </div>
             )}
+
             <div className="min-w-0 flex-1">
-              <div className="font-display text-[13.5px] sm:text-base font-bold tracking-[-0.015em] text-stone-900 dark:text-stone-100 truncate leading-tight">
+              <h1 className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 truncate leading-tight">
                 {data.tenant.name}
-              </div>
-              <div className="text-[10.5px] sm:text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate leading-tight mt-0.5">
-                {heroMeta.eyebrow}
-              </div>
+              </h1>
+              <p className="text-xs text-stone-600 dark:text-stone-400 truncate mt-0.5">
+                {heroMeta.eyebrow || guestSubtitle || data.branch.name}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Unified Wallet Balance + Account Box */}
-            <div className="inline-flex items-center h-9 sm:h-10 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            {isGoogleSignedIn && firstName && (
+              <span className="text-[11px] font-medium text-stone-600 dark:text-stone-400 leading-none">
+                Hi, <strong className="font-bold text-stone-900 dark:text-stone-100">{firstName}</strong>
+              </span>
+            )}
+            <div className="inline-flex items-center h-9 rounded-full border border-stone-200/90 dark:border-stone-700 bg-white/95 dark:bg-[#171D24] shadow-xs overflow-hidden">
               <button
                 type="button"
-                onClick={() => setWalletModalOpen(true)}
-                aria-label={`Account wallet balance ${formatInr(walletBalanceInr)}`}
+                onClick={() => setActiveTab('rewards')}
+                aria-label={`Wallet balance ${formatInr(walletBalanceInr)}`}
                 data-testid="qr-wallet-balance-btn"
-                className="inline-flex items-center justify-center gap-0.5 h-full px-2 sm:px-2.5 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-bold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-0.5 h-full px-2.5 bg-transparent hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-bold transition-colors whitespace-nowrap"
               >
-                <IndianRupee
-                  className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0"
-                  style={{ color: accent }}
-                />
+                <IndianRupee className="w-3 h-3 shrink-0" style={{ color: accent }} />
                 <span className="font-mono-num text-stone-900 dark:text-stone-100">
                   {formatCompactRupeeBalance(walletBalanceInr)}
                 </span>
               </button>
-
-              <span
-                aria-hidden="true"
-                className="w-px h-4 bg-stone-200 dark:bg-stone-700 shrink-0"
-              />
-
-              {isGoogleSignedIn && firebaseUser ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAccountModalView('account');
-                    setAccountModalOpen(true);
-                  }}
-                  aria-label="Open account details"
-                  data-testid="qr-account-btn"
-                  className="inline-flex items-center justify-center gap-1.5 h-full px-2 sm:px-2.5 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors whitespace-nowrap"
-                >
-                  {effectiveCustomerAvatar ? (
-                    <img
-                      src={effectiveCustomerAvatar}
-                      alt={effectiveCustomerName}
-                      referrerPolicy="no-referrer"
-                      className="w-5 h-5 rounded-full object-cover shrink-0 ring-1 ring-stone-200/80 dark:ring-stone-700"
-                    />
-                  ) : (
-                    <User className="w-3.5 h-3.5 shrink-0" style={{ color: accent }} />
-                  )}
-                  <span className="hidden sm:inline">Account</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGoogleAuthError('');
-                    setAccountModalView('account');
-                    setAccountModalOpen(true);
-                  }}
-                  aria-label="Sign in with Google for account details"
-                  data-testid="qr-header-google-btn"
-                  className="inline-flex items-center justify-center gap-1.5 h-full px-2 sm:px-2.5 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors whitespace-nowrap"
-                >
-                  <GoogleMark className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Account</span>
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setGoogleAuthError('');
-                setCartOpen(true);
-              }}
-              aria-label={`Open order cart with ${cartCount} items`}
-              className="inline-flex items-center gap-1.5 sm:gap-2 h-9 sm:h-10 px-2.5 sm:px-4 rounded-xl hover:brightness-110 active:scale-[0.98] text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shadow-xs"
-              style={{ backgroundColor: accent, color: accentText }}
-            >
-              <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Cart</span>
-              <span
-                className="font-mono-num min-w-[20px] px-1.5 py-0.5 rounded-md text-[11px] leading-none text-center"
-                style={{
-                  backgroundColor:
-                    accentText === '#FFFFFF' ? 'rgba(255,255,255,0.2)' : 'rgba(24,24,27,0.12)',
-                }}
+              <span aria-hidden="true" className="w-px h-4 bg-stone-200 dark:bg-stone-700 shrink-0" />
+              <button
+                type="button"
+                onClick={() => setActiveTab('profile')}
+                aria-label={isGoogleSignedIn ? 'Open profile' : 'Sign in'}
+                data-testid="qr-account-btn"
+                className="inline-flex items-center justify-center h-full px-2.5 bg-transparent hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
               >
-                {cartCount}
-              </span>
-            </button>
+                {isGoogleSignedIn && effectiveCustomerAvatar ? (
+                  <img
+                    src={effectiveCustomerAvatar}
+                    alt={effectiveCustomerName}
+                    referrerPolicy="no-referrer"
+                    className="w-6 h-6 rounded-full object-cover"
+                  />
+                ) : (
+                  <User className="w-4 h-4 text-stone-700 dark:text-stone-200" />
+                )}
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
-      {/* Editorial Restaurant Cover Banner Hero (Tighter for mobile first-fold menu visibility) */}
-      <section className="relative h-44 sm:h-64 lg:h-72 w-full overflow-hidden bg-stone-900">
-        {data.tenant.coverImageUrl ? (
-          <img
-            src={data.tenant.coverImageUrl}
-            alt={`${data.tenant.name} cover`}
-            data-testid="qr-hero-cover"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-center"
-          />
-        ) : (
-          <div
-            data-testid="qr-hero-cover-fallback"
-            className="w-full h-full"
-            style={{ background: `linear-gradient(135deg, #0D1B2A 0%, ${accent} 100%)` }}
-          />
-        )}
-
-        {/* Measured Editorial Gradient Scrim */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0D1B2A]/95 via-[#0D1B2A]/50 to-[#0D1B2A]/15" />
-
-        <div className="absolute inset-x-0 bottom-0 max-w-6xl mx-auto px-4 sm:px-6 pb-4 sm:pb-7 text-white">
-          {heroMeta.eyebrow && (
-            <div
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full backdrop-blur-xs text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-white border"
-              style={{
-                backgroundColor: `${accent}44`,
-                borderColor: `${accent}88`,
-              }}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              <span>{heroMeta.eyebrow}</span>
-            </div>
-          )}
-
-          <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white mt-2 leading-[1.08]">
-            {data.tenant.name}
-          </h1>
-
-          {guestSubtitle && (
-            <p className="text-xs sm:text-sm text-stone-200/90 mt-1 max-w-2xl line-clamp-1 sm:line-clamp-2 leading-relaxed">
-              {guestSubtitle}
-            </p>
-          )}
-
-          {(heroMeta.location || heroMeta.hours) && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] sm:text-xs text-stone-200/85">
-              {heroMeta.location && (
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300 shrink-0" />
-                  <span className="truncate max-w-[190px] sm:max-w-md">{heroMeta.location}</span>
-                </span>
-              )}
-              {heroMeta.location && heroMeta.hours && (
-                <span className="text-stone-400" aria-hidden="true">
-                  ·
-                </span>
-              )}
-              {heroMeta.hours && (
-                <span className="inline-flex items-center gap-1">
-                  <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300 shrink-0" />
-                  <span>{heroMeta.hours}</span>
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <main className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-3.5 sm:pt-6 pb-24 space-y-4 sm:space-y-5">
-        {data.onlineOrderingEnabled === false && (
-          <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
-            <strong className="font-semibold">Online Ordering Temporarily Disabled:</strong>{' '}
-            Ordering is temporarily paused by the administrator. You can still browse the menu.
-          </div>
-        )}
-        {/* Direct Table Cleaning Request Bar (Notifies Waiter Service Instantly) */}
-        {(() => {
-          const currentCleanKey = isAreaQr
-            ? (areaTableNumber.trim() || 'zone').toLowerCase()
-            : `table-${data.table?.id || 'current'}`;
-          const alreadyCleaned =
-            Boolean(cleanedTableKey) &&
-            cleanedTableKey === currentCleanKey &&
-            (!isAreaQr || areaTableNumber.trim().length > 0);
-          const locationText = effectiveTableNumber
-            ? `Table ${effectiveTableNumber.replace(/^table\s*/i, '')}${
-                effectiveZoneName ? ` · ${effectiveZoneName}` : ''
-              }`
-            : effectiveZoneName
-            ? `${effectiveZoneName} · Need table wiped or reset?`
-            : 'Need your table cleaned or wiped?';
-
-          return (
-            <section
-              data-testid="qr-table-service-bar"
-              className="bg-white dark:bg-[#161C23] border border-stone-200/80 dark:border-stone-800 rounded-2xl px-3.5 py-2.5 space-y-2 shadow-[0_1px_4px_rgba(13,27,42,0.03)]"
-            >
-              <div className="flex items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0"
-                    style={{
-                      backgroundColor: `${accent}14`,
-                      borderColor: `${accent}33`,
-                      color: accent,
-                    }}
-                  >
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#0D1B2A] dark:text-stone-100 truncate">
-                      {locationText}
-                    </div>
-                    <div className="text-[10.5px] text-stone-500 dark:text-stone-400 truncate">
-                      Need table wiped or reset?
-                    </div>
-                  </div>
-                </div>
-
-                {alreadyCleaned ? (
-                  <div
-                    data-testid="qr-clean-requested-badge"
-                    className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Notified</span>
-                  </div>
-                ) : (
+      <main className="max-w-5xl mx-auto px-3.5 sm:px-6 space-y-4">
+        {activeTab === 'menu' && (
+          <>
+            {/* Rounded "Our Menu" Search & Category Filter Card */}
+            <section className="bg-white dark:bg-[#171D24] rounded-3xl border border-stone-200/80 dark:border-stone-800 p-4 sm:p-5 shadow-[0_6px_24px_-14px_rgba(15,23,42,0.12)] space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-base sm:text-lg font-extrabold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                  <UtensilsCrossed className="w-4 h-4 shrink-0" style={{ color: accent }} />
+                  <span>Our Menu</span>
+                </h2>
+                {hasActiveFilters && (
                   <button
                     type="button"
-                    disabled={cleaningSubmitting}
-                    onClick={() => void handleRequestCleanTable()}
-                    data-testid="qr-clean-table-btn"
-                    className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl border hover:brightness-95 active:scale-[0.97] text-[11.5px] font-semibold disabled:opacity-60 transition-all whitespace-nowrap shrink-0"
-                    style={{
-                      backgroundColor: `${accent}14`,
-                      borderColor: `${accent}44`,
-                      color: accent,
+                    onClick={() => {
+                      setCatFilter('all');
+                      setDietFilter('all');
+                      setSearchQuery('');
                     }}
+                    className="text-xs font-semibold hover:underline"
+                    style={{ color: accent }}
                   >
-                    <Sparkles className="w-3 h-3 shrink-0" />
-                    <span>{cleaningSubmitting ? 'Sending...' : 'Clean Table'}</span>
+                    Clear filters
                   </button>
                 )}
               </div>
 
-              {areaCleanPromptOpen && isAreaQr && !alreadyCleaned && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleRequestCleanTable(areaCleanTableDraft);
-                  }}
-                  className="pt-2.5 border-t border-stone-100 dark:border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
-                >
+              <div className="flex items-center gap-2.5">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
-                    type="text"
-                    value={areaCleanTableDraft}
-                    onChange={(e) => setAreaCleanTableDraft(e.target.value)}
-                    placeholder="Enter your table number (e.g. T1 or 4)"
-                    aria-label="Enter table number for cleaning"
-                    data-testid="qr-clean-table-input"
-                    className="w-full sm:flex-1 h-10 px-3 text-xs rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-600/30 focus:border-amber-700"
-                    autoFocus
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search dishes..."
+                    aria-label="Search dishes"
+                    className="w-full h-11 pl-10 pr-9 rounded-2xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2"
                   />
-                  <div className="flex items-center gap-2">
+                  {searchQuery && (
                     <button
                       type="button"
-                      onClick={() => setAreaCleanPromptOpen(false)}
-                      className="h-10 px-3.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800"
+                      aria-label="Clear search"
+                      onClick={() => setSearchQuery('')}
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 absolute right-2 top-1/2 -translate-y-1/2"
                     >
-                      Cancel
+                      <X className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      type="submit"
-                      disabled={cleaningSubmitting}
-                      data-testid="qr-clean-submit-btn"
-                      className="h-10 px-4 rounded-xl hover:brightness-110 text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
-                      style={{ backgroundColor: accent, color: accentText }}
-                    >
-                      {cleaningSubmitting ? 'Sending...' : 'Send to Waiter'}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </section>
-          );
-        })()}
+                  )}
+                </div>
 
-        {/* Returning Customer Welcome Strip (when signed in with Google and has saved past orders) */}
-        {isGoogleSignedIn && firebaseUser && historyCount > 0 && (
-          <section className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {effectiveCustomerAvatar ? (
-                <img
-                  src={effectiveCustomerAvatar}
-                  alt={effectiveCustomerName}
-                  referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-full object-cover border border-stone-200 dark:border-stone-700 shrink-0"
-                />
-              ) : (
-                <div
-                  className="w-8 h-8 rounded-full font-display font-bold text-xs flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: accent, color: accentText }}
-                >
-                  {(effectiveCustomerName || firebaseUser.email).charAt(0).toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
-                  Welcome back, {effectiveCustomerName}
-                </div>
-                <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-                  {historyCount} saved {historyCount === 1 ? 'order' : 'orders'} linked to {firebaseUser.email}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setAccountModalView('orders');
-                setAccountModalOpen(true);
-              }}
-              className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200/80 dark:hover:bg-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-100 whitespace-nowrap shrink-0 transition-colors"
-            >
-              View History
-            </button>
-          </section>
-        )}
-
-        {/* Live Kitchen Order Status Tracker */}
-        {activeOrder && (
-          <section className="bg-white dark:bg-[#171D24] border border-emerald-200 dark:border-emerald-900/70 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                  Live Kitchen Status ·{' '}
-                  {activeOrder.tableNumber || effectiveTableNumber
-                    ? `Table ${activeOrder.tableNumber || effectiveTableNumber}`
-                    : effectiveZoneName || 'Dine-In'}
-                </div>
-                <h2 className="font-display text-lg font-bold font-mono-num text-stone-900 dark:text-stone-100 mt-0.5">
-                  {activeOrder.orderNumber}
-                </h2>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <div className="text-right">
-                  <div className="font-mono-num text-base font-bold text-stone-900 dark:text-stone-100">
-                    {formatInr(activeOrder.totalInr)}
-                  </div>
-                  <div className="flex items-center justify-end gap-1.5 mt-0.5 flex-wrap">
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        activeOrder.paymentStatus === 'paid'
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : activeOrder.paymentStatus === 'partial'
-                          ? 'text-sky-700 dark:text-sky-400'
-                          : 'text-amber-700 dark:text-amber-400'
-                      }`}
-                    >
-                      {activeOrder.paymentStatus === 'paid'
-                        ? (activeOrder.payments || []).some(
-                            (p) =>
-                              p.recordedByName?.includes('Online') ||
-                              /^(RZP|PAY0|UPI|ONL)-/i.test(p.referenceNo || '')
-                          )
-                          ? 'Paid Online'
-                          : (activeOrder.payments || []).some((p) => p.method === 'wallet')
-                          ? 'Paid via Wallet'
-                          : 'Paid'
-                        : activeOrder.paymentStatus === 'partial'
-                        ? 'Partly Paid'
-                        : 'Pay at Table'}
-                    </span>
-                    <span className="text-stone-300 dark:text-stone-700">·</span>
-                    <span className="text-xs text-stone-500 dark:text-stone-400 capitalize">
-                      {activeOrder.status === 'out_for_delivery'
-                        ? 'On the way to your table'
-                        : activeOrder.status.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    void refetchQrMenu();
-                    void queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
-                  }}
-                  data-testid="qr-refresh-order-btn"
-                  aria-label="Refresh order status"
-                  title="Refresh order status"
-                  className="p-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                  onClick={() => setDietFilter((prev) => (prev === 'veg' ? 'all' : 'veg'))}
+                  aria-pressed={dietFilter === 'veg'}
+                  data-testid="qr-veg-filter-btn"
+                  className={`h-11 px-3.5 rounded-2xl border inline-flex items-center gap-2 text-xs font-bold shrink-0 transition-all ${
+                    dietFilter === 'veg'
+                      ? 'bg-emerald-50 border-emerald-500 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-500 dark:text-emerald-300'
+                      : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50 dark:bg-stone-900 dark:border-stone-700 dark:text-stone-200'
+                  }`}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${qrFetching ? 'animate-spin' : ''}`} />
+                  <span
+                    aria-hidden="true"
+                    className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0"
+                  />
+                  <span>Veg</span>
                 </button>
               </div>
-            </div>
 
-            <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-              {ORDER_STEPS.map((step, idx) => {
-                const reached = idx <= activeStepIdx;
-                return (
-                  <div key={step.key} className="space-y-1.5">
-                    <div
-                      className={`h-1.5 rounded-full transition-colors ${
-                        reached ? 'bg-emerald-600' : 'bg-stone-200 dark:bg-stone-800'
-                      }`}
-                    />
-                    <div
-                      className={`text-[11px] font-medium truncate ${
-                        reached
-                          ? 'text-stone-900 dark:text-stone-100'
-                          : 'text-stone-400 dark:text-stone-500'
-                      }`}
-                    >
-                      {step.label}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {!feedbackSent ? (
-              <form
-                onSubmit={handleSendFeedback}
-                className="pt-3.5 border-t border-stone-100 dark:border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
-              >
-                <div className="flex items-center gap-1 shrink-0">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setRating(n)}
-                      aria-label={`Rate ${n} stars`}
-                      className="p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800"
-                    >
-                      <Star
-                        className={`w-4 h-4 ${
-                          n <= rating
-                            ? 'fill-amber-500 text-amber-500'
-                            : 'text-stone-300 dark:text-stone-700'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  value={feedbackComment}
-                  onChange={(e) => setFeedbackComment(e.target.value)}
-                  placeholder="Share quick feedback for our kitchen..."
-                  className="flex-1 px-3 py-2 text-xs rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900"
-                />
+              {/* Horizontal Category Buttons */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold whitespace-nowrap"
-                >
-                  Submit Rating
-                </button>
-              </form>
-            ) : (
-              <div className="text-xs text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5 pt-2">
-                <CheckCircle2 className="w-4 h-4" /> Thank you! Your feedback has been shared with our team.
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* Active Dining Offers Strip */}
-        {data.coupons.length > 0 && (
-          <section aria-label="Available offers" className="flex items-center gap-2.5 overflow-x-auto pb-1">
-            {data.coupons.map((c) => {
-              const isApplied = couponCode.trim().toUpperCase() === c.code;
-              return (
-                <button
-                  key={c.id}
                   type="button"
-                  onClick={() => {
-                    setCouponCode(c.code);
-                    addToast({ type: 'info', title: `Promo code ${c.code} ready at checkout` });
-                  }}
-                  className={`shrink-0 text-left px-3.5 py-2.5 rounded-xl border border-dashed transition-colors ${
-                    isApplied
+                  onClick={() => setCatFilter('all')}
+                  className={`h-9 px-4 rounded-xl border text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
+                    catFilter === 'all'
                       ? ''
-                      : 'bg-white dark:bg-[#171D24] border-stone-300 dark:border-stone-700'
+                      : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
                   }`}
                   style={
-                    isApplied
-                      ? { backgroundColor: `${accent}12`, borderColor: accent }
+                    catFilter === 'all'
+                      ? {
+                          backgroundColor: accent,
+                          borderColor: accent,
+                          color: accentText,
+                        }
                       : undefined
                   }
                 >
-                  <div
-                    className="inline-flex items-center gap-1.5 font-mono-num text-xs font-bold"
-                    style={{ color: accent }}
-                  >
-                    <Tag className="w-3 h-3" />
-                    <span>{c.code}</span>
-                  </div>
-                  <div className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">{c.title}</div>
+                  All
                 </button>
-              );
-            })}
-          </section>
+                {data.categories.map((cat) => {
+                  const active = catFilter === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCatFilter(cat.id)}
+                      className={`h-9 px-4 rounded-xl border text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
+                        active
+                          ? ''
+                          : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800'
+                      }`}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: accent,
+                              borderColor: accent,
+                              color: accentText,
+                            }
+                          : undefined
+                      }
+                    >
+                      {cat.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Dish List (Clean Horizontal Cards, responsive multi-column on desktop) */}
+            {filteredItems.length === 0 ? (
+              <section className="bg-white dark:bg-[#171D24] rounded-3xl border border-stone-200/80 dark:border-stone-800 p-10 text-center space-y-2">
+                <UtensilsCrossed className="w-7 h-7 text-stone-300 dark:text-stone-600 mx-auto" />
+                <div className="text-sm font-bold text-stone-800 dark:text-stone-200">
+                  No dishes found
+                </div>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Try another search or switch category filters.
+                </p>
+              </section>
+            ) : (
+              <section
+                aria-label="Menu dishes"
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3"
+              >
+                {filteredItems.map((item) => {
+                  const available = item.availabilityStatus === 'available';
+                  const qtyInCart = cartQtyByItemId.get(item.id) || 0;
+                  const hasCustomOptions =
+                    (item.variantsJson && item.variantsJson.length > 0) ||
+                    (item.addonsJson && item.addonsJson.length > 0);
+                  const cardPricing = resolveDishCardPricing(
+                    item.effectivePriceInr ?? item.priceInr,
+                    item.variantsJson,
+                    item.offerPriceInr
+                  );
+
+                  return (
+                    <article
+                      key={item.id}
+                      className={`bg-white dark:bg-[#171D24] rounded-2xl border border-stone-200/80 dark:border-stone-800 p-3 flex gap-3.5 shadow-[0_4px_16px_-10px_rgba(15,23,42,0.09)] transition-shadow hover:shadow-[0_8px_22px_-12px_rgba(15,23,42,0.16)] ${
+                        available ? '' : 'opacity-65'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={!available}
+                        onClick={() => handleOpenItem(item)}
+                        className="w-24 h-24 sm:w-[100px] sm:h-[100px] rounded-2xl overflow-hidden bg-[#F5F1EB] dark:bg-stone-800 shrink-0 focus:outline-none"
+                      >
+                        <DishImage
+                          src={item.imageUrl}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+
+                      <div className="min-w-0 flex-1 flex flex-col justify-between py-0.5">
+                        <div>
+                          <div className="flex items-start gap-1.5">
+                            <DietaryMark type={item.dietaryType} />
+                            <h3 className="text-[14.5px] font-bold text-stone-900 dark:text-stone-100 leading-snug line-clamp-2">
+                              {item.name}
+                            </h3>
+                          </div>
+                          {hasCustomOptions && available && (
+                            <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                              {(item.variantsJson || []).length > 0
+                                ? `${item.variantsJson.length} ${
+                                    item.variantsJson.length === 1 ? 'option' : 'options'
+                                  }`
+                                : 'Customizable'}
+                            </p>
+                          )}
+                          {!available && (
+                            <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 mt-1 capitalize">
+                              {item.availabilityStatus.replace(/_/g, ' ')}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-end justify-between gap-2 mt-2">
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            <span className="font-mono-num text-[15px] font-extrabold text-stone-900 dark:text-stone-100">
+                              {cardPricing.sellingDisplay}
+                            </span>
+                            {cardPricing.hasOffer && cardPricing.originalDisplay && (
+                              <span className="font-mono-num text-[11px] text-stone-400 line-through">
+                                {cardPricing.originalDisplay}
+                              </span>
+                            )}
+                            {cardPricing.hasOffer && cardPricing.maxDiscountPercent > 0 && (
+                              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                {cardPricing.maxDiscountPercent}% OFF
+                              </span>
+                            )}
+                          </div>
+
+                          {available && (
+                            qtyInCart > 0 && !hasCustomOptions ? (
+                              <div
+                                className="inline-flex items-center h-9 rounded-xl overflow-hidden shadow-xs shrink-0"
+                                style={{ backgroundColor: accent, color: accentText }}
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`Decrease ${item.name} quantity`}
+                                  onClick={() => decrementItemFromCard(item.id)}
+                                  className="w-8 h-full flex items-center justify-center hover:brightness-95 active:scale-95 transition-all"
+                                >
+                                  <Minus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                </button>
+                                <span className="font-mono-num text-xs font-extrabold min-w-[20px] text-center">
+                                  {qtyInCart}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Increase ${item.name} quantity`}
+                                  onClick={() => addItemDirect(item)}
+                                  className="w-8 h-full flex items-center justify-center hover:brightness-95 active:scale-95 transition-all"
+                                >
+                                  <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-label={`Add ${item.name}`}
+                                onClick={() => addItemDirect(item)}
+                                className="h-9 px-3.5 rounded-xl border text-xs font-extrabold uppercase tracking-wide inline-flex items-center gap-1 shrink-0 active:scale-[0.97] transition-all bg-white dark:bg-stone-900 hover:brightness-95"
+                                style={{ borderColor: `${accent}88`, color: accent }}
+                              >
+                                <span>{qtyInCart > 0 ? `Add (${qtyInCart})` : 'Add'}</span>
+                                <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </section>
+            )}
+          </>
         )}
 
-        {/* Sleek Frameless Search, Dietary & Category Toolbar */}
-        <section
-          ref={menuSectionRef}
-          aria-label="Menu search and filters"
-          className="space-y-3"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-            {/* Dish Search */}
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Search menu dishes"
-                placeholder="Search dishes, ingredients..."
-                className="w-full h-11 pl-10 pr-9 rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#161C23] text-sm text-[#0D1B2A] dark:text-stone-100 placeholder:text-stone-400 shadow-[0_1px_4px_rgba(13,27,42,0.03)] focus:outline-none focus:ring-2 focus:ring-amber-700/20 focus:border-amber-700 transition-all"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear dish search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+        {activeTab === 'orders' && (
+          <QrOrdersTab
+            accent={accent}
+            accentText={accentText}
+            activeOrder={activeOrder}
+            isGoogleSignedIn={isGoogleSignedIn}
+            googleSigningIn={googleSigningIn}
+            googleAuthError={googleAuthError}
+            onGoogleSignIn={handleGoogleSignIn}
+            historyLoading={historyLoading}
+            orders={historyData?.orders || []}
+            onReorder={handleReorderPastOrder}
+            onBrowseMenu={() => setActiveTab('menu')}
+            rating={rating}
+            onRatingChange={setRating}
+            feedbackComment={feedbackComment}
+            onFeedbackCommentChange={setFeedbackComment}
+            feedbackSent={feedbackSent}
+            onSubmitFeedback={handleSendFeedback}
+          />
+        )}
 
-            {/* Dietary Segmented Control */}
-            <div
-              role="group"
-              aria-label="Dietary preference"
-              className="grid grid-cols-3 sm:inline-flex items-center p-1 bg-white dark:bg-[#161C23] border border-stone-200/90 dark:border-stone-800 rounded-2xl shrink-0 shadow-[0_1px_4px_rgba(13,27,42,0.03)]"
-            >
-              {(
-                [
-                  { id: 'all', label: 'All', dot: '' },
-                  { id: 'veg', label: 'Veg', dot: 'bg-emerald-600' },
-                  { id: 'non_veg', label: 'Non-Veg', dot: 'bg-red-600' },
-                ] as const
-              ).map((d) => {
-                const active = dietFilter === d.id;
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setDietFilter(d.id)}
-                    className={`inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-1.5 text-[11.5px] sm:text-xs font-semibold rounded-xl whitespace-nowrap transition-all ${
-                      active
-                        ? 'shadow-xs'
-                        : 'text-stone-600 dark:text-stone-400 hover:text-[#0D1B2A] dark:hover:text-stone-200'
-                    }`}
-                    style={
-                      active ? { backgroundColor: accent, color: accentText } : undefined
-                    }
-                  >
-                    {d.dot && (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${active ? '' : d.dot}`}
-                        style={active ? { backgroundColor: accentText } : undefined}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>{d.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        {activeTab === 'rewards' && (
+          <QrRewardsTab
+            accent={accent}
+            accentText={accentText}
+            walletBalanceInr={walletBalanceInr}
+            loyaltyPointsPer100Inr={data.tenant.loyaltyPointsPer100Inr || 0}
+            isGoogleSignedIn={isGoogleSignedIn}
+            googleSigningIn={googleSigningIn}
+            onGoogleSignIn={handleGoogleSignIn}
+            coupons={data.coupons || []}
+            appliedCouponCode={couponCode}
+            onApplyCoupon={handleApplyCouponFromRewards}
+            historyData={historyData}
+          />
+        )}
 
-          {/* Smooth Horizontal Category Pills (No ugly scrollbar!) */}
-          {data.categories.length > 0 && (
-            <div
-              role="tablist"
-              aria-label="Menu categories"
-              className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={catFilter === 'all'}
-                onClick={() => setCatFilter('all')}
-                className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all active:scale-[0.97] border ${
-                  catFilter === 'all'
-                    ? 'shadow-xs'
-                    : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-700 dark:text-stone-300'
-                }`}
-                style={
-                  catFilter === 'all'
-                    ? { backgroundColor: accent, borderColor: accent, color: accentText }
-                    : undefined
-                }
-              >
-                All Dishes ({data.menuItems.length})
-              </button>
-              {data.categories.map((cat) => {
-                const count = categoryCounts.get(cat.id) || 0;
-                const active = catFilter === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setCatFilter(cat.id)}
-                    className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all active:scale-[0.97] border ${
-                      active
-                        ? 'shadow-xs'
-                        : 'bg-white dark:bg-[#161C23] border-stone-200/90 dark:border-stone-800 text-stone-700 dark:text-stone-300'
-                    }`}
-                    style={
-                      active
-                        ? { backgroundColor: accent, borderColor: accent, color: accentText }
-                        : undefined
-                    }
-                  >
-                    {cat.name}
-                    {count > 0 ? ` (${count})` : ''}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Results Header */}
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <h2 className="font-display text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
-            {catFilter === 'all'
-              ? 'Menu'
-              : data.categories.find((c) => c.id === catFilter)?.name || 'Menu'}
-          </h2>
-          <span className="text-xs font-medium text-stone-500 dark:text-stone-400 font-mono-num">
-            {filteredItems.length} {filteredItems.length === 1 ? 'dish' : 'dishes'}
-          </span>
-        </div>
-
-        {/* Menu Dish List / Editorial Grid */}
-        {filteredItems.length === 0 ? (
-          <div className="bg-white dark:bg-[#171D24] border border-stone-200/85 dark:border-stone-800 rounded-2xl py-12 px-6 text-center">
-            <UtensilsCrossed className="w-7 h-7 text-stone-400 mx-auto mb-3" />
-            <h3 className="font-display text-base font-bold text-stone-900 dark:text-stone-100">
-              No matching dishes found
-            </h3>
-            <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-1 max-w-sm mx-auto">
-              Try a different dish name or clear your active dietary and category filters.
-            </p>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCatFilter('all');
-                  setDietFilter('all');
-                  setSearchQuery('');
-                }}
-                className="mt-4 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold"
-              >
-                Reset Filters
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
-            {filteredItems.map((item) => {
-              const available = item.availabilityStatus === 'available';
-              const price = item.effectivePriceInr ?? item.priceInr;
-              const qtyInCart = cartQtyByItemId.get(item.id) || 0;
-              const hasCustomOptions =
-                (item.variantsJson && item.variantsJson.length > 0) ||
-                (item.addonsJson && item.addonsJson.length > 0);
-
-              return (
-                <article
-                  key={item.id}
-                  data-testid={`qr-dish-card-${item.id}`}
-                  className={`group bg-white dark:bg-[#161C23] border border-stone-200/80 dark:border-stone-800 rounded-2xl overflow-hidden flex flex-row-reverse sm:flex-col p-3.5 sm:p-0 gap-3.5 sm:gap-0 shadow-[0_1px_4px_rgba(13,27,42,0.03)] transition-all duration-200 ${
-                    available
-                      ? 'hover:border-stone-300 dark:hover:border-stone-700 sm:hover:-translate-y-0.5 sm:hover:shadow-md'
-                      : 'opacity-65'
-                  }`}
-                >
-                  {/* Dish Photography + Mobile-friendly anchored Add button */}
-                  <div className="relative shrink-0 w-[112px] sm:w-full flex flex-col items-center">
-                    <button
-                      type="button"
-                      disabled={!available}
-                      onClick={() => handleOpenItem(item)}
-                      aria-label={`View details for ${item.name}`}
-                      className="w-[112px] h-[108px] sm:w-full sm:h-auto sm:aspect-[4/3] rounded-2xl sm:rounded-none overflow-hidden shrink-0 bg-stone-100 dark:bg-stone-800 relative text-left focus:outline-none ring-1 ring-black/5 sm:ring-0"
-                    >
-                      <DishImage
-                        src={item.imageUrl}
-                        alt={item.name}
-                        className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                      {!available && (
-                        <div className="absolute inset-0 bg-stone-950/55 flex items-center justify-center p-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-white text-center">
-                            {item.availabilityStatus.replace(/_/g, ' ')}
-                          </span>
-                        </div>
-                      )}
-                    </button>
-
-                    {/* Mobile Floating + Add / Stepper Pill anchored cleanly beneath photo */}
-                    <div className="sm:hidden -mt-4 relative z-10 flex flex-col items-center">
-                      {!available ? (
-                        <span className="px-2.5 py-1 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-500 text-[10px] font-semibold capitalize shadow-xs">
-                          Unavailable
-                        </span>
-                      ) : qtyInCart > 0 && !hasCustomOptions ? (
-                        <div
-                          className="inline-flex items-center rounded-xl border bg-white dark:bg-[#1E2630] shadow-[0_4px_12px_-2px_rgba(13,27,42,0.18)] overflow-hidden"
-                          style={{ borderColor: `${accent}66` }}
-                        >
-                          <button
-                            type="button"
-                            aria-label={`Decrease ${item.name} quantity`}
-                            onClick={() => decrementItemFromCard(item.id)}
-                            className="w-8 h-8 flex items-center justify-center transition-colors"
-                            style={{ color: accent }}
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span
-                            className="font-mono-num text-xs font-extrabold min-w-[20px] text-center"
-                            style={{ color: accent }}
-                          >
-                            {qtyInCart}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Increase ${item.name} quantity`}
-                            onClick={() => addItemDirect(item)}
-                            className="w-8 h-8 flex items-center justify-center transition-colors"
-                            style={{ color: accent }}
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-label={`Add ${item.name} to order`}
-                          onClick={() => addItemDirect(item)}
-                          className="inline-flex items-center justify-center gap-1 min-w-[82px] h-8 px-3 rounded-xl bg-white dark:bg-[#1E2630] border active:scale-[0.96] text-xs font-extrabold shadow-[0_4px_12px_-2px_rgba(13,27,42,0.18)] transition-all whitespace-nowrap"
-                          style={{ borderColor: `${accent}77`, color: accent }}
-                        >
-                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                          <span>{qtyInCart > 0 ? `ADD (${qtyInCart})` : 'ADD'}</span>
-                        </button>
-                      )}
-                      {hasCustomOptions && available && (
-                        <span className="text-[9.5px] font-medium text-stone-400 dark:text-stone-500 mt-1 leading-none">
-                          {(item.variantsJson || []).length > 0
-                            ? `${item.variantsJson.length} options`
-                            : 'Customizable'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Dish Content & Action Bar */}
-                  <div className="flex-1 min-w-0 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3.5">
-                    <div className="min-w-0">
-                      <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] font-medium text-stone-500 dark:text-stone-400">
-                        <DietaryMark type={item.dietaryType} />
-                        <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">·</span>
-                        <span className="inline-flex items-center gap-0.5">
-                          <Clock className="w-3 h-3" />
-                          {item.prepTimeMins}m
-                        </span>
-                        {item.isBestseller && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-900/60 text-[9.5px] font-bold text-amber-800 dark:text-amber-400 leading-none">
-                            Bestseller
-                          </span>
-                        )}
-                      </div>
-
-                      <h3 className="font-display text-[15px] sm:text-base font-bold text-[#0D1B2A] dark:text-stone-100 leading-snug mt-1.5">
-                        <button
-                          type="button"
-                          disabled={!available}
-                          onClick={() => handleOpenItem(item)}
-                          className="text-left hover:text-amber-700 dark:hover:text-amber-400 transition-colors disabled:cursor-default"
-                        >
-                          {item.name}
-                        </button>
-                      </h3>
-
-                      {item.description && (
-                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 line-clamp-2 leading-relaxed">
-                          {item.description}
-                        </p>
-                      )}
-
-                      {item.allergensJson.length > 0 && (
-                        <div className="text-[10.5px] text-stone-400 dark:text-stone-500 mt-1.5 truncate">
-                          Contains: {item.allergensJson.join(', ')}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-1.5 sm:pt-3 sm:border-t sm:border-stone-100 dark:sm:border-stone-800/80">
-                      <div className="min-w-0">
-                        {(() => {
-                          const cardPricing = resolveDishCardPricing(
-                            price,
-                            item.variantsJson,
-                            item.offerPriceInr
-                          );
-                          return (
-                            <div className="flex items-baseline gap-1.5 flex-wrap">
-                              {cardPricing.hasOffer && cardPricing.originalDisplay && (
-                                <span className="font-mono-num text-xs text-stone-400 line-through">
-                                  {cardPricing.originalDisplay}
-                                </span>
-                              )}
-                              <span
-                                className={`font-mono-num text-[15px] sm:text-base font-extrabold ${
-                                  cardPricing.hasOffer
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-[#0D1B2A] dark:text-stone-100'
-                                }`}
-                              >
-                                {cardPricing.sellingDisplay}
-                              </span>
-                              {cardPricing.hasOffer && cardPricing.maxDiscountPercent > 0 && (
-                                <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-                                  {cardPricing.maxDiscountPercent}% OFF
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })()}
-                        {hasCustomOptions && available && (
-                          <div className="hidden sm:block text-[10px] font-medium text-stone-400 leading-tight">
-                            {(item.variantsJson || []).length > 0
-                              ? `${item.variantsJson.length} ${
-                                  item.variantsJson.length === 1 ? 'option' : 'options'
-                                }`
-                              : 'Customizable'}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Desktop Add / Stepper Button */}
-                      <div className="hidden sm:block">
-                        {!available ? (
-                          <span className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-500 text-xs font-semibold capitalize">
-                            {item.availabilityStatus.replace(/_/g, ' ')}
-                          </span>
-                        ) : qtyInCart > 0 && !hasCustomOptions ? (
-                          <div
-                            className="inline-flex items-center rounded-xl border overflow-hidden"
-                            style={{
-                              borderColor: `${accent}55`,
-                              backgroundColor: `${accent}12`,
-                            }}
-                          >
-                            <button
-                              type="button"
-                              aria-label={`Decrease ${item.name} quantity`}
-                              onClick={() => decrementItemFromCard(item.id)}
-                              className="w-9 h-9 flex items-center justify-center transition-colors"
-                              style={{ color: accent }}
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <span
-                              className="font-mono-num text-xs font-bold min-w-[22px] text-center"
-                              style={{ color: accent }}
-                            >
-                              {qtyInCart}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Increase ${item.name} quantity`}
-                              onClick={() => addItemDirect(item)}
-                              className="w-9 h-9 flex items-center justify-center transition-colors"
-                              style={{ color: accent }}
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            aria-label={`Add ${item.name} to order`}
-                            onClick={() => addItemDirect(item)}
-                            className="inline-flex items-center justify-center gap-1 min-h-[38px] px-4 rounded-xl hover:brightness-110 active:scale-[0.98] text-xs font-semibold transition-all whitespace-nowrap shadow-xs"
-                            style={{ backgroundColor: accent, color: accentText }}
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>{qtyInCart > 0 ? `Add (${qtyInCart})` : 'Add'}</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+        {activeTab === 'profile' && (
+          <QrProfileTab
+            accent={accent}
+            accentText={accentText}
+            isGoogleSignedIn={isGoogleSignedIn}
+            googleSigningIn={googleSigningIn}
+            googleAuthError={googleAuthError}
+            onGoogleSignIn={handleGoogleSignIn}
+            onSignOut={handleCustomerSignOut}
+            customerName={effectiveCustomerName}
+            customerEmail={historyData?.customer?.email || firebaseUser?.email || ''}
+            customerPhone={historyData?.customer?.phone || ''}
+            customerAvatar={effectiveCustomerAvatar}
+            totalOrders={historyData?.customer?.totalOrders || historyCount}
+            totalSpentInr={historyData?.customer?.totalSpentInr || 0}
+            onOpenAccountView={(view) => {
+              setAccountModalView(view);
+              setAccountModalOpen(true);
+            }}
+            isAreaQr={isAreaQr}
+            effectiveTableNumber={effectiveTableNumber}
+            areaCleanPromptOpen={areaCleanPromptOpen}
+            areaCleanTableDraft={areaCleanTableDraft}
+            onAreaCleanTableDraftChange={setAreaCleanTableDraft}
+            onCancelAreaCleanPrompt={() => setAreaCleanPromptOpen(false)}
+            cleaningSubmitting={cleaningSubmitting}
+            alreadyCleaned={alreadyCleaned}
+            onRequestCleanTable={handleRequestCleanTable}
+          />
         )}
       </main>
 
-      {/* Floating Bottom Order Bar (Safe-area padded for Android/iOS nav bars) */}
-      {cartCount > 0 && !cartOpen && !accountModalOpen && (
-        <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3.5 max-w-xl mx-auto z-40">
-          <button
-            type="button"
-            onClick={() => {
-              setGoogleAuthError('');
-              setCartOpen(true);
-            }}
-            className="w-full h-[56px] px-4 sm:px-5 rounded-2xl bg-[#0D1B2A] hover:bg-[#15283d] text-white shadow-[0_16px_38px_-10px_rgba(13,27,42,0.55)] border border-white/10 flex items-center justify-between gap-3 text-sm font-semibold active:scale-[0.985] transition-all"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className="font-mono-num px-2 py-0.5 rounded-lg text-xs font-bold shrink-0"
-                style={{ backgroundColor: accent, color: accentText }}
-              >
-                {cartCount}
-              </span>
-              <div className="min-w-0 text-left leading-tight">
-                <div className="text-xs sm:text-sm font-bold truncate">
-                  {cartCount === 1 ? '1 item' : `${cartCount} items`} ·{' '}
-                  {effectiveTableNumber
-                    ? `Table ${effectiveTableNumber}`
-                    : effectiveZoneName || 'Enter Table No.'}
-                </div>
-                <div className="text-[10.5px] text-stone-300 dark:text-amber-100 font-normal">
-                  Tap to review &amp; confirm
-                </div>
-              </div>
-            </div>
-            <span className="inline-flex items-center gap-1 font-mono-num text-sm font-bold shrink-0 bg-white/10 px-2.5 py-1 rounded-xl">
-              <span>{formatInr(pricing.totalInr)}</span>
-              <ChevronRight className="w-4 h-4" />
-            </span>
-          </button>
-        </div>
-      )}
+      {/* Strictly 4-Tab Floating Bottom Nav + Floating Cart Bar */}
+      <QrPortalBottomNav
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        accent={accent}
+        accentText={accentText}
+        hasActiveOrder={Boolean(activeOrder && activeOrder.status !== 'completed' && activeOrder.status !== 'cancelled')}
+        cartCount={cartCount}
+        cartTotalInr={pricing.totalInr}
+        showCartBar={!cartOpen && !accountModalOpen && !customItem}
+        onOpenCart={() => {
+          setGoogleAuthError('');
+          setCartOpen(true);
+        }}
+      />
 
       {/* Customize Dish Modal */}
       <ModalDialog
@@ -2215,14 +1654,14 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                 className="w-full py-3 rounded-xl hover:brightness-110 text-sm font-semibold transition-all"
                 style={{ backgroundColor: accent, color: accentText }}
               >
-                Add to Table Order · {formatInr(liveOrderPrice)}
+                Add to Order · {formatInr(liveOrderPrice)}
               </button>
             </div>
           );
         })()}
       </ModalDialog>
 
-      {/* Cart & Google-Only Verified Checkout Modal */}
+      {/* Cart & Checkout Modal */}
       <QrCheckoutModal
         open={cartOpen}
         onClose={() => setCartOpen(false)}
@@ -2282,21 +1721,16 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         onlinePaymentLabel={data.onlinePayment?.label || 'Online UPI'}
         onlinePaymentSubtitle={data.onlinePayment?.subtitle || 'UPI, Cards & instant confirm'}
         onPlaceOrder={handlePlaceQrOrder}
-        onOpenHistory={() => {
-          setAccountModalView('orders');
-          setAccountModalOpen(true);
-        }}
+        onOpenHistory={() => setActiveTab('orders')}
         historyCount={historyCount}
       />
 
-      {/* Reusable Online Payment Gateway Popup (Preview Mode until live keys are connected) */}
+      {/* Online Payment Popup */}
       <PaymentPreviewModal
         open={paymentModalOpen}
         onClose={() => {
           setPaymentModalOpen(false);
-          if (cart.length === 0) {
-            setCartOpen(false);
-          }
+          if (cart.length === 0) setCartOpen(false);
         }}
         provider={data.onlinePayment?.provider || 'none'}
         restaurantName={data.tenant.name}
@@ -2319,7 +1753,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         onConfirmed={(result) => submitQrOrderToServer('online', result)}
       />
 
-      {/* Account Details, Profile Editor, Order History, Complaints & Privacy Modal */}
+      {/* Profile Editor, Issues & Privacy Sub-Modal */}
       <QrAccountModal
         open={accountModalOpen}
         view={accountModalView}
@@ -2352,31 +1786,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
           setCartOpen(true);
         }}
         onBrowseMenu={() => {
-          menuSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          setAccountModalOpen(false);
+          setActiveTab('menu');
         }}
         onReorder={handleReorderPastOrder}
-      />
-
-      {/* Indian Rupee (₹) Account Wallet Balance Modal */}
-      <QrWalletModal
-        open={walletModalOpen}
-        onClose={() => setWalletModalOpen(false)}
-        restaurantName={data.tenant.name}
-        isGoogleSignedIn={isGoogleSignedIn}
-        historyLoading={historyLoading}
-        historyData={historyData}
-        cartCount={cartCount}
-        cartTotalInr={pricing.totalInr}
-        googleSigningIn={googleSigningIn}
-        onGoogleSignIn={handleGoogleSignIn}
-        onOpenCart={() => {
-          setGoogleAuthError('');
-          setCartOpen(true);
-        }}
-        onOpenOrderHistory={() => {
-          setAccountModalView('orders');
-          setAccountModalOpen(true);
-        }}
       />
     </div>
   );

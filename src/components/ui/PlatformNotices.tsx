@@ -3,10 +3,8 @@ import { Link } from 'react-router-dom';
 
 export function MaintenanceNoticeScreen({
   message,
-  showAdminLink = true,
 }: {
   message?: string;
-  showAdminLink?: boolean;
 }) {
   return (
     <div className="min-h-screen w-full flex items-center justify-center bg-slate-50 dark:bg-[#0B0F17] p-6">
@@ -23,16 +21,6 @@ export function MaintenanceNoticeScreen({
               'Scheduled maintenance in progress. Please check back shortly.'}
           </p>
         </div>
-        {showAdminLink && (
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-            <Link
-              to="/admin"
-              className="inline-flex items-center justify-center text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
-            >
-              Admin Console
-            </Link>
-          </div>
-        )}
       </div>
     </div>
   );

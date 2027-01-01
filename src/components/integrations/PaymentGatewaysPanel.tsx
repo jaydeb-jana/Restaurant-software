@@ -35,6 +35,7 @@ import {
   type PaymentGatewaysConfig,
   type RazorpayMode,
 } from '../../lib/payment-gateways';
+import { isSafeHttpUrl, loadRazorpayCheckout } from '../../lib/razorpay-checkout';
 import type { Tenant } from '../../types/restaurant';
 
 interface PaymentGatewaysApiPayload {
@@ -92,7 +93,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   const [rzpError, setRzpError] = useState('');
   const [rzpTesting, setRzpTesting] = useState(false);
   const [rzpCreatingTestPay, setRzpCreatingTestPay] = useState(false);
-  const [rzpTestPayUrl, setRzpTestPayUrl] = useState('');
+  const [rzpVerifiedPayId, setRzpVerifiedPayId] = useState('');
 
   // Pay0 3rd-party UPI form state (mutually exclusive with Razorpay)
   const [pay0Enabled, setPay0Enabled] = useState(false);
@@ -105,6 +106,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   const [pay0Testing, setPay0Testing] = useState(false);
   const [pay0CreatingTestPay, setPay0CreatingTestPay] = useState(false);
   const [pay0TestPayUrl, setPay0TestPayUrl] = useState('');
+  const [pay0ModalOpen, setPay0ModalOpen] = useState(false);
 
   useEffect(() => {
     if (!data?.config) return;
@@ -362,29 +364,92 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
   async function handleCreateRazorpayTestPayment() {
     setRzpCreatingTestPay(true);
     setRzpError('');
+    setRzpVerifiedPayId('');
     try {
-      const res = await apiFetch<{
-        ok: boolean;
-        amountInr: number;
-        mode: string;
-        paymentUrl: string;
-        paymentLinkId: string;
-      }>('/api/payment-gateways/razorpay/test-payment', {
-        method: 'POST',
+      const [RazorpayCtor, order] = await Promise.all([
+        loadRazorpayCheckout(),
+        apiFetch<{
+          ok: boolean;
+          mode: string;
+          keyId: string;
+          orderId: string;
+          amountPaise: number;
+          amountInr: number;
+          currency: string;
+          restaurantName: string;
+        }>('/api/payment-gateways/razorpay/test-payment', {
+          method: 'POST',
+        }),
+      ]);
+
+      const rzp = new RazorpayCtor({
+        key: order.keyId,
+        amount: order.amountPaise,
+        currency: order.currency || 'INR',
+        name: order.restaurantName || data?.restaurantName || 'RestoCraft',
+        description: `₹1 Payment Gateway Test (${order.mode.toUpperCase()})`,
+        order_id: order.orderId,
+        theme: { color: '#2563EB' },
+        modal: {
+          escape: true,
+          backdropclose: false,
+          ondismiss: () => {
+            setRzpCreatingTestPay(false);
+            addToast({
+              type: 'info',
+              title: 'Test payment closed',
+              description: 'Razorpay checkout popup was dismissed before payment.',
+            });
+          },
+        },
+        handler: async (response) => {
+          try {
+            const verified = await apiFetch<
+              PaymentGatewaysApiPayload & { ok: boolean; message: string; paymentId: string }
+            >('/api/payment-gateways/razorpay/verify-test-payment', {
+              method: 'POST',
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            applyPayload(verified);
+            setRzpVerifiedPayId(verified.paymentId || response.razorpay_payment_id);
+            addToast({
+              type: 'success',
+              title: `₹1 Test Payment Verified (${order.mode.toUpperCase()})`,
+              description: `Payment ID: ${verified.paymentId || response.razorpay_payment_id}`,
+            });
+          } catch (verifyErr: unknown) {
+            const msg =
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : 'Payment completed, but signature verification failed.';
+            setRzpError(msg);
+            addToast({ type: 'error', title: 'Verification failed', description: msg });
+          } finally {
+            setRzpCreatingTestPay(false);
+          }
+        },
       });
-      setRzpTestPayUrl(res.paymentUrl);
-      window.open(res.paymentUrl, '_blank', 'noopener,noreferrer');
-      addToast({
-        type: 'success',
-        title: `₹1 Test Payment ready (${res.mode.toUpperCase()})`,
-        description: 'Razorpay checkout link opened in a new tab.',
+
+      rzp.on('payment.failed', (failure) => {
+        const desc =
+          failure?.error?.description ||
+          failure?.error?.reason ||
+          'Razorpay test payment failed.';
+        setRzpError(desc);
+        setRzpCreatingTestPay(false);
+        addToast({ type: 'error', title: 'Test payment failed', description: desc });
       });
+
+      rzp.open();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Could not create ₹1 test payment.';
+      const msg = err instanceof Error ? err.message : 'Could not open Razorpay ₹1 test checkout.';
       setRzpError(msg);
-      addToast({ type: 'error', title: 'Test payment failed', description: msg });
-    } finally {
       setRzpCreatingTestPay(false);
+      addToast({ type: 'error', title: 'Test payment failed', description: msg });
     }
   }
 
@@ -400,12 +465,15 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
       }>('/api/payment-gateways/pay0/test-payment', {
         method: 'POST',
       });
+      if (!isSafeHttpUrl(res.paymentUrl)) {
+        throw new Error('Pay0 returned an invalid checkout URL.');
+      }
       setPay0TestPayUrl(res.paymentUrl);
-      window.open(res.paymentUrl, '_blank', 'noopener,noreferrer');
+      setPay0ModalOpen(true);
       addToast({
         type: 'success',
         title: '₹1 Pay0 Test Payment ready',
-        description: 'Pay0 UPI checkout opened in a new tab.',
+        description: 'Checkout opened right here in-page.',
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not create ₹1 Pay0 test payment.';
@@ -811,21 +879,16 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                   Test ₹1 Payment
                 </span>
                 <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                  Create a real ₹1 Razorpay checkout link to verify your keys end-to-end.
+                  Opens Razorpay Checkout popup directly on this page to verify your keys end-to-end.
                 </span>
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
-                {rzpTestPayUrl && (
-                  <a
-                    href={rzpTestPayUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
-                  >
-                    <span>Open Link</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                {rzpVerifiedPayId && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono-num font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{rzpVerifiedPayId}</span>
+                  </span>
                 )}
                 <button
                   type="button"
@@ -835,7 +898,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                   className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Play className={`w-3 h-3 ${rzpCreatingTestPay ? 'animate-pulse' : 'fill-current'}`} />
-                  <span>{rzpCreatingTestPay ? 'Creating ₹1 Link...' : 'Pay ₹1 Test'}</span>
+                  <span>{rzpCreatingTestPay ? 'Opening Checkout...' : 'Pay ₹1 Test'}</span>
                 </button>
               </div>
             </div>
@@ -1154,20 +1217,18 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                   Test ₹1 Payment
                 </p>
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-                  Create a real ₹1 Pay0 UPI checkout link (PhonePe, GPay, Paytm) to verify end-to-end.
+                  Opens ₹1 Pay0 UPI checkout inside a popup on this page (PhonePe, GPay, Paytm).
                 </p>
               </div>
               <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
-                {pay0TestPayUrl && (
-                  <a
-                    href={pay0TestPayUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                {pay0TestPayUrl && isSafeHttpUrl(pay0TestPayUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => setPay0ModalOpen(true)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
                   >
-                    <span>Open Link</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                    <span>Reopen</span>
+                  </button>
                 )}
                 <button
                   type="button"
@@ -1177,7 +1238,7 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
                   className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Play className={`w-3 h-3 ${pay0CreatingTestPay ? 'animate-pulse' : 'fill-current'}`} />
-                  <span>{pay0CreatingTestPay ? 'Creating ₹1 Link...' : 'Pay ₹1 Test'}</span>
+                  <span>{pay0CreatingTestPay ? 'Opening Checkout...' : 'Pay ₹1 Test'}</span>
                 </button>
               </div>
             </div>
@@ -1395,6 +1456,51 @@ export function PaymentGatewaysPanel({ tenant }: { tenant?: Tenant }) {
           </form>
         </section>
       )}
+
+      {/* In-Page Pay0 ₹1 Test Checkout Modal */}
+      <ModalDialog
+        open={pay0ModalOpen && isSafeHttpUrl(pay0TestPayUrl)}
+        onClose={() => setPay0ModalOpen(false)}
+        title="Pay0 UPI · ₹1 Test Payment"
+        subtitle="Complete the payment below without leaving this page."
+        maxWidth="max-w-lg"
+      >
+        <div className="space-y-3">
+          <div className="overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800 bg-white">
+            <iframe
+              src={isSafeHttpUrl(pay0TestPayUrl) ? pay0TestPayUrl : undefined}
+              title="Pay0 ₹1 Test Checkout"
+              referrerPolicy="no-referrer"
+              sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-top-navigation-by-user-activation"
+              className="w-full h-[460px] border-0 bg-white"
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">
+              If the checkout screen stays blank, copy the link or open it directly.
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleCopy('pay0-test-url', pay0TestPayUrl)}
+                className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer"
+              >
+                {copiedKey === 'pay0-test-url' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedKey === 'pay0-test-url' ? 'Copied' : 'Copy Link'}</span>
+              </button>
+              <a
+                href={isSafeHttpUrl(pay0TestPayUrl) ? pay0TestPayUrl : '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              >
+                <span>Open Directly</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      </ModalDialog>
 
       {/* Confirm Removal Dialog */}
       <ModalDialog

@@ -379,3 +379,24 @@ html.rc-mobile [contenteditable="true"] {
   -webkit-user-select: text;
   user-select: text;
 }
+
+@keyframes rc-wave-bar {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.rc-wave-bar {
+  display: block;
+  width: 2.5px;
+  height: 15px;
+  border-radius: 9999px;
+  transform-origin: center;
+  animation: rc-wave-bar 0.85s ease-in-out infinite;
+  flex-shrink: 0;
+}

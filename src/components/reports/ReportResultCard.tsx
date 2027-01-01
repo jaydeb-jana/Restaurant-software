@@ -3,39 +3,17 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  BarChart3,
-  BookmarkPlus,
   ChevronDown,
   Download,
   FileJson,
   FileSpreadsheet,
   FileText,
-  Maximize2,
-  Minimize2,
   Printer,
   Search,
   Sparkles,
-  Table2,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import type {
   GeneratedReportPayload,
   ReportColumn,
@@ -50,17 +28,6 @@ import {
   exportReportPdfPrint,
   formatReportValue,
 } from '../../lib/report-export';
-
-const CHART_PALETTE = [
-  '#b45309',
-  '#0f766e',
-  '#2563eb',
-  '#7c3aed',
-  '#dc2626',
-  '#059669',
-  '#d97706',
-  '#475569',
-];
 
 interface ReportResultCardProps {
   report: GeneratedReportPayload;
@@ -160,129 +127,6 @@ function TAccountLedger({ report }: { report: GeneratedReportPayload }) {
   );
 }
 
-function ReportChartView({ report }: { report: GeneratedReportPayload }) {
-  const cfg = report.chart;
-  const chartData = useMemo(() => {
-    const labelKey = cfg?.labelKey || report.columns[0]?.key || '';
-    return report.rows.slice(0, 24).map((row) => ({
-      ...row,
-      __label: String(row[labelKey] ?? '—').slice(0, 22),
-    }));
-  }, [report.rows, report.columns, cfg]);
-
-  const series = useMemo(() => {
-    if (cfg?.series && cfg.series.length > 0) return cfg.series;
-    const numericCols = report.columns.filter(
-      (c) => c.format === 'currency' || c.format === 'number' || c.format === 'qty'
-    );
-    return numericCols.slice(0, 3).map((c, idx) => ({
-      key: c.key,
-      label: c.label,
-      color: CHART_PALETTE[idx % CHART_PALETTE.length],
-    }));
-  }, [cfg, report.columns]);
-
-  if (chartData.length === 0 || series.length === 0) {
-    return (
-      <div className="py-12 text-center text-sm text-stone-500 dark:text-slate-400 border border-dashed border-stone-200 dark:border-slate-700 rounded-lg">
-        No chartable numeric data available for this selection.
-      </div>
-    );
-  }
-
-  const type = cfg?.type || 'bar';
-
-  return (
-    <div className="w-full h-72 sm:h-80 rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3">
-      <ResponsiveContainer width="100%" height="100%">
-        {type === 'pie' ? (
-          <PieChart>
-            <Pie
-              data={chartData}
-              dataKey={series[0].key}
-              nameKey="__label"
-              cx="50%"
-              cy="50%"
-              outerRadius={95}
-              innerRadius={45}
-              paddingAngle={2}
-            >
-              {chartData.map((entry, idx) => (
-                <Cell key={`${String(entry.__label)}-${idx}`} fill={CHART_PALETTE[idx % CHART_PALETTE.length]} />
-              ))}
-            </Pie>
-            <Tooltip
-              formatter={(value: unknown) => formatReportValue(Number(value), 'currency')}
-              contentStyle={{
-                borderRadius: 8,
-                fontSize: 12,
-                borderColor: '#e7e5e4',
-              }}
-            />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-          </PieChart>
-        ) : type === 'area' ? (
-          <AreaChart data={chartData} margin={{ top: 8, right: 16, left: 4, bottom: 8 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
-            <XAxis dataKey="__label" tick={{ fontSize: 11 }} />
-            <YAxis tick={{ fontSize: 11 }} width={64} />
-            <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            {series.map((s, idx) => (
-              <Area
-                key={s.key}
-                type="monotone"
-                dataKey={s.key}
-                name={s.label}
-                stroke={s.color || CHART_PALETTE[idx % CHART_PALETTE.length]}
-                fill={s.color || CHART_PALETTE[idx % CHART_PALETTE.length]}
-                fillOpacity={0.18}
-                strokeWidth={2}
-              />
-            ))}
-          </AreaChart>
-        ) : type === 'line' ? (
-          <LineChart data={chartData} margin={{ top: 8, right: 16, left: 4, bottom: 8 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
-            <XAxis dataKey="__label" tick={{ fontSize: 11 }} />
-            <YAxis tick={{ fontSize: 11 }} width={64} />
-            <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            {series.map((s, idx) => (
-              <Line
-                key={s.key}
-                type="monotone"
-                dataKey={s.key}
-                name={s.label}
-                stroke={s.color || CHART_PALETTE[idx % CHART_PALETTE.length]}
-                strokeWidth={2}
-                dot={{ r: 3 }}
-              />
-            ))}
-          </LineChart>
-        ) : (
-          <BarChart data={chartData} margin={{ top: 8, right: 16, left: 4, bottom: 8 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
-            <XAxis dataKey="__label" tick={{ fontSize: 11 }} />
-            <YAxis tick={{ fontSize: 11 }} width={64} />
-            <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            {series.map((s, idx) => (
-              <Bar
-                key={s.key}
-                dataKey={s.key}
-                name={s.label}
-                fill={s.color || CHART_PALETTE[idx % CHART_PALETTE.length]}
-                radius={[4, 4, 0, 0]}
-              />
-            ))}
-          </BarChart>
-        )}
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 function DataTable({
   columns,
   rows,
@@ -303,114 +147,112 @@ function DataTable({
   startIndex?: number;
 }) {
   return (
-    <div className="overflow-x-auto border border-stone-200 dark:border-slate-700/80 rounded-lg bg-white dark:bg-slate-900">
-      <table className="w-full text-sm border-collapse min-w-[600px]">
-        <thead>
-          <tr className="bg-stone-50 dark:bg-slate-800/90 border-b border-stone-200 dark:border-slate-700">
-            <th className="py-2.5 px-3 text-left text-xs font-semibold text-stone-500 dark:text-slate-400 w-10">
-              #
-            </th>
-            {columns.map((col) => {
-              const active = sortBy === col.key;
-              return (
-                <th
-                  key={col.key}
-                  className={`py-2.5 px-3 text-xs font-semibold uppercase tracking-wide text-stone-600 dark:text-slate-300 whitespace-nowrap select-none ${formatCellAlign(col)}`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSort(col.key)}
-                    className={`inline-flex items-center gap-1 hover:text-amber-700 dark:hover:text-amber-400 transition-colors ${
-                      col.align === 'right' ? 'flex-row-reverse' : ''
-                    }`}
+    <div className="border border-stone-200 dark:border-slate-700/80 rounded-xl bg-white dark:bg-slate-900 overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm border-collapse min-w-[600px]">
+          <thead>
+            <tr className="bg-stone-50 dark:bg-slate-800/90 border-b border-stone-200 dark:border-slate-700">
+              <th className="py-2.5 px-3 text-left text-xs font-semibold text-stone-500 dark:text-slate-400 w-10">
+                #
+              </th>
+              {columns.map((col) => {
+                const active = sortBy === col.key;
+                return (
+                  <th
+                    key={col.key}
+                    className={`py-2.5 px-3 text-xs font-semibold uppercase tracking-wide text-stone-600 dark:text-slate-300 whitespace-nowrap select-none ${formatCellAlign(col)}`}
                   >
-                    <span>{col.label}</span>
-                    {active ? (
-                      sortDir === 'asc' ? (
-                        <ArrowUp className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+                    <button
+                      type="button"
+                      onClick={() => onSort(col.key)}
+                      className={`inline-flex items-center gap-1 hover:text-amber-700 dark:hover:text-amber-400 transition-colors ${
+                        col.align === 'right' ? 'flex-row-reverse' : ''
+                      }`}
+                    >
+                      <span>{col.label}</span>
+                      {active ? (
+                        sortDir === 'asc' ? (
+                          <ArrowUp className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+                        ) : (
+                          <ArrowDown className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+                        )
                       ) : (
-                        <ArrowDown className="w-3 h-3 text-amber-700 dark:text-amber-400" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3 h-3 opacity-35" />
-                    )}
-                  </button>
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
-          {rows.length === 0 ? (
-            <tr>
-              <td
-                colSpan={columns.length + 1}
-                className="py-10 text-center text-sm text-stone-500 dark:text-slate-400"
-              >
-                {emptyLabel}
-              </td>
+                        <ArrowUpDown className="w-3 h-3 opacity-35" />
+                      )}
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
-          ) : (
-            rows.map((row, rIdx) => (
-              <tr
-                key={rIdx}
-                className="hover:bg-amber-50/40 dark:hover:bg-slate-800/50 transition-colors"
-              >
-                <td className="py-2 px-3 text-xs text-stone-400 dark:text-slate-500 font-mono-num tabular-nums">
-                  {startIndex + rIdx + 1}
-                </td>
-                {columns.map((col) => {
-                  const val = row[col.key];
-                  const isNumeric =
-                    col.format === 'currency' ||
-                    col.format === 'number' ||
-                    col.format === 'qty' ||
-                    col.format === 'percent';
-                  const formatted = formatReportValue(val, col.format || 'text');
+          </thead>
+          {rows.length > 0 && (
+            <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
+              {rows.map((row, rIdx) => (
+                <tr
+                  key={rIdx}
+                  className="hover:bg-amber-50/40 dark:hover:bg-slate-800/50 transition-colors"
+                >
+                  <td className="py-2 px-3 text-xs text-stone-400 dark:text-slate-500 font-mono-num tabular-nums">
+                    {startIndex + rIdx + 1}
+                  </td>
+                  {columns.map((col) => {
+                    const val = row[col.key];
+                    const isNumeric =
+                      col.format === 'currency' ||
+                      col.format === 'number' ||
+                      col.format === 'qty' ||
+                      col.format === 'percent';
+                    const formatted = formatReportValue(val, col.format || 'text');
+                    return (
+                      <td
+                        key={col.key}
+                        className={`py-2 px-3 whitespace-nowrap ${formatCellAlign(col)} ${
+                          isNumeric ? 'font-mono-num tabular-nums' : ''
+                        } ${
+                          col.format === 'status'
+                            ? `font-medium ${getStatusClass(String(val ?? ''))}`
+                            : 'text-stone-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {formatted}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          )}
+          {totalsRow && rows.length > 0 && (
+            <tfoot>
+              <tr className="bg-stone-100/90 dark:bg-slate-800 border-t border-stone-300 dark:border-slate-600 font-semibold text-stone-900 dark:text-white">
+                <td className="py-2.5 px-3 text-xs text-stone-500 dark:text-slate-400">—</td>
+                {columns.map((col, idx) => {
+                  const hasTotal = totalsRow[col.key] !== undefined;
                   return (
                     <td
                       key={col.key}
-                      className={`py-2 px-3 whitespace-nowrap ${formatCellAlign(col)} ${
-                        isNumeric ? 'font-mono-num tabular-nums' : ''
-                      } ${
-                        col.format === 'status'
-                          ? `font-medium ${getStatusClass(String(val ?? ''))}`
-                          : 'text-stone-800 dark:text-slate-200'
+                      className={`py-2.5 px-3 whitespace-nowrap ${formatCellAlign(col)} ${
+                        hasTotal ? 'font-mono-num tabular-nums' : ''
                       }`}
                     >
-                      {formatted}
+                      {idx === 0 && !hasTotal
+                        ? 'Total'
+                        : hasTotal
+                        ? formatReportValue(totalsRow[col.key], col.format || 'number')
+                        : ''}
                     </td>
                   );
                 })}
               </tr>
-            ))
+            </tfoot>
           )}
-        </tbody>
-        {totalsRow && rows.length > 0 && (
-          <tfoot>
-            <tr className="bg-stone-100/90 dark:bg-slate-800 border-t border-stone-300 dark:border-slate-600 font-semibold text-stone-900 dark:text-white">
-              <td className="py-2.5 px-3 text-xs text-stone-500 dark:text-slate-400">—</td>
-              {columns.map((col, idx) => {
-                const hasTotal = totalsRow[col.key] !== undefined;
-                return (
-                  <td
-                    key={col.key}
-                    className={`py-2.5 px-3 whitespace-nowrap ${formatCellAlign(col)} ${
-                      hasTotal ? 'font-mono-num tabular-nums' : ''
-                    }`}
-                  >
-                    {idx === 0 && !hasTotal
-                      ? 'Total'
-                      : hasTotal
-                      ? formatReportValue(totalsRow[col.key], col.format || 'number')
-                      : ''}
-                  </td>
-                );
-              })}
-            </tr>
-          </tfoot>
-        )}
-      </table>
+        </table>
+      </div>
+      {rows.length === 0 && (
+        <div className="py-10 px-4 text-center text-sm text-stone-500 dark:text-slate-400">
+          {emptyLabel}
+        </div>
+      )}
     </div>
   );
 }
@@ -418,18 +260,14 @@ function DataTable({
 export const ReportResultCard: React.FC<ReportResultCardProps> = ({
   report,
   compact = false,
-  defaultView = 'table',
   onAskAi,
-  onSaveCustom,
 }) => {
-  const [viewMode, setViewMode] = useState<'table' | 'chart'>(defaultView);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [pageSize, setPageSize] = useState<number>(compact ? 10 : 25);
   const [page, setPage] = useState(1);
   const [exportOpen, setExportOpen] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -487,19 +325,16 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
     }
   };
 
-  const canShowChart = !report.tAccount && report.rows.length > 0;
-
-  const wrapperClass = fullscreen
-    ? 'fixed inset-0 z-50 bg-[#F8F7F4] dark:bg-[#0F1419] p-4 sm:p-6 overflow-y-auto flex flex-col gap-4'
-    : 'bg-white dark:bg-[#181F26] border border-stone-200 dark:border-slate-700/80 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden flex flex-col';
+  const wrapperClass =
+    'bg-white dark:bg-[#181F26] border border-stone-200 dark:border-slate-700/80 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden flex flex-col';
 
   return (
     <div className={wrapperClass}>
       {/* Header */}
-      <div className="px-4 py-3 border-b border-stone-200 dark:border-slate-700/80 flex flex-wrap items-start justify-between gap-3 bg-stone-50/60 dark:bg-slate-800/40">
-        <div className="min-w-0 flex-1">
+      <div className="px-4 py-3.5 border-b border-stone-200 dark:border-slate-700/80 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 bg-stone-50/60 dark:bg-slate-800/40">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold text-stone-900 dark:text-white tracking-tight truncate">
+            <h3 className="text-base sm:text-lg font-semibold text-stone-900 dark:text-white tracking-tight break-words">
               {report.title}
             </h3>
             {report.customReportId && (
@@ -508,54 +343,14 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
               </span>
             )}
           </div>
-          <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-stone-500 dark:text-slate-400 mt-1 leading-relaxed break-words">
             {report.period.label} · {report.period.branchLabel}
             {report.period.gstin ? ` · GSTIN ${report.period.gstin}` : ''}
           </p>
         </div>
 
         {/* Actions */}
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          {canShowChart && (
-            <div className="inline-flex rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  viewMode === 'table'
-                    ? 'bg-amber-700 text-white'
-                    : 'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Table2 className="w-3.5 h-3.5" />
-                Table
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('chart')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  viewMode === 'chart'
-                    ? 'bg-amber-700 text-white'
-                    : 'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                Chart
-              </button>
-            </div>
-          )}
-
-          {onSaveCustom && (
-            <button
-              type="button"
-              onClick={() => onSaveCustom(report)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-stone-700 dark:text-slate-200 hover:border-amber-500/60 hover:text-amber-800 dark:hover:text-amber-300 whitespace-nowrap shrink-0 transition-colors"
-              title="Save as Custom Report"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5" />
-              Save
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
 
           {onAskAi && (
             <button
@@ -641,29 +436,19 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
               </div>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => setFullscreen((v) => !v)}
-            className="inline-flex items-center justify-center p-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white shrink-0 transition-colors"
-            aria-label={fullscreen ? 'Exit fullscreen' : 'Expand fullscreen'}
-            title={fullscreen ? 'Exit fullscreen' : 'Expand fullscreen'}
-          >
-            {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-          </button>
         </div>
       </div>
 
       {/* KPI Summary Strip */}
       {report.summaryStats.length > 0 && (
-        <div className="px-4 py-2.5 border-b border-stone-200 dark:border-slate-800 flex flex-wrap items-center gap-x-6 gap-y-2 bg-white dark:bg-[#181F26]">
+        <div className="px-4 py-3 border-b border-stone-200 dark:border-slate-800 grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-4 gap-y-3 sm:gap-x-8 sm:gap-y-2 bg-white dark:bg-[#181F26]">
           {report.summaryStats.map((stat, idx) => (
             <div key={`${stat.label}-${idx}`} className="min-w-0">
-              <div className="text-[11px] uppercase tracking-wide text-stone-500 dark:text-slate-400">
+              <div className="text-[10.5px] font-medium uppercase tracking-wider text-stone-500 dark:text-slate-400 leading-tight">
                 {stat.label}
               </div>
               <div
-                className={`text-sm sm:text-base font-semibold font-mono-num tabular-nums ${
+                className={`mt-0.5 text-[15px] sm:text-base font-semibold font-mono-num tabular-nums leading-snug break-words ${
                   stat.tone === 'positive'
                     ? 'text-emerald-700 dark:text-emerald-400'
                     : stat.tone === 'negative'
@@ -681,7 +466,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
       )}
 
       {/* Search bar for tables */}
-      {!report.tAccount && viewMode === 'table' && report.rows.length > 5 && (
+      {!report.tAccount && report.rows.length > 5 && (
         <div className="px-4 py-2 border-b border-stone-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
           <div className="relative flex-1 min-w-[180px] max-w-xs">
             <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -703,11 +488,9 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
       )}
 
       {/* Body */}
-      <div className="p-4 space-y-4">
+      <div className="p-3 sm:p-4 space-y-4">
         {report.tAccount ? (
           <TAccountLedger report={report} />
-        ) : viewMode === 'chart' ? (
-          <ReportChartView report={report} />
         ) : report.comparison ? (
           <div className="space-y-4">
             {/* Delta Strip */}
@@ -795,7 +578,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
       </div>
 
       {/* Footer Pagination */}
-      {!report.tAccount && viewMode === 'table' && filteredAndSortedRows.length > 10 && (
+      {!report.tAccount && filteredAndSortedRows.length > 10 && (
         <div className="px-4 py-2.5 border-t border-stone-200 dark:border-slate-800 bg-stone-50/50 dark:bg-slate-800/30 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-slate-300">
           <div className="flex items-center gap-2">
             <span>Rows per page:</span>

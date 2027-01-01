@@ -80,6 +80,11 @@ import { createNotification, recordAuditLog } from '../automation.ts';
 import { emitTenantEvent } from '../realtime.ts';
 import { getPlatformSettings } from '../platformSettingsStore.ts';
 import {
+  isNotificationTypeEnabled,
+  normalizeNotificationPreferences,
+  type NotificationPreferencesMap,
+} from '../../lib/notifications-helpers.ts';
+import {
   buildUpiPayUri,
   ensurePlanRequestsTable,
   expireStalePendingPlanRequests,
@@ -5280,16 +5285,90 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
 
 // ---------- NOTIFICATIONS, GLOBAL SEARCH, EXPORTS & SUPPORT ----------
 
+let notificationPrefsTableEnsured = false;
+
+async function ensureNotificationPreferencesTable(): Promise<void> {
+  if (notificationPrefsTableEnsured) return;
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS notification_preferences (
+      user_id INTEGER PRIMARY KEY,
+      tenant_id INTEGER NOT NULL,
+      prefs_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    )
+  `);
+  notificationPrefsTableEnsured = true;
+}
+
+async function getUserNotificationPreferences(userId: number): Promise<NotificationPreferencesMap> {
+  await ensureNotificationPreferencesTable();
+  const result = await db.execute(
+    sql`SELECT prefs_json FROM notification_preferences WHERE user_id = ${userId} LIMIT 1`
+  );
+  const rows = Array.isArray((result as any)?.rows)
+    ? (result as any).rows
+    : Array.isArray(result)
+    ? result
+    : [];
+  return normalizeNotificationPreferences(rows[0]?.prefs_json);
+}
+
+managementRouter.get('/notifications/preferences', async (req: AuthedRequest, res) => {
+  try {
+    const preferences = await getUserNotificationPreferences(req.auth!.userId);
+    res.json({ preferences });
+  } catch (error) {
+    console.error('Load notification preferences failed:', error);
+    res.status(500).json({ error: 'Failed to load notification settings.' });
+  }
+});
+
+managementRouter.patch('/notifications/preferences', async (req: AuthedRequest, res) => {
+  try {
+    await ensureNotificationPreferencesTable();
+    const userId = req.auth!.userId;
+    const tenantId = req.auth!.tenantId;
+    const current = await getUserNotificationPreferences(userId);
+    const incoming = req.body?.preferences ?? req.body;
+    const merged = normalizeNotificationPreferences({
+      ...current,
+      ...(incoming && typeof incoming === 'object' ? incoming : {}),
+    });
+
+    await db.execute(sql`
+      INSERT INTO notification_preferences (user_id, tenant_id, prefs_json, updated_at)
+      VALUES (${userId}, ${tenantId}, ${JSON.stringify(merged)}::jsonb, NOW())
+      ON CONFLICT (user_id) DO UPDATE
+        SET prefs_json = EXCLUDED.prefs_json,
+            tenant_id = EXCLUDED.tenant_id,
+            updated_at = NOW()
+    `);
+
+    res.json({ ok: true, preferences: merged });
+  } catch (error) {
+    console.error('Update notification preferences failed:', error);
+    res.status(500).json({ error: 'Failed to save notification settings.' });
+  }
+});
+
 managementRouter.get('/notifications', async (req: AuthedRequest, res) => {
   try {
     const tenantId = req.auth!.tenantId;
-    const rows = await db
-      .select()
-      .from(notifications)
-      .where(eq(notifications.tenantId, tenantId))
-      .orderBy(desc(notifications.createdAt))
-      .limit(40);
-    res.json(rows);
+    const [rows, preferences] = await Promise.all([
+      db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.tenantId, tenantId))
+        .orderBy(desc(notifications.createdAt))
+        .limit(60),
+      getUserNotificationPreferences(req.auth!.userId).catch(() =>
+        normalizeNotificationPreferences(null)
+      ),
+    ]);
+    const filtered = rows
+      .filter((row) => isNotificationTypeEnabled(row.type, preferences))
+      .slice(0, 40);
+    res.json(filtered);
   } catch (error) {
     res.status(500).json({ error: 'Failed to load notifications.' });
   }

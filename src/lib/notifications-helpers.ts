@@ -85,6 +85,8 @@ export function getNotificationCategoryLabel(type?: string | null): string {
       return 'Order';
     case 'kitchen':
       return 'Kitchen';
+    case 'cleaning':
+      return 'Cleaning';
     case 'inventory':
       return 'Inventory';
     case 'reservation':
@@ -96,6 +98,95 @@ export function getNotificationCategoryLabel(type?: string | null): string {
     default:
       return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Alert';
   }
+}
+
+export type NotificationCategoryKey =
+  | 'order'
+  | 'kitchen'
+  | 'payment'
+  | 'cleaning'
+  | 'reservation'
+  | 'inventory'
+  | 'system';
+
+export interface NotificationCategoryOption {
+  key: NotificationCategoryKey;
+  label: string;
+  description: string;
+}
+
+export const NOTIFICATION_CATEGORY_OPTIONS: NotificationCategoryOption[] = [
+  {
+    key: 'order',
+    label: 'Orders',
+    description: 'New dine-in, QR table, and takeaway order alerts.',
+  },
+  {
+    key: 'kitchen',
+    label: 'Kitchen (KDS)',
+    description: 'Accepted, preparing, ready, and rejected kitchen updates.',
+  },
+  {
+    key: 'payment',
+    label: 'Payments & Billing',
+    description: 'Payment received, refund, and bill status alerts.',
+  },
+  {
+    key: 'cleaning',
+    label: 'Table Cleaning',
+    description: 'Table sanitization and housekeeping task reminders.',
+  },
+  {
+    key: 'reservation',
+    label: 'Reservations',
+    description: 'New table bookings and waitlist guest alerts.',
+  },
+  {
+    key: 'inventory',
+    label: 'Inventory & Stock',
+    description: 'Low-stock ingredient warnings and auto-deduction alerts.',
+  },
+  {
+    key: 'system',
+    label: 'System Alerts',
+    description: 'Workspace, broadcast, and account updates.',
+  },
+];
+
+export type NotificationPreferencesMap = Record<NotificationCategoryKey, boolean>;
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferencesMap = {
+  order: true,
+  kitchen: true,
+  payment: true,
+  cleaning: true,
+  reservation: true,
+  inventory: true,
+  system: true,
+};
+
+export function normalizeNotificationPreferences(
+  input?: Partial<Record<string, unknown>> | null
+): NotificationPreferencesMap {
+  const result: NotificationPreferencesMap = { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  if (!input || typeof input !== 'object') return result;
+  for (const opt of NOTIFICATION_CATEGORY_OPTIONS) {
+    if (typeof input[opt.key] === 'boolean') {
+      result[opt.key] = input[opt.key] as boolean;
+    }
+  }
+  return result;
+}
+
+export function isNotificationTypeEnabled(
+  type: string | null | undefined,
+  preferences: NotificationPreferencesMap
+): boolean {
+  const normalized = (type || '').trim().toLowerCase();
+  if (normalized in preferences) {
+    return preferences[normalized as NotificationCategoryKey] !== false;
+  }
+  return preferences.system !== false;
 }
 
 export function formatNotificationTimestamp(iso?: string | null): string {

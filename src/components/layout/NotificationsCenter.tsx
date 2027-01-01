@@ -1,13 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, ChevronRight, Clock, Trash2, X } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Bell, ChevronRight, Clock, Settings, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NOTIFICATION_CATEGORY_OPTIONS,
   SWIPE_DELETE_THRESHOLD_PX,
   evaluateNotificationSwipe,
   formatNotificationTimestamp,
   getNotificationCategoryLabel,
+  normalizeNotificationPreferences,
+  type NotificationCategoryKey,
+  type NotificationPreferencesMap,
   type SwipeAxis,
 } from '../../lib/notifications-helpers';
 import { useAppStore } from '../../store/useAppStore';
@@ -398,6 +403,7 @@ export function NotificationsCenter({
   const { addToast } = useAppStore();
 
   const [selectedNotification, setSelectedNotification] = useState<AppNotification | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [deletingIds, setDeletingIds] = useState<Set<number>>(new Set());
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -406,6 +412,82 @@ export function NotificationsCenter({
     queryFn: () => apiFetch('/api/notifications'),
     enabled: open && Boolean(tenantId),
   });
+
+  const { data: prefsData, isLoading: prefsLoading } = useQuery<{
+    preferences: NotificationPreferencesMap;
+  }>({
+    queryKey: ['notification-preferences', tenantId],
+    queryFn: () => apiFetch('/api/notifications/preferences'),
+    enabled: open && Boolean(tenantId),
+  });
+
+  const preferences = normalizeNotificationPreferences(
+    prefsData?.preferences ?? DEFAULT_NOTIFICATION_PREFERENCES
+  );
+  const enabledCount = NOTIFICATION_CATEGORY_OPTIONS.filter(
+    (opt) => preferences[opt.key] !== false
+  ).length;
+
+  const updatePrefsMutation = useMutation({
+    mutationFn: (nextPrefs: NotificationPreferencesMap) =>
+      apiFetch<{ ok: boolean; preferences: NotificationPreferencesMap }>(
+        '/api/notifications/preferences',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ preferences: nextPrefs }),
+        }
+      ),
+    onMutate: async (nextPrefs) => {
+      await queryClient.cancelQueries({ queryKey: ['notification-preferences', tenantId] });
+      const prev = queryClient.getQueryData<{ preferences: NotificationPreferencesMap }>([
+        'notification-preferences',
+        tenantId,
+      ]);
+      queryClient.setQueryData(['notification-preferences', tenantId], {
+        preferences: nextPrefs,
+      });
+      return { prev };
+    },
+    onError: (err: Error, _vars, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(['notification-preferences', tenantId], context.prev);
+      }
+      addToast({
+        type: 'error',
+        title: 'Could not save notification settings',
+        description: err.message,
+      });
+    },
+    onSuccess: (res) => {
+      queryClient.setQueryData(['notification-preferences', tenantId], {
+        preferences: normalizeNotificationPreferences(res.preferences),
+      });
+      queryClient.invalidateQueries({ queryKey: ['notifications', tenantId] });
+      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+    },
+  });
+
+  function toggleCategory(key: NotificationCategoryKey) {
+    const nextPrefs: NotificationPreferencesMap = {
+      ...preferences,
+      [key]: !preferences[key],
+    };
+    updatePrefsMutation.mutate(nextPrefs);
+  }
+
+  function setAllCategories(value: boolean) {
+    const nextPrefs: NotificationPreferencesMap = { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    for (const opt of NOTIFICATION_CATEGORY_OPTIONS) {
+      nextPrefs[opt.key] = value;
+    }
+    updatePrefsMutation.mutate(nextPrefs);
+  }
+
+  useEffect(() => {
+    if (!open) {
+      setSettingsOpen(false);
+    }
+  }, [open]);
 
   // Close panel on Escape or outside click ONLY when single-notification detail modal is NOT open
   useEffect(() => {
@@ -535,61 +617,178 @@ export function NotificationsCenter({
               aria-label="Notifications"
               className="fixed inset-x-3 top-[62px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-[400px] max-h-[calc(100dvh-144px)] sm:max-h-[480px] flex flex-col bg-white dark:bg-[#181F26] border border-stone-200 dark:border-stone-800 rounded-2xl shadow-2xl z-50 overflow-hidden"
             >
-              {/* Clean Header — No "Mark all read" button (opening automatically marks all read) */}
+              {/* Clean Header — Notifications list or Notification Settings */}
               <div className="px-4 py-3 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-2 shrink-0">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                      Notifications
-                    </span>
-                    <span className="font-mono-num tabular-nums text-xs font-semibold text-stone-500 dark:text-stone-400">
-                      {notificationsList.length}
-                    </span>
-                  </div>
-                  {notificationsList.length > 0 && (
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-                      Tap to open · Swipe left or right to delete
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenChange(false)}
-                  aria-label="Close notifications"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Scrollable List */}
-              <div className="flex-1 overflow-y-auto divide-y divide-stone-100 dark:divide-stone-800">
-                {isLoading && notificationsList.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
-                    Loading notifications...
-                  </div>
-                ) : notificationsList.length === 0 ? (
-                  <div className="py-10 px-6 text-center space-y-1.5">
-                    <Bell className="w-6 h-6 text-stone-300 dark:text-stone-600 mx-auto" />
-                    <div className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                      All caught up
+                {settingsOpen ? (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(false)}
+                      aria-label="Back to notifications"
+                      className="w-7 h-7 -ml-1 rounded-lg flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-stone-900 dark:text-stone-100 leading-tight">
+                        Notification Settings
+                      </div>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        {enabledCount} of {NOTIFICATION_CATEGORY_OPTIONS.length} types enabled
+                      </p>
                     </div>
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                      No notifications right now.
-                    </p>
                   </div>
                 ) : (
-                  notificationsList.map((n) => (
-                    <SwipeableNotificationRow
-                      key={n.id}
-                      notification={n}
-                      deleting={deletingIds.has(n.id)}
-                      onSelect={handleSelectNotification}
-                      onSwipeDelete={handleDeleteNotification}
-                    />
-                  ))
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                        Notifications
+                      </span>
+                      <span className="font-mono-num tabular-nums text-xs font-semibold text-stone-500 dark:text-stone-400">
+                        {notificationsList.length}
+                      </span>
+                    </div>
+                    {notificationsList.length > 0 && (
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                        Tap to open · Swipe left or right to delete
+                      </p>
+                    )}
+                  </div>
                 )}
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {!settingsOpen && (
+                    <button
+                      type="button"
+                      data-testid="notifications-settings-btn"
+                      onClick={() => setSettingsOpen(true)}
+                      aria-label="Notification settings"
+                      title="Notification settings"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors shrink-0"
+                    >
+                      <Settings className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenChange(false)}
+                    aria-label="Close notifications"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
+
+              {/* Body: Settings View OR Scrollable Notification List */}
+              {settingsOpen ? (
+                <div
+                  data-testid="notifications-settings-view"
+                  className="flex-1 overflow-y-auto flex flex-col"
+                >
+                  <div className="px-4 py-2.5 bg-stone-50/70 dark:bg-stone-900/40 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-stone-500 dark:text-stone-400 font-medium">
+                      Choose which alerts appear here
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={updatePrefsMutation.isPending}
+                        onClick={() => setAllCategories(true)}
+                        className="font-semibold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50"
+                      >
+                        All On
+                      </button>
+                      <span className="text-stone-300 dark:text-stone-700">|</span>
+                      <button
+                        type="button"
+                        disabled={updatePrefsMutation.isPending}
+                        onClick={() => setAllCategories(false)}
+                        className="font-semibold text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 hover:underline disabled:opacity-50"
+                      >
+                        Mute All
+                      </button>
+                    </div>
+                  </div>
+
+                  {prefsLoading && !prefsData ? (
+                    <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
+                      Loading settings...
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-stone-100 dark:divide-stone-800">
+                      {NOTIFICATION_CATEGORY_OPTIONS.map((opt) => {
+                        const enabled = preferences[opt.key] !== false;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            data-testid={`notif-pref-${opt.key}`}
+                            onClick={() => toggleCategory(opt.key)}
+                            className={`w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors ${
+                              enabled
+                                ? 'bg-amber-50/25 dark:bg-amber-950/10 hover:bg-stone-50 dark:hover:bg-stone-900/50'
+                                : 'bg-white dark:bg-[#181F26] hover:bg-stone-50 dark:hover:bg-stone-900/50 opacity-80'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[13px] font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+                                {opt.label}
+                              </div>
+                              <div className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">
+                                {opt.description}
+                              </div>
+                            </div>
+                            <span
+                              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                                enabled ? 'bg-amber-700' : 'bg-stone-200 dark:bg-stone-700'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                                  enabled ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex-1 overflow-y-auto divide-y divide-stone-100 dark:divide-stone-800">
+                  {isLoading && notificationsList.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
+                      Loading notifications...
+                    </div>
+                  ) : notificationsList.length === 0 ? (
+                    <div className="py-10 px-6 text-center space-y-1.5">
+                      <Bell className="w-6 h-6 text-stone-300 dark:text-stone-600 mx-auto" />
+                      <div className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+                        All caught up
+                      </div>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        {enabledCount === 0
+                          ? 'All notification types are muted in settings.'
+                          : 'No notifications right now.'}
+                      </p>
+                    </div>
+                  ) : (
+                    notificationsList.map((n) => (
+                      <SwipeableNotificationRow
+                        key={n.id}
+                        notification={n}
+                        deleting={deletingIds.has(n.id)}
+                        onSelect={handleSelectNotification}
+                        onSwipeDelete={handleDeleteNotification}
+                      />
+                    ))
+                  )}
+                </div>
+              )}
             </div>
           </>
         )}

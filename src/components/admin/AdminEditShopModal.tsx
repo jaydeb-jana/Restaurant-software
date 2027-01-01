@@ -93,8 +93,8 @@ export function AdminEditShopModal({
     setOpenTime(parsedHours.openTime);
     setCloseTime(parsedHours.closeTime);
     setDescription(tenant.description || '');
-    setTaxRatePercent(String(tenant.taxRatePercent ?? 5));
-    setTaxInclusive(tenant.taxInclusive !== false);
+    setTaxRatePercent(String(tenant.taxRatePercent ?? 0));
+    setTaxInclusive(Boolean(tenant.taxInclusive));
     setGstin(tenant.gstin || '');
     setUpiId(tenant.upiId || '');
     setFormError('');

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { db } from '../db/index.ts';
+import { db, isTransientDbError } from '../db/index.ts';
 import { users, tenants, branches, subscriptionPlans, diningTables } from '../db/schema.ts';
 import { eq } from 'drizzle-orm';
 import {
@@ -203,7 +203,12 @@ export function extractSessionCookie(req: Request): string | null {
   for (const part of parts) {
     const [k, ...rest] = part.trim().split('=');
     if (k === SESSION_COOKIE_NAME) {
-      return decodeURIComponent(rest.join('='));
+      const raw = rest.join('=');
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw || null;
+      }
     }
   }
   return null;
@@ -256,9 +261,17 @@ export async function resolveOptionalSession(
     authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const cookieToken = extractSessionCookie(req) || '';
 
-  const requestedTenantId = req.headers['x-tenant-id']
-    ? Number(req.headers['x-tenant-id'])
-    : undefined;
+  const rawTenantHeader = req.headers['x-tenant-id'];
+  const parsedTenantHeader =
+    typeof rawTenantHeader === 'string' && rawTenantHeader.trim() !== ''
+      ? Number(rawTenantHeader.trim())
+      : NaN;
+  const requestedTenantId =
+    Number.isInteger(parsedTenantHeader) &&
+    parsedTenantHeader > 0 &&
+    parsedTenantHeader <= 2_147_483_647
+      ? parsedTenantHeader
+      : undefined;
 
   // 1. Check RasoiOS HMAC-signed session token (Bearer or HttpOnly cookie)
   const localToken = bearerToken.startsWith('ros_')
@@ -269,7 +282,12 @@ export async function resolveOptionalSession(
 
   if (localToken) {
     const payload = verifySessionToken(localToken);
-    if (payload) {
+    if (
+      payload &&
+      Number.isInteger(payload.userId) &&
+      payload.userId > 0 &&
+      payload.userId <= 2_147_483_647
+    ) {
       const [user] = await db.select().from(users).where(eq(users.id, payload.userId));
       if (user && user.status !== 'inactive') {
         const isPlatformAdmin = isPlatformAdminUser({
@@ -334,8 +352,8 @@ export async function resolveOptionalSession(
 
       let [existingUser] = await db.select().from(users).where(eq(users.uid, decoded.uid));
 
-      // If this Google email matches a pre-created team member (added in Settings -> Team & Roles), link their account
-      if (!existingUser) {
+      // If this verified Google email matches a pre-created team member (added in Settings -> Team & Roles), link their account
+      if (!existingUser && decoded.email_verified === true) {
         const emailMatches = await db.select().from(users).where(eq(users.email, email));
         const invitedTeamMember = emailMatches.find(
           (u) =>
@@ -366,9 +384,9 @@ export async function resolveOptionalSession(
       let baseTenantId = existingUser?.tenantId ?? null;
       let defaultBranchId = existingUser?.branchId ?? null;
 
-      // Provision a brand-new, isolated restaurant workspace with ZERO default categories for first-time Google owners
+      // Never silently auto-provision a workspace on arbitrary API calls; require explicit registration
       if (!existingUser || !baseTenantId) {
-        if (options.autoProvision === false) {
+        if (options.autoProvision !== true) {
           return null;
         }
         const allPlans = await db
@@ -389,26 +407,26 @@ export async function resolveOptionalSession(
           .values({
             slug: uniqueSlug,
             name: restaurantName,
-            tagline: 'Modern Dining & Hospitality',
-            description: `Official RestoCraft workspace for ${restaurantName}.`,
-            coverImageUrl: '/src/assets/images/hero_restaurant_interior_1796816384229.jpg',
+            tagline: '',
+            description: '',
+            coverImageUrl: '',
             brandColor: '#B45309',
             email: email.toLowerCase(),
             phone: '',
             address: '',
             gstin: '',
-            businessHours: '11:00 AM – 11:00 PM',
+            businessHours: '',
             currency: 'INR',
-            taxRatePercent: 5,
+            taxRatePercent: 0,
             serviceChargePercent: 0,
             status: 'trial',
             planId: starterPlan?.id ?? null,
             billingCycle: 'monthly',
             trialEndsAt: new Date(Date.now() + 14 * 86400000),
-            onlineOrderingEnabled: true,
-            deliveryChargeInr: 40,
-            loyaltyPointsPer100Inr: 10,
-            loyaltyRedeemValueInr: 1,
+            onlineOrderingEnabled: false,
+            deliveryChargeInr: 0,
+            loyaltyPointsPer100Inr: 0,
+            loyaltyRedeemValueInr: 0,
             socialLinksJson: {},
           })
           .returning();
@@ -422,40 +440,9 @@ export async function resolveOptionalSession(
             city: '',
             address: '',
             managerName: fullName,
-            openingHours: '11:00 AM – 11:00 PM',
+            openingHours: '',
           })
           .returning();
-
-        const tokenPrefix = uniqueSlug.slice(0, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'R');
-        await db.insert(diningTables).values([
-          {
-            tenantId: createdTenant.id,
-            branchId: createdBranch.id,
-            tableNumber: 'T1',
-            zone: 'Main Hall',
-            capacity: 4,
-            status: 'available',
-            qrToken: `${tokenPrefix}-T1-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-          },
-          {
-            tenantId: createdTenant.id,
-            branchId: createdBranch.id,
-            tableNumber: 'T2',
-            zone: 'Main Hall',
-            capacity: 4,
-            status: 'available',
-            qrToken: `${tokenPrefix}-T2-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-          },
-          {
-            tenantId: createdTenant.id,
-            branchId: createdBranch.id,
-            tableNumber: 'T3',
-            zone: 'Window',
-            capacity: 2,
-            status: 'available',
-            qrToken: `${tokenPrefix}-T3-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-          },
-        ]);
 
         baseTenantId = createdTenant.id;
         defaultBranchId = createdBranch.id;
@@ -489,31 +476,43 @@ export async function resolveOptionalSession(
         resolvedBranchId = firstBranch?.id ?? null;
       }
 
-      const [syncedUser] = await db
-        .insert(users)
-        .values({
-          uid: decoded.uid,
-          email: email.toLowerCase(),
-          fullName,
-          avatarUrl: decoded.picture || '',
-          tenantId: baseTenantId,
-          branchId: resolvedBranchId,
-          role: 'owner',
-          jobTitle: 'Founder & Owner',
-          responsibilitiesJson: ['owner', 'manager'],
-          permissionsJson: ['*'],
-        })
-        .onConflictDoUpdate({
-          target: users.uid,
-          set: {
-            email: email.toLowerCase(),
-            fullName,
-            avatarUrl: decoded.picture || '',
-            tenantId: baseTenantId,
-            branchId: defaultBranchId ?? resolvedBranchId,
-          },
-        })
-        .returning();
+      const syncedUser = existingUser
+        ? (decoded.picture && decoded.picture !== existingUser.avatarUrl
+            ? (
+                await db
+                  .update(users)
+                  .set({ avatarUrl: decoded.picture })
+                  .where(eq(users.id, existingUser.id))
+                  .returning()
+              )[0] || existingUser
+            : existingUser)
+        : (
+            await db
+              .insert(users)
+              .values({
+                uid: decoded.uid,
+                email: email.toLowerCase(),
+                fullName,
+                avatarUrl: decoded.picture || '',
+                tenantId: baseTenantId,
+                branchId: resolvedBranchId,
+                role: 'owner',
+                jobTitle: 'Founder & Owner',
+                responsibilitiesJson: ['owner', 'manager'],
+                permissionsJson: ['*'],
+              })
+              .onConflictDoUpdate({
+                target: users.uid,
+                set: {
+                  email: email.toLowerCase(),
+                  fullName,
+                  avatarUrl: decoded.picture || '',
+                  tenantId: baseTenantId,
+                  branchId: defaultBranchId ?? resolvedBranchId,
+                },
+              })
+              .returning()
+          )[0];
 
       const syncedIsPlatformAdmin = isPlatformAdminUser({
         role: syncedUser.role,
@@ -545,6 +544,121 @@ export async function resolveOptionalSession(
   return null;
 }
 
+export type GoogleAccountCheckResult =
+  | { status: 'invalid_token'; message: string }
+  | { status: 'email_unverified'; message: string }
+  | { status: 'session_ready'; email: string }
+  | { status: 'exists_password_account'; reason: 'password_account'; email: string; message: string }
+  | { status: 'exists_customer'; reason: 'customer'; email: string; message: string }
+  | { status: 'exists_blocked'; reason: 'inactive'; email: string; message: string }
+  | { status: 'new_account'; email: string };
+
+/**
+ * Read-only check for Google Sign-In / Sign-Up: verifies the ID token and checks
+ * whether an account already exists by Firebase UID or verified email BEFORE
+ * navigating to /register/owner. Never creates a tenant or user record.
+ */
+export async function inspectGoogleAccountForSessionCheck(
+  bearerToken: string
+): Promise<GoogleAccountCheckResult> {
+  let decoded;
+  try {
+    decoded = await adminAuth.verifyIdToken(bearerToken);
+  } catch (err) {
+    console.error('Google checkOnly token verification failed:', err);
+    return {
+      status: 'invalid_token',
+      message: 'Google verification failed. Please sign in with Google again.',
+    };
+  }
+
+  const email = (decoded.email || '').trim().toLowerCase();
+  if (!email) {
+    return {
+      status: 'email_unverified',
+      message: 'Your Google account did not return a verified email address.',
+    };
+  }
+
+  const [byUid] = await db.select().from(users).where(eq(users.uid, decoded.uid)).limit(1);
+  if (byUid) {
+    if (byUid.status === 'inactive') {
+      return {
+        status: 'exists_blocked',
+        reason: 'inactive',
+        email,
+        message: 'This account is inactive. Please contact support or your restaurant administrator.',
+      };
+    }
+    if (byUid.role === 'customer') {
+      return {
+        status: 'exists_customer',
+        reason: 'customer',
+        email,
+        message:
+          'This Google account is already registered as a customer account. Please use a different Google account for a restaurant workspace.',
+      };
+    }
+    return { status: 'session_ready', email };
+  }
+
+  if (decoded.email_verified !== true) {
+    return {
+      status: 'email_unverified',
+      message: 'Your Google email is not verified. Please verify it with Google or register with email.',
+    };
+  }
+
+  const emailMatches = await db.select().from(users).where(eq(users.email, email));
+  if (emailMatches.length === 0) {
+    return { status: 'new_account', email };
+  }
+
+  const invitedTeamMember = emailMatches.find(
+    (u) =>
+      u.tenantId &&
+      u.role !== 'customer' &&
+      (u.uid.startsWith('team-') || u.uid.startsWith('staff-'))
+  );
+  if (invitedTeamMember) {
+    if (invitedTeamMember.status === 'inactive') {
+      return {
+        status: 'exists_blocked',
+        reason: 'inactive',
+        email,
+        message: 'This account is inactive. Please contact support or your restaurant administrator.',
+      };
+    }
+    return { status: 'session_ready', email };
+  }
+
+  const primaryMatch = emailMatches.find((u) => u.role !== 'customer') || emailMatches[0];
+  if (primaryMatch.status === 'inactive') {
+    return {
+      status: 'exists_blocked',
+      reason: 'inactive',
+      email,
+      message: 'This account is inactive. Please contact support or your restaurant administrator.',
+    };
+  }
+  if (primaryMatch.role === 'customer') {
+    return {
+      status: 'exists_customer',
+      reason: 'customer',
+      email,
+      message:
+        'This Google account is already registered as a customer account. Please use a different Google account for a restaurant workspace.',
+    };
+  }
+
+  return {
+    status: 'exists_password_account',
+    reason: 'password_account',
+    email,
+    message: 'An account with this email already exists. Please sign in with your email and password.',
+  };
+}
+
 /**
  * Strictly requires authentication on all restaurant workspace routes.
  * Public guest QR ordering routes (/qr/*) remain accessible to dining customers without staff login.
@@ -554,8 +668,24 @@ export async function resolveAuthContext(
   res: Response,
   next: NextFunction
 ) {
+  // Avoid redundant DB lookups when multiple /api routers share this middleware on one request
+  if (req.auth) {
+    return next();
+  }
+
   try {
-    const resolved = await resolveOptionalSession(req);
+    let resolved: AuthContext | null = null;
+    try {
+      resolved = await resolveOptionalSession(req, { autoProvision: false });
+    } catch (firstErr) {
+      if (isTransientDbError(firstErr)) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        resolved = await resolveOptionalSession(req, { autoProvision: false });
+      } else {
+        throw firstErr;
+      }
+    }
+
     if (resolved) {
       // Strictly separate Dining Customer accounts from Restaurant Owner/Staff workspace APIs
       if (resolved.role === 'customer' && !req.path.startsWith('/qr/')) {
@@ -577,6 +707,11 @@ export async function resolveAuthContext(
     });
   } catch (err) {
     console.error('Auth context resolution error:', err);
+    if (isTransientDbError(err)) {
+      return res.status(503).json({
+        error: 'Database connection briefly interrupted. Please try again in a moment.',
+      });
+    }
     return res.status(500).json({ error: 'Failed to resolve authentication session.' });
   }
 }

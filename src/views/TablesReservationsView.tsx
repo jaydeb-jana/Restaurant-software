@@ -44,6 +44,7 @@ import {
   TableShapePicker,
   TableVisual,
 } from '../components/tables/TableVisual';
+import { TableInsightsModal } from '../components/tables/TableInsightsModal';
 import { useAppStore } from '../store/useAppStore';
 import { EmptyState, ModalDialog, PageHeader } from '../components/ui/Primitives';
 import { SkeletonCardGrid } from '../components/ui/Skeletons';
@@ -103,6 +104,9 @@ export function TablesReservationsView({
   // Delete Table Confirmation Modal
   const [deletingTable, setDeletingTable] = useState<DiningTable | null>(null);
   const [deletingTableInFlight, setDeletingTableInFlight] = useState(false);
+
+  // Table Insights Modal (live seated guests, today/all-time analytics & history)
+  const [selectedInsightsTable, setSelectedInsightsTable] = useState<DiningTable | null>(null);
 
   // Active 3-dots dropdown menu key (e.g. "zone-1" or "table-12")
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
@@ -221,6 +225,7 @@ export function TablesReservationsView({
   function invalidateFloorData() {
     queryClient.invalidateQueries({ queryKey: ['tables'] });
     queryClient.invalidateQueries({ queryKey: ['table-zones'] });
+    queryClient.invalidateQueries({ queryKey: ['table-insights'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   }
 
@@ -997,7 +1002,23 @@ export function TablesReservationsView({
                     return (
                       <article
                         key={table.id}
-                        className={`group rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 transition-all duration-200 ${cardStyle}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`View guests and analytics for ${displayName}`}
+                        data-testid={`table-card-${table.id}`}
+                        onClick={(e) => {
+                          const target = e.target as HTMLElement | null;
+                          if (target?.closest('button, a, [data-action-menu-root]')) return;
+                          setSelectedInsightsTable(table);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedInsightsTable(table);
+                          }
+                        }}
+                        className={`group cursor-pointer rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/50 ${cardStyle}`}
                       >
                         {/* Clean Top Identity Row */}
                         <div className="flex items-start justify-between gap-2">
@@ -1044,10 +1065,15 @@ export function TablesReservationsView({
                           </div>
 
                           {canManageTables && (
-                            <div className="relative shrink-0 -mr-1 -mt-1" data-action-menu-root>
+                            <div
+                              className="relative shrink-0 -mr-1 -mt-1"
+                              data-action-menu-root
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   const key = `table-${table.id}`;
                                   setOpenMenuKey((cur) => (cur === key ? null : key));
                                 }}
@@ -1084,9 +1110,9 @@ export function TablesReservationsView({
                           )}
                         </div>
 
-                        {/* Subtle Dotted Architectural Table Blueprint Stage — colored card & border when occupied */}
+                        {/* Subtle Dotted Architectural Table Blueprint Stage — tap to view live guests & history */}
                         <div
-                          className={`w-full rounded-xl ${stageStyle} [background-size:14px_14px] px-3 py-5 flex items-center justify-center min-h-[136px] overflow-hidden`}
+                          className={`relative w-full rounded-xl ${stageStyle} [background-size:14px_14px] px-3 py-5 flex items-center justify-center min-h-[136px] overflow-hidden`}
                         >
                           <div className="transition-transform duration-200 ease-out group-hover:scale-[1.03]">
                             <TableVisual
@@ -1104,13 +1130,19 @@ export function TablesReservationsView({
                               size="card"
                             />
                           </div>
+                          <span className="absolute bottom-2 right-2.5 text-[10px] font-semibold text-stone-500/80 dark:text-stone-400/80 group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors pointer-events-none">
+                            Tap for guests &amp; history
+                          </span>
                         </div>
 
                         {/* Minimal Balanced Action Footer */}
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => handleOpenQr(table)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenQr(table);
+                            }}
                             aria-label={`Table QR for ${displayName}`}
                             data-testid={`table-qr-btn-${table.id}`}
                             className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 text-xs font-semibold transition-all whitespace-nowrap"
@@ -1122,7 +1154,10 @@ export function TablesReservationsView({
                           {canManageTables && (
                             <button
                               type="button"
-                              onClick={() => openEditTableModal(table)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditTableModal(table);
+                              }}
                               aria-label={`Edit ${displayName}`}
                               title="Edit Table"
                               className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-stone-100/80 hover:bg-stone-200/70 dark:bg-stone-800/70 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 text-xs font-semibold transition-all whitespace-nowrap"
@@ -1902,6 +1937,20 @@ export function TablesReservationsView({
           </div>
         )}
       </ModalDialog>
+
+      {/* Table Insights Modal — Live seated guests, today/all-time analytics, history, reservations & cleaning logs */}
+      <TableInsightsModal
+        table={selectedInsightsTable}
+        open={Boolean(selectedInsightsTable)}
+        onClose={() => setSelectedInsightsTable(null)}
+        canManageTables={canManageTables}
+        onOpenQr={(t) => handleOpenQr(t)}
+        onEditTable={(t) => openEditTableModal(t)}
+        onNewOrder={(t) => {
+          setSelectedInsightsTable(null);
+          navigate(`/new-order?tableId=${t.id}`);
+        }}
+      />
     </div>
   );
 }

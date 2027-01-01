@@ -63,7 +63,7 @@ interface TeamResponse {
   currentUserPermissions?: string[];
 }
 
-function samePermissionSet(a: PermissionKey[], b: PermissionKey[]): boolean {
+export function samePermissionSet(a: PermissionKey[], b: PermissionKey[]): boolean {
   if (a.length !== b.length) return false;
   const setA = new Set(a);
   return b.every((k) => setA.has(k));
@@ -117,7 +117,7 @@ function RoleLanguageSwitcher({
   );
 }
 
-function PermissionEditor({
+export function PermissionEditor({
   role,
   selected,
   actorAllowedSet,

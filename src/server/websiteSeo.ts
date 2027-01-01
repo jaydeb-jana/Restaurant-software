@@ -120,7 +120,7 @@ export async function fetchRestaurantSiteSeoSnapshot(
     .where(eq(tenants.slug, slug))
     .limit(1);
 
-  if (!tenant || tenant.status === 'suspended') {
+  if (!tenant || tenant.status === 'suspended' || tenant.socialLinksJson?.websiteEnabled === false) {
     return null;
   }
 

@@ -125,6 +125,16 @@ publicWebsiteRouter.get('/public/site/:slug', async (req, res) => {
       return res.status(404).json({ found: false, error: 'Restaurant website not found.' });
     }
 
+    if (tenant.socialLinksJson?.websiteEnabled === false) {
+      return res.status(503).json({
+        found: false,
+        code: 'WEBSITE_PAUSED',
+        restaurantName: tenant.name,
+        logoUrl: tenant.logoUrl || '',
+        error: `${tenant.name}'s website is temporarily closed. Please check back soon.`,
+      });
+    }
+
     const todayIso = new Date().toISOString().slice(0, 10);
 
     const [
@@ -495,6 +505,7 @@ publicWebsiteRouter.get('/public/site/:slug', async (req, res) => {
       })),
     };
 
+    res.setHeader('Cache-Control', 'no-store');
     return res.json(payload);
   } catch (error) {
     console.error('Public restaurant website lookup failed:', error);
@@ -514,13 +525,23 @@ publicWebsiteRouter.get('/public/site/:slug/sitemap.xml', async (req, res) => {
     }
 
     const [tenant] = await db
-      .select({ id: tenants.id, slug: tenants.slug, status: tenants.status })
+      .select({
+        id: tenants.id,
+        slug: tenants.slug,
+        status: tenants.status,
+        socialLinksJson: tenants.socialLinksJson,
+      })
       .from(tenants)
       .where(eq(tenants.slug, slug))
       .limit(1);
 
     if (!tenant || tenant.status === 'suspended') {
       return res.status(404).type('text/plain').send('Sitemap not found');
+    }
+
+    if (tenant.socialLinksJson?.websiteEnabled === false) {
+      res.setHeader('Retry-After', '3600');
+      return res.status(503).type('text/plain').send('Website temporarily closed');
     }
 
     const origin = getPublicRequestOrigin(req);
@@ -579,6 +600,12 @@ publicWebsiteRouter.post('/public/site/:slug/reservations', async (req, res) => 
 
     if (!tenant || tenant.status === 'suspended') {
       return res.status(404).json({ error: 'Restaurant not found.' });
+    }
+
+    if (tenant.socialLinksJson?.websiteEnabled === false) {
+      return res.status(503).json({
+        error: 'This website is temporarily closed. Reservations are paused right now.',
+      });
     }
 
     const [primaryBranch] = await db
@@ -692,6 +719,12 @@ publicWebsiteRouter.post('/public/site/:slug/contact', async (req, res) => {
 
     if (!tenant || tenant.status === 'suspended') {
       return res.status(404).json({ error: 'Restaurant not found.' });
+    }
+
+    if (tenant.socialLinksJson?.websiteEnabled === false) {
+      return res.status(503).json({
+        error: 'This website is temporarily closed right now. Please try again later.',
+      });
     }
 
     await db.insert(notifications).values({

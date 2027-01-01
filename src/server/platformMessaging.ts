@@ -145,10 +145,18 @@ export function computeHumanTypingDelayMs(
   return Math.max(2500, Math.min(18000, raw));
 }
 
+export async function isResendEmailConfigured(): Promise<boolean> {
+  const cfg = await getPlatformMessagingSettingsRaw();
+  const apiKey = (cfg.resendApiKey || process.env.RESEND_API_KEY || '').trim();
+  const fromEmail = (cfg.resendFromEmail || process.env.RESEND_FROM_EMAIL || '').trim();
+  return Boolean(apiKey && fromEmail && fromEmail.includes('@'));
+}
+
 export async function sendViaResend(params: {
   to: string;
   subject: string;
   text: string;
+  html?: string;
   override?: {
     apiKey?: string;
     fromEmail?: string;
@@ -157,9 +165,22 @@ export async function sendViaResend(params: {
   };
 }): Promise<{ ok: true; id?: string } | { ok: false; error: string }> {
   const cfg = await getPlatformMessagingSettingsRaw();
-  const apiKey = (params.override?.apiKey?.trim() || cfg.resendApiKey || '').trim();
-  const fromEmail = (params.override?.fromEmail?.trim() || cfg.resendFromEmail || '').trim();
-  const fromName = (params.override?.fromName?.trim() ?? cfg.resendFromName ?? '').trim();
+  const apiKey = (
+    params.override?.apiKey?.trim() ||
+    cfg.resendApiKey ||
+    process.env.RESEND_API_KEY ||
+    ''
+  ).trim();
+  const fromEmail = (
+    params.override?.fromEmail?.trim() ||
+    cfg.resendFromEmail ||
+    process.env.RESEND_FROM_EMAIL ||
+    ''
+  ).trim();
+  const fromName = (
+    params.override?.fromName?.trim() ??
+    (cfg.resendFromName || process.env.RESEND_FROM_NAME || 'RestoCraft')
+  ).trim();
   const replyTo = (params.override?.replyTo?.trim() ?? cfg.resendReplyTo ?? '').trim();
 
   if (!apiKey) {
@@ -181,6 +202,9 @@ export async function sendViaResend(params: {
     subject: params.subject,
     text: params.text,
   };
+  if (params.html) {
+    body.html = params.html;
+  }
   if (replyTo && replyTo.includes('@')) {
     body.reply_to = replyTo;
   }

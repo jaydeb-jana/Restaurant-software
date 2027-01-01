@@ -73,13 +73,18 @@ export function RestaurantWebsiteView() {
       if (!res.ok || !body?.found) {
         const err = new Error(body?.error || 'Restaurant website not found') as Error & {
           code?: string;
+          restaurantName?: string;
+          logoUrl?: string;
         };
         err.code = body?.code;
+        err.restaurantName = body?.restaurantName;
+        err.logoUrl = body?.logoUrl;
         throw err;
       }
       return body as PublicRestaurantSitePayload;
     },
     enabled: Boolean(slug),
+    staleTime: 0,
     retry: false,
   });
 
@@ -189,6 +194,39 @@ export function RestaurantWebsiteView() {
           backTo="/"
           backLabel="Return Home"
         />
+      );
+    }
+    if (errCode === 'WEBSITE_PAUSED') {
+      const pausedErr = error as (Error & { restaurantName?: string; logoUrl?: string }) | null;
+      const pausedName = pausedErr?.restaurantName?.trim() || 'This restaurant';
+      return (
+        <div
+          data-testid="restaurant-website-paused"
+          className="min-h-screen bg-[#FAF9F6] text-stone-900 flex items-center justify-center p-6"
+        >
+          <div className="max-w-md w-full bg-white border border-stone-200 rounded-2xl p-8 text-center space-y-5">
+            {pausedErr?.logoUrl ? (
+              <img
+                src={pausedErr.logoUrl}
+                alt={pausedName}
+                className="w-14 h-14 rounded-xl object-cover mx-auto border border-stone-200"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/70 flex items-center justify-center mx-auto">
+                <Store className="w-6 h-6" />
+              </div>
+            )}
+            <div className="space-y-2">
+              <h1 className="font-editorial text-2xl font-semibold text-stone-950">
+                Temporarily Closed
+              </h1>
+              <p className="text-sm text-stone-600 leading-relaxed">
+                {pausedErr?.message ||
+                  `${pausedName}'s website is temporarily closed. Please check back shortly.`}
+              </p>
+            </div>
+          </div>
+        </div>
       );
     }
     return (

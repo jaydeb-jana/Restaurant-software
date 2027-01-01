@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, Loader2, Lock, Monitor, Printer, RefreshCw, Smartphone, Store, Trash2, Upload, User } from 'lucide-react';
+import { Check, Loader2, Lock, Monitor, Printer, QrCode, RefreshCw, Smartphone, Store, Trash2, Upload, User } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import {
   getDesktopAutostart,
@@ -28,6 +28,7 @@ import {
 } from '../../lib/mobile';
 import { compressShopLogoFile } from '../../lib/image-upload';
 import { formatInr, roundInr } from '../../lib/restaurant-engine';
+import { isValidUpiId, normalizeUpiId } from '../../lib/upi-qr';
 import { useAppStore } from '../../store/useAppStore';
 import type { Tenant } from '../../types/restaurant';
 
@@ -391,50 +392,58 @@ export function GeneralSettingsPanel({
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState(tenant?.name || '');
-  const [tagline, setTagline] = useState(tenant?.tagline || '');
   const [description, setDescription] = useState(tenant?.description || '');
   const [logoUrl, setLogoUrl] = useState(tenant?.logoUrl || '');
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState('');
-  const [brandColor, setBrandColor] = useState(tenant?.brandColor || '#B45309');
   const [shopEmail, setShopEmail] = useState(tenant?.email || '');
   const [phone, setPhone] = useState(tenant?.phone || '');
   const [address, setAddress] = useState(tenant?.address || '');
   const [gstin, setGstin] = useState(tenant?.gstin || '');
-  const [taxRatePercent, setTaxRatePercent] = useState(String(tenant?.taxRatePercent ?? 5));
+  const [taxRatePercent, setTaxRatePercent] = useState(String(tenant?.taxRatePercent ?? 0));
   const [taxInclusive, setTaxInclusive] = useState(Boolean(tenant?.socialLinksJson?.taxInclusive));
   const [serviceChargeEnabled, setServiceChargeEnabled] = useState(
     (tenant?.serviceChargePercent ?? 0) > 0
   );
   const [serviceChargeLabel, setServiceChargeLabel] = useState(
-    tenant?.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge'
+    tenant?.socialLinksJson?.serviceChargeLabel?.trim() || ''
   );
   const [serviceChargePercent, setServiceChargePercent] = useState(
     String(tenant?.serviceChargePercent ?? 0)
   );
   const [businessHours, setBusinessHours] = useState(tenant?.businessHours || '');
   const [onlineOrderingEnabled, setOnlineOrderingEnabled] = useState(
-    tenant?.onlineOrderingEnabled ?? true
+    tenant?.onlineOrderingEnabled ?? false
+  );
+  const [upiId, setUpiId] = useState(tenant?.socialLinksJson?.upiId || '');
+  const [upiError, setUpiError] = useState('');
+  const [manualBillingUseUpiQr, setManualBillingUseUpiQr] = useState(
+    tenant?.socialLinksJson?.manualBillingUseUpiQr !== false
+  );
+  const [autoCleaningRequestOnComplete, setAutoCleaningRequestOnComplete] = useState(
+    tenant?.socialLinksJson?.autoCleaningRequestOnComplete !== false
   );
   const [justSaved, setJustSaved] = useState(false);
 
   const syncFromTenant = (src: Tenant) => {
     setName(src.name);
-    setTagline(src.tagline);
     setDescription(src.description);
     setLogoUrl(src.logoUrl || '');
-    setBrandColor(src.brandColor || '#B45309');
     setShopEmail(src.email || '');
     setPhone(src.phone);
     setAddress(src.address);
     setGstin(src.gstin);
-    setTaxRatePercent(String(src.taxRatePercent ?? 5));
+    setTaxRatePercent(String(src.taxRatePercent ?? 0));
     setTaxInclusive(Boolean(src.socialLinksJson?.taxInclusive));
     setServiceChargeEnabled((src.serviceChargePercent ?? 0) > 0);
-    setServiceChargeLabel(src.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge');
+    setServiceChargeLabel(src.socialLinksJson?.serviceChargeLabel?.trim() || '');
     setServiceChargePercent(String(src.serviceChargePercent ?? 0));
     setBusinessHours(src.businessHours);
     setOnlineOrderingEnabled(src.onlineOrderingEnabled);
+    setUpiId(src.socialLinksJson?.upiId || '');
+    setUpiError('');
+    setManualBillingUseUpiQr(src.socialLinksJson?.manualBillingUseUpiQr !== false);
+    setAutoCleaningRequestOnComplete(src.socialLinksJson?.autoCleaningRequestOnComplete !== false);
     setLogoError('');
   };
 
@@ -454,30 +463,33 @@ export function GeneralSettingsPanel({
       : 0;
     const savedChargeLabel = tenant.socialLinksJson?.serviceChargeLabel?.trim() || 'Service Charge';
     const draftChargeLabel = serviceChargeLabel.trim() || 'Service Charge';
+    const savedUpi = normalizeUpiId(tenant.socialLinksJson?.upiId);
+    const draftUpi = normalizeUpiId(upiId);
+    const savedManualUpiQr = tenant.socialLinksJson?.manualBillingUseUpiQr !== false;
+    const savedAutoCleaning = tenant.socialLinksJson?.autoCleaningRequestOnComplete !== false;
     return (
       name !== tenant.name ||
-      tagline !== tenant.tagline ||
       description !== tenant.description ||
       logoUrl !== (tenant.logoUrl || '') ||
-      brandColor !== (tenant.brandColor || '#B45309') ||
       shopEmail !== (tenant.email || '') ||
       phone !== tenant.phone ||
       address !== tenant.address ||
       gstin !== tenant.gstin ||
-      taxRatePercent !== String(tenant.taxRatePercent ?? 5) ||
+      taxRatePercent !== String(tenant.taxRatePercent ?? 0) ||
       taxInclusive !== Boolean(tenant.socialLinksJson?.taxInclusive) ||
       draftChargePct !== savedChargePct ||
       draftChargeLabel !== savedChargeLabel ||
       businessHours !== tenant.businessHours ||
-      onlineOrderingEnabled !== tenant.onlineOrderingEnabled
+      onlineOrderingEnabled !== tenant.onlineOrderingEnabled ||
+      draftUpi !== savedUpi ||
+      manualBillingUseUpiQr !== savedManualUpiQr ||
+      autoCleaningRequestOnComplete !== savedAutoCleaning
     );
   }, [
     tenant,
     name,
-    tagline,
     description,
     logoUrl,
-    brandColor,
     shopEmail,
     phone,
     address,
@@ -489,6 +501,9 @@ export function GeneralSettingsPanel({
     serviceChargePercent,
     businessHours,
     onlineOrderingEnabled,
+    upiId,
+    manualBillingUseUpiQr,
+    autoCleaningRequestOnComplete,
   ]);
 
   const saveSettingsMutation = useMutation({
@@ -545,12 +560,18 @@ export function GeneralSettingsPanel({
         : 0
       : 0;
     const cleanChargeLabel = serviceChargeLabel.trim() || 'Service Charge';
+    const cleanUpi = normalizeUpiId(upiId);
+    if (cleanUpi && !isValidUpiId(cleanUpi)) {
+      const msg = 'Enter a valid UPI ID (e.g. restaurant@okaxis or 9876543210@ybl).';
+      setUpiError(msg);
+      addToast({ type: 'error', title: 'Invalid UPI ID', description: msg });
+      return;
+    }
+    setUpiError('');
     saveSettingsMutation.mutate({
       name,
-      tagline,
       description,
       logoUrl,
-      brandColor,
       email: shopEmail.trim(),
       phone,
       address,
@@ -561,10 +582,11 @@ export function GeneralSettingsPanel({
       serviceChargeLabel: cleanChargeLabel,
       businessHours,
       onlineOrderingEnabled,
+      upiId: cleanUpi,
+      manualBillingUseUpiQr,
+      autoCleaningRequestOnComplete,
     });
   }
-
-  const normalizedSwatchColor = /^#[0-9a-fA-F]{6}$/.test(brandColor) ? brandColor : '#B45309';
 
   return (
     <form onSubmit={handleSave} className="w-full space-y-6 lg:space-y-8">
@@ -733,44 +755,6 @@ export function GeneralSettingsPanel({
                 onChange={(e) => setName(e.target.value)}
                 className={INPUT_CLASS}
               />
-            </div>
-
-            <div>
-              <label htmlFor="storefront-tagline" className={LABEL_CLASS}>
-                Tagline
-              </label>
-              <input
-                id="storefront-tagline"
-                type="text"
-                value={tagline}
-                onChange={(e) => setTagline(e.target.value)}
-                placeholder="e.g. Authentic Bengali Kitchen"
-                className={INPUT_CLASS}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="storefront-color" className={LABEL_CLASS}>
-                Brand color
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="storefront-color-picker"
-                  type="color"
-                  aria-label="Pick brand accent color"
-                  value={normalizedSwatchColor}
-                  onChange={(e) => setBrandColor(e.target.value)}
-                  className="h-[42px] w-11 rounded-lg border border-stone-200 dark:border-stone-700/80 bg-white dark:bg-stone-900 p-1 cursor-pointer shrink-0"
-                />
-                <input
-                  id="storefront-color"
-                  type="text"
-                  value={brandColor}
-                  onChange={(e) => setBrandColor(e.target.value)}
-                  placeholder="#B45309"
-                  className={`${INPUT_CLASS} font-mono-num uppercase`}
-                />
-              </div>
             </div>
 
             <div className="md:col-span-2">
@@ -1103,13 +1087,96 @@ export function GeneralSettingsPanel({
             })()}
           </div>
 
-          <div className="border-t border-stone-100 dark:border-stone-800/80 pt-4">
+          <div className="border-t border-stone-100 dark:border-stone-800/80 pt-4 divide-y divide-stone-100 dark:divide-stone-800/80">
             <ToggleSwitch
               checked={onlineOrderingEnabled}
               onChange={setOnlineOrderingEnabled}
               label="QR table self-ordering"
               description="Allow seated guests to place orders directly from their table QR code."
             />
+            <ToggleSwitch
+              checked={autoCleaningRequestOnComplete}
+              onChange={setAutoCleaningRequestOnComplete}
+              label="Auto-send table cleaning request"
+              description="Automatically send a cleaning request to Waiters when a dine-in table's order is completed. Turn off to mark the table available right away."
+            />
+          </div>
+
+          <div className="border-t border-stone-100 dark:border-stone-800/80 pt-4 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                <QrCode className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <span className="block text-sm font-medium text-stone-900 dark:text-stone-100">
+                  Manual billing UPI ID
+                </span>
+                <span className="block text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                  Online customer orders always use your Payment Gateway (never this UPI ID). Use this UPI ID for counter and in-store QR code billing.
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="storefront-upi-id" className={LABEL_CLASS}>
+                UPI ID <span className="font-normal text-stone-400">(for manual QR billing)</span>
+              </label>
+              <input
+                id="storefront-upi-id"
+                type="text"
+                data-testid="settings-upi-id-input"
+                value={upiId}
+                onChange={(e) => {
+                  setUpiId(e.target.value);
+                  if (upiError) setUpiError('');
+                }}
+                placeholder="e.g. restaurant@okaxis or 9876543210@ybl"
+                className={`${INPUT_CLASS} font-mono-num`}
+              />
+              {upiError && (
+                <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+                  {upiError}
+                </p>
+              )}
+            </div>
+
+            <label
+              htmlFor="storefront-manual-upi-qr"
+              className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors select-none ${
+                manualBillingUseUpiQr
+                  ? 'border-amber-600/60 dark:border-amber-500/60 bg-amber-50/70 dark:bg-amber-950/30'
+                  : 'border-stone-200 dark:border-stone-700/80 bg-stone-50/60 dark:bg-stone-900/40 hover:border-stone-300 dark:hover:border-stone-600'
+              }`}
+            >
+              <input
+                id="storefront-manual-upi-qr"
+                type="checkbox"
+                checked={manualBillingUseUpiQr}
+                onChange={(e) => setManualBillingUseUpiQr(e.target.checked)}
+                data-testid="manual-billing-use-upi-qr-checkbox"
+                className="sr-only"
+              />
+              <span
+                aria-hidden="true"
+                className={`mt-0.5 w-[18px] h-[18px] rounded-[5px] border-2 inline-flex items-center justify-center shrink-0 transition-colors ${
+                  manualBillingUseUpiQr
+                    ? 'border-amber-700 dark:border-amber-500 bg-amber-700 dark:bg-amber-600 text-white'
+                    : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900'
+                }`}
+              >
+                {manualBillingUseUpiQr && <Check className="w-3 h-3 stroke-[3]" />}
+              </span>
+              <div className="min-w-0 space-y-0.5">
+                <span className="block text-sm font-medium text-stone-900 dark:text-stone-100">
+                  Use this UPI ID QR code for manual billing
+                </span>
+                <span className="block text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                  {manualBillingUseUpiQr
+                    ? 'When checked, manual counter & in-store billing will generate a UPI QR code using the UPI ID above. Online orders still use your Payment Gateway.'
+                    : 'Unchecked: manual billing will not generate a QR code from this UPI ID — use your Payment Gateway or record UPI payments directly.'}
+                </span>
+              </div>
+            </label>
           </div>
         </div>
       </section>

@@ -1,6 +1,21 @@
 import type { DiningTable, OrderRecord, StaffTask } from '../types/restaurant';
 
+export interface WaiterDishCounts {
+  activeItems: OrderRecord['items'];
+  readyItems: OrderRecord['items'];
+  pickedUpItems: OrderRecord['items'];
+  servedItems: OrderRecord['items'];
+  cookingItems: OrderRecord['items'];
+  totalCount: number;
+  readyCount: number;
+  pickedUpCount: number;
+  servedCount: number;
+  cookingCount: number;
+  isPartialReady: boolean;
+}
+
 export interface WaiterOrderPartition {
+  partialReadyOrders: OrderRecord[];
   readyForPickup: OrderRecord[];
   pickedUpOrders: OrderRecord[];
   inKitchenCount: number;
@@ -32,15 +47,49 @@ function formatTableDisplay(rawTable?: string | null): string {
   return /^table\b/i.test(cleaned) ? cleaned : `Table ${cleaned}`;
 }
 
+export function getWaiterDishCounts(order: OrderRecord): WaiterDishCounts {
+  const activeItems = (Array.isArray(order.items) ? order.items : [])
+    .filter((i) => i && i.kitchenStatus !== 'cancelled')
+    .sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+  const readyItems = activeItems.filter((i) => i.kitchenStatus === 'ready');
+  const pickedUpItems = activeItems.filter((i) => i.kitchenStatus === 'picked_up');
+  const servedItems = activeItems.filter((i) => i.kitchenStatus === 'served');
+  const cookingItems = activeItems.filter(
+    (i) =>
+      i.kitchenStatus !== 'ready' &&
+      i.kitchenStatus !== 'picked_up' &&
+      i.kitchenStatus !== 'served'
+  );
+  const isPartialReady =
+    (order.status === 'accepted' || order.status === 'preparing') &&
+    (readyItems.length > 0 || pickedUpItems.length > 0);
+
+  return {
+    activeItems,
+    readyItems,
+    pickedUpItems,
+    servedItems,
+    cookingItems,
+    totalCount: activeItems.length,
+    readyCount: readyItems.length,
+    pickedUpCount: pickedUpItems.length,
+    servedCount: servedItems.length,
+    cookingCount: cookingItems.length,
+    isPartialReady,
+  };
+}
+
 /**
  * Separates orders into:
- * - readyForPickup: Kitchen finished cooking (`status === 'ready'`) waiting at pass for waiter pickup
+ * - partialReadyOrders: Still cooking (`accepted` / `preparing`), but >=1 dish is already `ready` at pass
+ * - readyForPickup: All remaining kitchen items finished (`status === 'ready'`)
  * - pickedUpOrders: Waiter picked up (`status === 'out_for_delivery'`) and is carrying to table/guest
- * - inKitchenCount: Orders currently queued or cooking (`accepted` / `preparing`)
+ * - inKitchenCount: Orders with dishes still cooking (`accepted` / `preparing`)
  * - deliveredOrders: Orders delivered/served to table (`served`)
  */
 export function partitionWaiterOrders(orders: OrderRecord[]): WaiterOrderPartition {
   const safeList = Array.isArray(orders) ? orders : [];
+  const partialReadyOrders: OrderRecord[] = [];
   const readyForPickup: OrderRecord[] = [];
   const pickedUpOrders: OrderRecord[] = [];
   const deliveredOrders: OrderRecord[] = [];
@@ -54,6 +103,12 @@ export function partitionWaiterOrders(orders: OrderRecord[]): WaiterOrderPartiti
       pickedUpOrders.push(ord);
     } else if (ord.status === 'accepted' || ord.status === 'preparing') {
       inKitchenCount += 1;
+      const counts = getWaiterDishCounts(ord);
+      if (counts.readyCount > 0) {
+        partialReadyOrders.push(ord);
+      } else if (counts.pickedUpCount > 0) {
+        pickedUpOrders.push(ord);
+      }
     } else if (ord.status === 'served') {
       deliveredOrders.push(ord);
     }
@@ -68,6 +123,7 @@ export function partitionWaiterOrders(orders: OrderRecord[]): WaiterOrderPartiti
     return b.id - a.id;
   };
 
+  partialReadyOrders.sort(sortByPriorityAndNewest);
   readyForPickup.sort(sortByPriorityAndNewest);
   pickedUpOrders.sort(sortByPriorityAndNewest);
 
@@ -79,11 +135,50 @@ export function partitionWaiterOrders(orders: OrderRecord[]): WaiterOrderPartiti
   });
 
   return {
+    partialReadyOrders,
     readyForPickup,
     pickedUpOrders,
     inKitchenCount,
     deliveredOrders,
   };
+}
+
+/**
+ * Resolves the earliest timestamp when this order first had a dish ready at the pass
+ * (never resets on Pick Up, Serve, Guest Away, Guest Back, or Chef Note updates).
+ * Falls back to earliest preparing/accepted entry, then createdAt — never updatedAt.
+ */
+export function getWaiterPassStartMs(
+  order: Pick<OrderRecord, 'createdAt' | 'statusHistory'>
+): number {
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  let earliestReady = Number.POSITIVE_INFINITY;
+  let earliestPreparing = Number.POSITIVE_INFINITY;
+  let earliestAccepted = Number.POSITIVE_INFINITY;
+
+  for (const h of history) {
+    if (!h?.createdAt) continue;
+    const ts = new Date(h.createdAt).getTime();
+    if (!Number.isFinite(ts)) continue;
+    const note = (h.note || '').toLowerCase();
+
+    if (
+      (h.toStatus === 'ready' || note.includes('marked ready at pass')) &&
+      ts < earliestReady
+    ) {
+      earliestReady = ts;
+    } else if (h.toStatus === 'preparing' && ts < earliestPreparing) {
+      earliestPreparing = ts;
+    } else if (h.toStatus === 'accepted' && ts < earliestAccepted) {
+      earliestAccepted = ts;
+    }
+  }
+
+  if (Number.isFinite(earliestReady)) return earliestReady;
+  if (Number.isFinite(earliestPreparing)) return earliestPreparing;
+  if (Number.isFinite(earliestAccepted)) return earliestAccepted;
+  const createdMs = new Date(order.createdAt).getTime();
+  return Number.isFinite(createdMs) ? createdMs : Date.now();
 }
 
 export function getWaiterPickupInfo(order: OrderRecord): {
@@ -94,15 +189,106 @@ export function getWaiterPickupInfo(order: OrderRecord): {
   const pickupEntry = history.find((h) => h.toStatus === 'out_for_delivery');
   const pickedUpByName = (pickupEntry?.changedByName || '').trim();
   const entryMs = pickupEntry?.createdAt ? new Date(pickupEntry.createdAt).getTime() : NaN;
-  const fallbackMs = new Date(order.updatedAt || order.createdAt).getTime();
   return {
     pickedUpByName,
-    pickedUpAtMs: Number.isFinite(entryMs)
-      ? entryMs
-      : Number.isFinite(fallbackMs)
-      ? fallbackMs
-      : Date.now(),
+    pickedUpAtMs: Number.isFinite(entryMs) ? entryMs : getWaiterPassStartMs(order),
   };
+}
+
+export interface WaiterGuestAwayState {
+  reason: string;
+  markedByName: string;
+  markedAtMs: number;
+  checkAtMs: number;
+  pauseCooking: boolean;
+}
+
+export interface WaiterGuestAwaySummary {
+  activeHold: WaiterGuestAwayState | null;
+  pastHold: (WaiterGuestAwayState & { wasExpired: boolean }) | null;
+  holdCount: number;
+}
+
+const GUEST_AWAY_REGEX = /^guest away\s*\(until\s+([^,)]+)(?:,\s*pause cooking)?\):\s*(.+)$/i;
+
+/**
+ * Computes both active temporary "Guest Away" hold state and any previous hold history.
+ * Once the hold timer expires (nowMs >= checkAtMs) OR "Guest Back:" is logged,
+ * the order returns to a normal active order (activeHold = null) while preserving
+ * pastHold metadata so staff always know the order was previously held.
+ */
+export function getGuestAwaySummary(
+  order: Pick<OrderRecord, 'status' | 'statusHistory'> | null | undefined,
+  nowMs: number = Date.now()
+): WaiterGuestAwaySummary {
+  if (!order || !Array.isArray(order.statusHistory)) {
+    return { activeHold: null, pastHold: null, holdCount: 0 };
+  }
+  if (
+    order.status === 'served' ||
+    order.status === 'completed' ||
+    order.status === 'cancelled'
+  ) {
+    return { activeHold: null, pastHold: null, holdCount: 0 };
+  }
+
+  let holdCount = 0;
+  let clearedByGuestBack = false;
+  let latestRecord: WaiterGuestAwayState | null = null;
+
+  for (const h of order.statusHistory) {
+    const raw = (h.note || '').trim();
+    if (!raw) continue;
+    if (!latestRecord && /^guest back:/i.test(raw)) {
+      clearedByGuestBack = true;
+      continue;
+    }
+    const match = raw.match(GUEST_AWAY_REGEX);
+    if (match) {
+      holdCount += 1;
+      if (!latestRecord) {
+        const parsedCheckMs = new Date(match[1]).getTime();
+        const parsedMarkedMs = h.createdAt ? new Date(h.createdAt).getTime() : nowMs;
+        const markedAtMs = Number.isFinite(parsedMarkedMs) ? parsedMarkedMs : nowMs;
+        latestRecord = {
+          reason: match[2].trim() || 'Temporarily away',
+          markedByName: (h.changedByName || 'Waiter').trim(),
+          markedAtMs,
+          checkAtMs: Number.isFinite(parsedCheckMs) ? parsedCheckMs : markedAtMs + 10 * 60_000,
+          pauseCooking: /,\s*pause cooking\)/i.test(raw),
+        };
+      }
+    }
+  }
+
+  if (!latestRecord) {
+    return { activeHold: null, pastHold: null, holdCount: 0 };
+  }
+
+  const isExpired = nowMs >= latestRecord.checkAtMs;
+  if (!clearedByGuestBack && !isExpired) {
+    return { activeHold: latestRecord, pastHold: null, holdCount };
+  }
+
+  return {
+    activeHold: null,
+    pastHold: {
+      ...latestRecord,
+      wasExpired: !clearedByGuestBack && isExpired,
+    },
+    holdCount,
+  };
+}
+
+/**
+ * Returns active temporary "Guest Away" hold state from order statusHistory,
+ * or null if guest is back, hold timer expired, or order is completed/cancelled/served.
+ */
+export function getActiveGuestAwayState(
+  order: Pick<OrderRecord, 'status' | 'statusHistory'> | null | undefined,
+  nowMs: number = Date.now()
+): WaiterGuestAwayState | null {
+  return getGuestAwaySummary(order, nowMs).activeHold;
 }
 
 /**
@@ -198,7 +384,7 @@ export function mergeWaiterCleaningQueue(
 }
 
 export function getWaiterPassWaitSeconds(order: OrderRecord, nowMs: number): number {
-  const readyMs = new Date(order.updatedAt || order.createdAt).getTime();
+  const readyMs = getWaiterPassStartMs(order);
   if (!Number.isFinite(readyMs)) return 0;
   return Math.max(0, Math.floor((nowMs - readyMs) / 1000));
 }

@@ -23,6 +23,7 @@ import {
   createScopedToken,
   createSessionToken,
   hashPassword,
+  inspectGoogleAccountForSessionCheck,
   isPlatformAdminUser,
   resolveOptionalSession,
   setSessionCookie,
@@ -38,6 +39,19 @@ import {
   TeamRoleId,
 } from '../../lib/team-roles.ts';
 import { findDuplicatePhoneAccount } from '../lib/phoneUniqueness.ts';
+import {
+  buildRegistrationOtpEmailContent,
+  clearEmailOtpChallenge,
+  createEmailOtpChallenge,
+  createRegistrationEmailProofToken,
+  createRegistrationWhatsAppProofToken,
+  getTestModeStaticOtp,
+  verifyEmailOtpChallenge,
+  verifyRegistrationEmailProofToken,
+  verifyRegistrationWhatsAppProofToken,
+} from '../lib/emailOtp.ts';
+import { isResendEmailConfigured, sendViaResend } from '../platformMessaging.ts';
+import { sendWhatsAppOtpMessage } from '../lib/whatsappOtp.ts';
 import { getPlatformSettings } from '../platformSettingsStore.ts';
 import {
   checkCustomerRestriction,
@@ -205,12 +219,56 @@ publicAuthRouter.post('/public/contact', async (req, res) => {
 publicAuthRouter.get('/auth/session', async (req, res) => {
   try {
     const checkOnly = req.query.checkOnly === '1' || req.query.checkOnly === 'true';
-    const session = await resolveOptionalSession(req, { autoProvision: !checkOnly });
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+    if (checkOnly && bearerToken && !bearerToken.startsWith('ros_')) {
+      const check = await inspectGoogleAccountForSessionCheck(bearerToken);
+      if (check.status === 'invalid_token') {
+        return res.status(401).json({
+          authenticated: false,
+          error: check.message,
+          user: null,
+        });
+      }
+      if (check.status === 'email_unverified') {
+        return res.status(403).json({
+          authenticated: false,
+          emailExists: false,
+          reason: 'email_unverified',
+          error: check.message,
+          user: null,
+        });
+      }
+      if (check.status === 'exists_blocked' || check.status === 'exists_customer' || check.status === 'exists_password_account') {
+        return res.json({
+          authenticated: false,
+          emailExists: true,
+          reason: check.reason,
+          email: check.email,
+          message: check.message,
+          user: null,
+        });
+      }
+      if (check.status === 'new_account') {
+        return res.json({
+          authenticated: false,
+          emailExists: false,
+          email: check.email,
+          user: null,
+        });
+      }
+      // check.status === 'session_ready' falls through to resolveOptionalSession to return active session (and link invited team members)
+    }
+
+    const session = await resolveOptionalSession(req, { autoProvision: false });
     if (!session) {
-      return res.json({ authenticated: false, user: null });
+      return res.json({ authenticated: false, emailExists: false, user: null });
     }
     return res.json({
       authenticated: true,
+      emailExists: true,
       user: {
         userId: session.userId,
         uid: session.uid,
@@ -226,7 +284,7 @@ publicAuthRouter.get('/auth/session', async (req, res) => {
     });
   } catch (error) {
     console.error('Session check failed:', error);
-    return res.json({ authenticated: false, user: null });
+    return res.status(500).json({ authenticated: false, error: 'Unable to verify your session right now.', user: null });
   }
 });
 
@@ -236,8 +294,6 @@ publicAuthRouter.post('/auth/logout', (req, res) => {
 });
 
 // ---------- RESTAURANT OWNER & STAFF PORTAL AUTH ----------
-
-const DEFAULT_WHATSAPP_OTP = '787249';
 
 const ownerRegisterBaseSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter owner full name').max(100),
@@ -258,6 +314,7 @@ const ownerRegisterBaseSchema = z.object({
   confirmPassword: z.string().max(128).optional(),
   googleIdToken: z.string().trim().optional().default(''),
   planCode: z.string().trim().max(40).optional(),
+  channel: z.enum(['email', 'whatsapp']).optional().default('email'),
 });
 
 async function verifyGoogleRegistrationToken(
@@ -271,7 +328,7 @@ async function verifyGoogleRegistrationToken(
   try {
     const decoded = await adminAuth.verifyIdToken(googleIdToken);
     const tokenEmail = (decoded.email || '').trim().toLowerCase();
-    if (!tokenEmail) {
+    if (!tokenEmail || decoded.email_verified === false) {
       return { status: 'invalid' };
     }
     if (tokenEmail !== expectedEmail.trim().toLowerCase()) {
@@ -349,14 +406,128 @@ publicAuthRouter.post('/auth/register/prepare', async (req, res) => {
       });
     }
 
+    // Google accounts already have a verified email — skip email OTP, still require WhatsApp OTP
+    if (verifiedGoogle) {
+      return res.json({
+        ok: true,
+        otpRequired: true,
+        emailOtpRequired: false,
+        whatsappOtpRequired: true,
+        channel: 'google_verified',
+        email: normalizedEmail,
+      });
+    }
+
+    const requestedChannel: 'email' | 'whatsapp' =
+      parsed.data.channel === 'whatsapp' ? 'whatsapp' : 'email';
+    const staticTestOtp = getTestModeStaticOtp();
+
+    if (staticTestOtp) {
+      const challenge = createEmailOtpChallenge(normalizedEmail, {
+        channel: requestedChannel,
+        enforceCooldown: false,
+        fixedOtp: staticTestOtp,
+      });
+      if (!challenge.ok) {
+        return res.status(429).json({
+          error: `Please wait ${challenge.retryAfterSeconds}s before requesting a new verification code.`,
+          retryAfterSeconds: challenge.retryAfterSeconds,
+        });
+      }
+      return res.json({
+        ok: true,
+        otpRequired: true,
+        channel: requestedChannel,
+        deliverySkipped: true,
+        testHint: staticTestOtp,
+        phone: requestedChannel === 'whatsapp' ? parsed.data.phone : undefined,
+        email: normalizedEmail,
+        expiresInSeconds: challenge.expiresInSeconds,
+      });
+    }
+
+    if (requestedChannel === 'whatsapp') {
+      const challenge = createEmailOtpChallenge(normalizedEmail, { channel: 'whatsapp' });
+      if (!challenge.ok) {
+        return res.status(429).json({
+          error: `Please wait ${challenge.retryAfterSeconds}s before requesting a new WhatsApp code.`,
+          retryAfterSeconds: challenge.retryAfterSeconds,
+        });
+      }
+
+      const sentWa = await sendWhatsAppOtpMessage({
+        phone: parsed.data.phone,
+        otp: challenge.otp,
+        fullName: parsed.data.fullName,
+        brandName: platformSettings.brandName || 'RestoCraft',
+        expiresMinutes: Math.max(1, Math.round(challenge.expiresInSeconds / 60)),
+        purpose: 'register',
+      });
+
+      if (!sentWa.ok) {
+        clearEmailOtpChallenge(normalizedEmail);
+        return res.status(sentWa.status).json({ error: sentWa.error });
+      }
+
+      return res.json({
+        ok: true,
+        otpRequired: true,
+        channel: 'whatsapp',
+        phone: parsed.data.phone,
+        email: normalizedEmail,
+        expiresInSeconds: challenge.expiresInSeconds,
+      });
+    }
+
+    const emailConfigured = await isResendEmailConfigured();
+    if (!emailConfigured) {
+      return res.status(503).json({
+        error:
+          'Email OTP service is not configured yet. Please configure Resend Email in Admin → Connect, or use Sign up with Google.',
+      });
+    }
+
+    const challenge = createEmailOtpChallenge(normalizedEmail, { channel: 'email' });
+    if (!challenge.ok) {
+      return res.status(429).json({
+        error: `Please wait ${challenge.retryAfterSeconds}s before requesting a new verification code.`,
+        retryAfterSeconds: challenge.retryAfterSeconds,
+      });
+    }
+
+    const emailContent = buildRegistrationOtpEmailContent({
+      fullName: parsed.data.fullName,
+      otp: challenge.otp,
+      expiresMinutes: Math.max(1, Math.round(challenge.expiresInSeconds / 60)),
+      brandName: platformSettings.brandName || 'RestoCraft',
+    });
+
+    const sent = await sendViaResend({
+      to: normalizedEmail,
+      subject: emailContent.subject,
+      text: emailContent.text,
+      html: emailContent.html,
+    });
+
+    if (!sent.ok) {
+      clearEmailOtpChallenge(normalizedEmail);
+      console.error('Register email OTP send failed:', sent.error);
+      return res.status(502).json({
+        error:
+          'Could not send the verification email right now. Please check the email address and Resend configuration, or try Sign up with Google.',
+      });
+    }
+
     return res.json({
       ok: true,
-      channel: 'whatsapp',
-      phone: parsed.data.phone,
+      otpRequired: true,
+      channel: 'email',
+      email: normalizedEmail,
+      expiresInSeconds: challenge.expiresInSeconds,
     });
   } catch (err) {
     console.error('Register prepare error:', err);
-    return res.status(500).json({ error: 'Unable to send WhatsApp verification code. Please try again.' });
+    return res.status(500).json({ error: 'Unable to send email verification code. Please try again.' });
   }
 });
 
@@ -368,18 +539,19 @@ publicAuthRouter.post('/auth/register/verify-otp', async (req, res) => {
       otp: z
         .string()
         .trim()
-        .regex(/^\d{6}$/, 'Enter the 6-digit verification code sent to your WhatsApp.'),
+        .regex(/^\d{6}$/, 'Enter the 6-digit verification code sent to your email.'),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid verification request.' });
     }
-    if (parsed.data.otp !== DEFAULT_WHATSAPP_OTP) {
+    const normalizedEmail = parsed.data.email.toLowerCase();
+    const verification = verifyEmailOtpChallenge(normalizedEmail, parsed.data.otp);
+    if (!verification.ok) {
       return res.status(400).json({
-        error: 'Invalid verification code. Please check your WhatsApp messages and try again.',
+        error: verification.message,
       });
     }
-    const normalizedEmail = parsed.data.email.toLowerCase();
     const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, normalizedEmail)).limit(1);
     if (existing.length > 0) {
       return res.status(409).json({
@@ -394,10 +566,189 @@ publicAuthRouter.post('/auth/register/verify-otp', async (req, res) => {
         });
       }
     }
-    return res.json({ ok: true, verified: true });
+    const emailOtpToken = createRegistrationEmailProofToken(normalizedEmail);
+    return res.json({ ok: true, verified: true, channel: 'email', emailOtpToken });
   } catch (err) {
     console.error('Register verify OTP error:', err);
     return res.status(500).json({ error: 'Unable to verify code right now.' });
+  }
+});
+
+publicAuthRouter.post('/auth/register/send-whatsapp-otp', async (req, res) => {
+  try {
+    const schema = z.object({
+      email: z.string().trim().email('Enter a valid owner email address').max(140),
+      fullName: z.string().trim().max(100).optional().default(''),
+      phone: z
+        .string()
+        .trim()
+        .max(25)
+        .refine(
+          (val) => Boolean(val && val.replace(/\D/g, '').length >= 10),
+          'Enter a valid 10-digit WhatsApp mobile number.'
+        ),
+      emailOtpToken: z.string().trim().max(600).optional().default(''),
+      googleIdToken: z.string().trim().max(4000).optional().default(''),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid WhatsApp verification request.' });
+    }
+
+    const normalizedEmail = parsed.data.email.toLowerCase();
+    let emailProofOk = false;
+    if (parsed.data.googleIdToken) {
+      const check = await verifyGoogleRegistrationToken(parsed.data.googleIdToken, normalizedEmail);
+      if (check.status === 'mismatch') {
+        return res.status(403).json({ error: 'Google email cannot be changed.' });
+      }
+      if (check.status !== 'ok') {
+        return res.status(401).json({ error: 'Google verification expired. Please sign in with Google again.' });
+      }
+      emailProofOk = true;
+    } else if (parsed.data.emailOtpToken) {
+      emailProofOk = verifyRegistrationEmailProofToken(parsed.data.emailOtpToken, normalizedEmail);
+    }
+
+    if (!emailProofOk) {
+      return res.status(403).json({
+        error: 'Verify your email address first before requesting a WhatsApp OTP.',
+      });
+    }
+
+    const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone);
+    if (duplicatePhone.duplicate) {
+      return res.status(409).json({
+        error:
+          duplicatePhone.source === 'invite'
+            ? 'This mobile number already has an active team invitation. Please use a different mobile number.'
+            : 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
+      });
+    }
+
+    const platformSettings = await getPlatformSettings();
+    const challengeKey = `reg_wa:${normalizedEmail}`;
+    const staticTestOtp = getTestModeStaticOtp();
+    if (staticTestOtp) {
+      const challenge = createEmailOtpChallenge(challengeKey, {
+        channel: 'whatsapp',
+        enforceCooldown: false,
+        fixedOtp: staticTestOtp,
+      });
+      if (!challenge.ok) {
+        return res.status(429).json({
+          error: `Please wait ${challenge.retryAfterSeconds}s before requesting a new WhatsApp code.`,
+          retryAfterSeconds: challenge.retryAfterSeconds,
+        });
+      }
+      return res.json({
+        ok: true,
+        sent: true,
+        channel: 'whatsapp',
+        deliverySkipped: true,
+        testHint: staticTestOtp,
+        phone: parsed.data.phone,
+        expiresInSeconds: challenge.expiresInSeconds,
+      });
+    }
+
+    const challenge = createEmailOtpChallenge(challengeKey, { channel: 'whatsapp' });
+    if (!challenge.ok) {
+      return res.status(429).json({
+        error: `Please wait ${challenge.retryAfterSeconds}s before requesting a new WhatsApp code.`,
+        retryAfterSeconds: challenge.retryAfterSeconds,
+      });
+    }
+
+    const sentWa = await sendWhatsAppOtpMessage({
+      phone: parsed.data.phone,
+      otp: challenge.otp,
+      fullName: parsed.data.fullName,
+      brandName: platformSettings.brandName || 'RestoCraft',
+      expiresMinutes: Math.max(1, Math.round(challenge.expiresInSeconds / 60)),
+      purpose: 'register',
+    });
+
+    if (!sentWa.ok) {
+      clearEmailOtpChallenge(challengeKey);
+      return res.status(sentWa.status).json({ error: sentWa.error });
+    }
+
+    return res.json({
+      ok: true,
+      sent: true,
+      channel: 'whatsapp',
+      phone: parsed.data.phone,
+      expiresInSeconds: challenge.expiresInSeconds,
+    });
+  } catch (err) {
+    console.error('Register send WhatsApp OTP error:', err);
+    return res.status(500).json({ error: 'Unable to send WhatsApp verification code. Please try again.' });
+  }
+});
+
+publicAuthRouter.post('/auth/register/verify-whatsapp-otp', async (req, res) => {
+  try {
+    const schema = z.object({
+      email: z.string().trim().email('Enter a valid owner email address').max(140),
+      phone: z
+        .string()
+        .trim()
+        .max(25)
+        .refine(
+          (val) => Boolean(val && val.replace(/\D/g, '').length >= 10),
+          'Enter a valid 10-digit WhatsApp mobile number.'
+        ),
+      otp: z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/, 'Enter the 6-digit verification code sent to your WhatsApp.'),
+      emailOtpToken: z.string().trim().max(600).optional().default(''),
+      googleIdToken: z.string().trim().max(4000).optional().default(''),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid verification request.' });
+    }
+
+    const normalizedEmail = parsed.data.email.toLowerCase();
+    let emailProofOk = false;
+    if (parsed.data.googleIdToken) {
+      const check = await verifyGoogleRegistrationToken(parsed.data.googleIdToken, normalizedEmail);
+      if (check.status === 'mismatch') {
+        return res.status(403).json({ error: 'Google email cannot be changed.' });
+      }
+      if (check.status !== 'ok') {
+        return res.status(401).json({ error: 'Google verification expired. Please sign in with Google again.' });
+      }
+      emailProofOk = true;
+    } else if (parsed.data.emailOtpToken) {
+      emailProofOk = verifyRegistrationEmailProofToken(parsed.data.emailOtpToken, normalizedEmail);
+    }
+
+    if (!emailProofOk) {
+      return res.status(403).json({
+        error: 'Verify your email address first before verifying your WhatsApp number.',
+      });
+    }
+
+    const verification = verifyEmailOtpChallenge(`reg_wa:${normalizedEmail}`, parsed.data.otp);
+    if (!verification.ok) {
+      return res.status(400).json({ error: verification.message });
+    }
+
+    const duplicatePhone = await findDuplicatePhoneAccount(parsed.data.phone);
+    if (duplicatePhone.duplicate) {
+      return res.status(409).json({
+        error: 'This mobile number is already registered to another account. One mobile number cannot be used twice.',
+      });
+    }
+
+    const whatsappOtpToken = createRegistrationWhatsAppProofToken(normalizedEmail, parsed.data.phone);
+    return res.json({ ok: true, verified: true, channel: 'whatsapp', whatsappOtpToken });
+  } catch (err) {
+    console.error('Register verify WhatsApp OTP error:', err);
+    return res.status(500).json({ error: 'Unable to verify WhatsApp code right now.' });
   }
 });
 
@@ -410,10 +761,9 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
       });
     }
     const schema = ownerRegisterBaseSchema.extend({
-      otp: z
-        .string()
-        .trim()
-        .regex(/^\d{6}$/, 'Enter the 6-digit verification code sent to your WhatsApp.'),
+      otp: z.string().trim().max(12).optional().default(''),
+      emailOtpToken: z.string().trim().max(600).optional().default(''),
+      whatsappOtpToken: z.string().trim().max(600).optional().default(''),
       restaurantName: z.string().trim().min(2, 'Enter your restaurant or business name').max(120),
       state: z.string().trim().min(2, 'Select your business state').max(80),
       city: z.string().trim().max(80).optional().default(''),
@@ -427,9 +777,9 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
           'Enter a valid 10-digit business public mobile number'
         ),
       businessEmail: z.string().trim().email('Enter a valid business public email').max(140).optional().or(z.literal('')),
-      businessHours: z.string().trim().max(80).optional().default('11:00 AM – 11:30 PM'),
-      taxRatePercent: z.number().min(0).max(28).optional().default(5),
-      taxInclusive: z.boolean().optional().default(true),
+      businessHours: z.string().trim().max(80).optional().default(''),
+      taxRatePercent: z.number().min(0).max(28).optional().default(0),
+      taxInclusive: z.boolean().optional().default(false),
       gstin: z.string().trim().max(30).optional().default(''),
       upiId: z
         .string()
@@ -477,9 +827,28 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
       verifiedGoogle = { uid: check.uid, email: check.email, picture: check.picture };
     }
 
-    if (parsed.data.otp !== DEFAULT_WHATSAPP_OTP) {
+    // Email OTP is skipped for Google-verified emails; WhatsApp OTP is required for ALL registrations
+    const normalizedCheckEmail = (verifiedGoogle ? verifiedGoogle.email : parsed.data.email).trim().toLowerCase();
+    if (!verifiedGoogle) {
+      const emailProofValid = parsed.data.emailOtpToken
+        ? verifyRegistrationEmailProofToken(parsed.data.emailOtpToken, normalizedCheckEmail)
+        : false;
+      if (!emailProofValid) {
+        return res.status(400).json({
+          error: 'Please verify your email address with the 6-digit OTP code before creating your account.',
+        });
+      }
+    }
+    const waProofValid = parsed.data.whatsappOtpToken
+      ? verifyRegistrationWhatsAppProofToken(
+          parsed.data.whatsappOtpToken,
+          normalizedCheckEmail,
+          parsed.data.phone
+        )
+      : false;
+    if (!waProofValid) {
       return res.status(400).json({
-        error: 'Invalid verification code. Please check your WhatsApp messages and try again.',
+        error: 'Please verify your WhatsApp mobile number with the 6-digit OTP code before creating your account.',
       });
     }
 
@@ -546,16 +915,16 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
       .values({
         slug: uniqueSlug,
         name: resolvedRestaurantName,
-        tagline: resolvedCity ? `${resolvedCity} Culinary Hospitality` : `${resolvedState} Culinary Hospitality`,
-        description: parsed.data.description || `Official RestoCraft workspace for ${resolvedRestaurantName}.`,
+        tagline: '',
+        description: parsed.data.description || '',
         logoUrl: parsed.data.logoUrl || '',
-        coverImageUrl: '/src/assets/images/hero_restaurant_interior_1796816384229.jpg',
+        coverImageUrl: '',
         brandColor: '#B45309',
         email: resolvedBusinessEmail,
         phone: resolvedBusinessPhone,
         address: resolvedAddress,
         gstin: parsed.data.gstin.toUpperCase(),
-        businessHours: parsed.data.businessHours || '11:00 AM – 11:30 PM',
+        businessHours: parsed.data.businessHours || '',
         currency: 'INR',
         taxRatePercent: parsed.data.taxRatePercent,
         serviceChargePercent: 0,
@@ -563,10 +932,10 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
         planId: chosenPlan?.id ?? null,
         billingCycle: 'monthly',
         trialEndsAt: new Date(Date.now() + platformSettings.defaultTrialDays * 86400000),
-        onlineOrderingEnabled: true,
-        deliveryChargeInr: 40,
+        onlineOrderingEnabled: false,
+        deliveryChargeInr: 0,
         loyaltyPointsPer100Inr: 0,
-        loyaltyRedeemValueInr: 1,
+        loyaltyRedeemValueInr: 0,
         socialLinksJson: initialSocial,
       })
       .returning();
@@ -576,45 +945,14 @@ publicAuthRouter.post('/auth/register', async (req, res) => {
       .values({
         tenantId: createdTenant.id,
         slug: 'main-outlet',
-        name: `${resolvedCity || resolvedState} Main Outlet`,
+        name: resolvedCity || resolvedState ? `${resolvedCity || resolvedState} Main Outlet` : 'Main Outlet',
         city: resolvedCity || resolvedState,
         address: resolvedAddress,
         phone: resolvedBusinessPhone,
         managerName: parsed.data.fullName,
-        openingHours: parsed.data.businessHours || '11:00 AM – 11:30 PM',
+        openingHours: parsed.data.businessHours || '',
       })
       .returning();
-
-    const tokenPrefix = uniqueSlug.slice(0, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'R');
-    await db.insert(diningTables).values([
-      {
-        tenantId: createdTenant.id,
-        branchId: createdBranch.id,
-        tableNumber: 'T1',
-        zone: 'Main Hall',
-        capacity: 4,
-        status: 'available',
-        qrToken: `${tokenPrefix}-T1-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-      },
-      {
-        tenantId: createdTenant.id,
-        branchId: createdBranch.id,
-        tableNumber: 'T2',
-        zone: 'Main Hall',
-        capacity: 4,
-        status: 'available',
-        qrToken: `${tokenPrefix}-T2-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-      },
-      {
-        tenantId: createdTenant.id,
-        branchId: createdBranch.id,
-        tableNumber: 'T3',
-        zone: 'Window',
-        capacity: 2,
-        status: 'available',
-        qrToken: `${tokenPrefix}-T3-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-      },
-    ]);
 
     const uid = verifiedGoogle ? verifiedGoogle.uid : `owner-${crypto.randomUUID()}`;
     const [createdUser] = await db
@@ -1164,6 +1502,53 @@ publicAuthRouter.post('/auth/forgot-password/send-otp', async (req, res) => {
       return res.status(404).json({ error: 'Account not found.' });
     }
 
+    const platformSettings = await getPlatformSettings();
+    const challengeKey = `forgot:${user.id}`;
+    const staticTestOtp = getTestModeStaticOtp();
+    if (staticTestOtp) {
+      const challenge = createEmailOtpChallenge(challengeKey, {
+        channel: 'whatsapp',
+        enforceCooldown: false,
+        fixedOtp: staticTestOtp,
+      });
+      if (!challenge.ok) {
+        return res.status(429).json({
+          error: `Please wait ${challenge.retryAfterSeconds}s before requesting a new WhatsApp code.`,
+          retryAfterSeconds: challenge.retryAfterSeconds,
+        });
+      }
+      return res.json({
+        ok: true,
+        channel: 'whatsapp',
+        deliverySkipped: true,
+        testHint: staticTestOtp,
+        maskedPhone: maskPhoneForRecovery(user.phone || ''),
+        maskedEmail: maskEmailForRecovery(user.email),
+      });
+    }
+
+    const challenge = createEmailOtpChallenge(challengeKey, { channel: 'whatsapp' });
+    if (!challenge.ok) {
+      return res.status(429).json({
+        error: `Please wait ${challenge.retryAfterSeconds}s before requesting a new WhatsApp code.`,
+        retryAfterSeconds: challenge.retryAfterSeconds,
+      });
+    }
+
+    const sentWa = await sendWhatsAppOtpMessage({
+      phone: user.phone || '',
+      otp: challenge.otp,
+      fullName: user.fullName,
+      brandName: platformSettings.brandName || 'RestoCraft',
+      expiresMinutes: Math.max(1, Math.round(challenge.expiresInSeconds / 60)),
+      purpose: 'forgot_password',
+    });
+
+    if (!sentWa.ok) {
+      clearEmailOtpChallenge(challengeKey);
+      return res.status(sentWa.status).json({ error: sentWa.error });
+    }
+
     return res.json({
       ok: true,
       channel: 'whatsapp',
@@ -1192,9 +1577,10 @@ publicAuthRouter.post('/auth/forgot-password/verify-otp', async (req, res) => {
       return res.status(401).json({ error: 'Recovery session expired. Please start again.' });
     }
 
-    if (parsed.data.otp !== DEFAULT_WHATSAPP_OTP) {
+    const verification = verifyEmailOtpChallenge(`forgot:${payload.userId}`, parsed.data.otp);
+    if (!verification.ok) {
       return res.status(400).json({
-        error: 'Invalid verification code. Please check your WhatsApp messages and try again.',
+        error: verification.message,
       });
     }
 
@@ -1514,7 +1900,7 @@ publicAuthRouter.get('/customer/restaurants', async (_req, res) => {
           slug: t.slug,
           tagline: t.tagline,
           description: t.description,
-          coverImageUrl: t.coverImageUrl || '/src/assets/images/hero_restaurant_interior_1796816384229.jpg',
+          coverImageUrl: t.coverImageUrl || '',
           businessHours: t.businessHours,
           address: t.address,
           loyaltyPointsPer100Inr: t.loyaltyPointsPer100Inr,
@@ -1719,7 +2105,7 @@ publicAuthRouter.post('/customer/login', async (req, res) => {
 
 publicAuthRouter.get('/customer/me', async (req, res) => {
   try {
-    const session = await resolveOptionalSession(req);
+    const session = await resolveOptionalSession(req, { autoProvision: false });
     if (!session) {
       return res.status(401).json({ error: 'Please sign in to your customer account.' });
     }

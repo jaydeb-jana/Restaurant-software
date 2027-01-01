@@ -2,8 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
-  ExternalLink,
-  Globe,
   Link2,
   Phone,
   Save,
@@ -13,7 +11,6 @@ import { apiFetch } from '../../lib/api';
 import { useAppStore } from '../../store/useAppStore';
 import { ModalDialog, SkeletonBlock } from '../ui/Primitives';
 import { CustomSelect } from '../ui/CustomSelect';
-import { WhatsAppQrCard } from './WhatsAppQrCard';
 import {
   DEFAULT_COUNTRY_CODE,
   WHATSAPP_COUNTRY_CODES,
@@ -126,7 +123,6 @@ export function StorefrontWhatsAppSection({ tenant }: { tenant?: Tenant }) {
 
   const livePreview = normalizeWhatsAppInput({ countryCode, phoneNumber });
   const isConnected = Boolean(data?.account.connected);
-  const publicShopPath = `/shop/${encodeURIComponent(data?.restaurantSlug || tenant?.slug || '')}`;
 
   return (
     <section
@@ -243,57 +239,7 @@ export function StorefrontWhatsAppSection({ tenant }: { tenant?: Tenant }) {
                   ) : null}
                 </div>
 
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="website-whatsapp-business-name"
-                    className="block text-xs font-medium text-stone-700 dark:text-stone-300"
-                  >
-                    Display Name
-                  </label>
-                  <input
-                    id="website-whatsapp-business-name"
-                    type="text"
-                    maxLength={80}
-                    value={businessName}
-                    onChange={(e) => setBusinessName(e.target.value)}
-                    placeholder={data.restaurantName || 'Restaurant Name'}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/25 focus:border-amber-700"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="website-whatsapp-greeting-message"
-                      className="block text-xs font-medium text-stone-700 dark:text-stone-300"
-                    >
-                      Pre-filled Visitor Greeting
-                    </label>
-                    <span className="text-[11px] font-mono-num text-stone-400">
-                      {greetingMessage.length}/400
-                    </span>
-                  </div>
-                  <textarea
-                    id="website-whatsapp-greeting-message"
-                    rows={2}
-                    maxLength={400}
-                    value={greetingMessage}
-                    onChange={(e) => setGreetingMessage(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-600/25 focus:border-amber-700 resize-y"
-                  />
-                </div>
-
-                <div className="pt-2 border-t border-stone-100 dark:border-stone-800/80 flex flex-wrap items-center justify-between gap-3">
-                  <a
-                    href={publicShopPath}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 dark:text-stone-400 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
-                  >
-                    <Globe className="w-3.5 h-3.5" />
-                    <span>Preview {publicShopPath}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                <div className="pt-2 border-t border-stone-100 dark:border-stone-800/80 flex items-center justify-end">
                   <button
                     type="submit"
                     disabled={saveMutation.isPending}
@@ -308,22 +254,13 @@ export function StorefrontWhatsAppSection({ tenant }: { tenant?: Tenant }) {
                     ) : (
                       <>
                         <Link2 className="w-3.5 h-3.5" />
-                        <span>{saveMutation.isPending ? 'Saving...' : 'Connect Website Button'}</span>
+                        <span>{saveMutation.isPending ? 'Saving...' : 'Save Number'}</span>
                       </>
                     )}
                   </button>
                 </div>
               </form>
             </div>
-
-            <WhatsAppQrCard
-              account={data.account}
-              chatUrl={data.chatUrl}
-              qrCodeDataUrl={data.qrCodeDataUrl}
-              restaurantName={data.restaurantName}
-              restaurantSlug={data.restaurantSlug}
-              onCopied={(label) => addToast({ type: 'success', title: label })}
-            />
           </>
         )}
       </div>

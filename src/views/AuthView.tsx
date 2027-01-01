@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Eye,
   EyeOff,
@@ -18,6 +19,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  Shield,
   ShieldCheck,
   Store,
   Sun,
@@ -30,10 +32,24 @@ import { auth, googleAuthProvider } from '../lib/firebase';
 import { INDIAN_STATE_ENTRIES } from '../lib/indian-states';
 import { compressShopLogoFile } from '../lib/image-upload';
 import { isSamePhoneNumber } from '../lib/phone-utils';
-import { TEAM_ROLES, type AssignableTeamRoleId } from '../lib/team-roles';
+import {
+  ALL_PERMISSION_KEYS,
+  TEAM_ROLES,
+  getDefaultPermissionsForRole,
+  type AssignableTeamRoleId,
+  type PermissionKey,
+} from '../lib/team-roles';
+import {
+  ROLE_HELP_UI,
+  type RoleHelpLanguage,
+  getRoleHelpCopy,
+  loadRoleHelpLanguage,
+  saveRoleHelpLanguage,
+} from '../lib/team-roles-i18n';
 import { useAppStore } from '../store/useAppStore';
 import { RestoCraftLogo } from '../components/brand/RestoCraftBrand';
 import { CustomSelect } from '../components/ui/CustomSelect';
+import { PermissionEditor, samePermissionSet } from '../components/settings/TeamRolesPanel';
 
 function GoogleBrandMark() {
   return (
@@ -76,12 +92,13 @@ interface GoogleDraft {
   photoURL: string;
 }
 
-type RegisterStep = 'owner' | 'otp' | 'restaurant' | 'quick_setup';
+type RegisterStep = 'owner' | 'otp' | 'whatsapp_otp' | 'restaurant' | 'quick_setup';
 type ForgotStep = 'lookup' | 'profile' | 'otp' | 'reset';
 
 function resolveRegisterStepFromPath(pathname: string): RegisterStep {
   if (pathname.startsWith('/register/team')) return 'quick_setup';
   if (pathname.startsWith('/register/business')) return 'restaurant';
+  if (pathname.startsWith('/register/verify-whatsapp')) return 'whatsapp_otp';
   if (pathname.startsWith('/register/verify')) return 'otp';
   return 'owner';
 }
@@ -99,6 +116,7 @@ interface QuickStaffDraft {
   role: AssignableTeamRoleId;
   email: string;
   phone: string;
+  permissions: PermissionKey[];
 }
 
 const BUSINESS_HOUR_SLOTS: Array<{ value: string; label: string }> = (() => {
@@ -157,11 +175,17 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Pending Google OAuth draft (Step 1 = Google email selection -> Steps 2..5 of 5)
+  // Pending Google OAuth draft (Step 1 = Google email selection -> Steps 2..4 of 4, no OTP)
   const [googleDraft, setGoogleDraft] = useState<GoogleDraft | null>(
     () => locationState?.googleDraft || null
   );
   const [otpVerified, setOtpVerified] = useState(false);
+  const [emailOtpToken, setEmailOtpToken] = useState('');
+  const [whatsappOtpToken, setWhatsappOtpToken] = useState('');
+  const [waOtpSent, setWaOtpSent] = useState(false);
+  const [emailOtpTestHint, setEmailOtpTestHint] = useState('');
+  const [waOtpTestHint, setWaOtpTestHint] = useState('');
+  const [forgotOtpTestHint, setForgotOtpTestHint] = useState('');
 
   const isGoogleFlow =
     mode === 'register' &&
@@ -193,20 +217,33 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
   const [selectedState, setSelectedState] = useState('');
   const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
-  const [openTime, setOpenTime] = useState('11:00 AM');
-  const [closeTime, setCloseTime] = useState('11:30 PM');
+  const [openTime, setOpenTime] = useState('');
+  const [closeTime, setCloseTime] = useState('');
   const [isOpen24Hours, setIsOpen24Hours] = useState(false);
   const [gstin, setGstin] = useState('');
-  const [taxRatePercent, setTaxRatePercent] = useState('5');
-  const [taxInclusive, setTaxInclusive] = useState(true);
+  const [taxRatePercent, setTaxRatePercent] = useState('');
+  const [taxInclusive, setTaxInclusive] = useState(false);
   const [upiId, setUpiId] = useState('');
   const [businessDescription, setBusinessDescription] = useState('');
 
-  // Step 4 Team Setup (Optional: Invite Employees)
+  // Step 4 Team Setup (Optional: Invite Employees with customizable permissions)
   const [staffDraftRole, setStaffDraftRole] = useState<AssignableTeamRoleId>('manager');
   const [staffDraftEmail, setStaffDraftEmail] = useState('');
   const [staffDraftPhone, setStaffDraftPhone] = useState('');
+  const [staffDraftPermissions, setStaffDraftPermissions] = useState<PermissionKey[]>(() =>
+    getDefaultPermissionsForRole('manager')
+  );
+  const [staffPermsOpen, setStaffPermsOpen] = useState(false);
+  const [staffHelpLang, setStaffHelpLang] = useState<RoleHelpLanguage>(() => loadRoleHelpLanguage());
   const [starterStaff, setStarterStaff] = useState<QuickStaffDraft[]>([]);
+
+  const ownerAllowedPermSet = useMemo(() => new Set<PermissionKey>(ALL_PERMISSION_KEYS), []);
+  const staffHelpUi = ROLE_HELP_UI.en;
+
+  function handleStaffHelpLangChange(next: RoleHelpLanguage) {
+    setStaffHelpLang(next);
+    saveRoleHelpLanguage(next);
+  }
 
   // Forgot Password Recovery Flow
   const [forgotIdentifier, setForgotIdentifier] = useState(() => locationState?.prefillEmail || '');
@@ -245,7 +282,9 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
 
   const formattedBusinessHours = isOpen24Hours
     ? 'Open 24 Hours'
-    : `${openTime} – ${closeTime}`;
+    : openTime && closeTime
+    ? `${openTime} – ${closeTime}`
+    : '';
 
   const passwordsMatch =
     confirmPassword.length > 0 && password.length >= 8 && password === confirmPassword;
@@ -290,19 +329,52 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
 
       if (location.pathname.startsWith('/register/owner') && !googleDraft) {
         navigate(`/register${planQuery}`, { replace: true });
+      } else if (registerStep === 'otp' && isGoogleFlow) {
+        navigate(
+          hasOwnerContact
+            ? otpVerified && whatsappOtpToken
+              ? `/register/business${planQuery}`
+              : `/register/verify-whatsapp${planQuery}`
+            : ownerStartPath,
+          { replace: true }
+        );
       } else if (registerStep === 'otp' && !hasOwnerContact) {
         navigate(ownerStartPath, { replace: true });
-      } else if (registerStep === 'restaurant' && (!hasOwnerContact || !otpVerified)) {
-        navigate(hasOwnerContact ? `/register/verify${planQuery}` : ownerStartPath, {
-          replace: true,
-        });
+      } else if (
+        registerStep === 'whatsapp_otp' &&
+        (!hasOwnerContact || (!isGoogleFlow && !emailOtpToken))
+      ) {
+        navigate(
+          !hasOwnerContact
+            ? ownerStartPath
+            : isGoogleFlow
+            ? ownerStartPath
+            : `/register/verify${planQuery}`,
+          { replace: true }
+        );
+      } else if (
+        registerStep === 'restaurant' &&
+        (!hasOwnerContact || !otpVerified || !whatsappOtpToken || (!isGoogleFlow && !emailOtpToken))
+      ) {
+        navigate(
+          !hasOwnerContact
+            ? ownerStartPath
+            : !isGoogleFlow && !emailOtpToken
+            ? `/register/verify${planQuery}`
+            : `/register/verify-whatsapp${planQuery}`,
+          {
+            replace: true,
+          }
+        );
       } else if (registerStep === 'quick_setup' && !pendingOwnerSession) {
         navigate(
-          otpVerified
+          otpVerified && whatsappOtpToken && (isGoogleFlow || emailOtpToken)
             ? `/register/business${planQuery}`
-            : hasOwnerContact
+            : !hasOwnerContact
+            ? ownerStartPath
+            : !isGoogleFlow && !emailOtpToken
             ? `/register/verify${planQuery}`
-            : ownerStartPath,
+            : `/register/verify-whatsapp${planQuery}`,
           { replace: true }
         );
       }
@@ -327,6 +399,8 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
     phone,
     email,
     otpVerified,
+    emailOtpToken,
+    whatsappOtpToken,
     pendingOwnerSession,
     forgotRecoveryToken,
     forgotProfile,
@@ -345,15 +419,17 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
       document.title = 'Team Setup — RestoCraft';
     } else if (registerStep === 'restaurant') {
       document.title = 'Business Details — RestoCraft';
-    } else if (registerStep === 'otp') {
+    } else if (registerStep === 'whatsapp_otp') {
       document.title = 'WhatsApp Verification — RestoCraft';
+    } else if (registerStep === 'otp') {
+      document.title = 'Email Verification — RestoCraft';
     } else {
       document.title = 'Create Your Restaurant — RestoCraft';
     }
   }, [mode, registerStep, forgotStep]);
 
   useEffect(() => {
-    if (mode !== 'register' || registerStep !== 'otp') return;
+    if (mode !== 'register' || (registerStep !== 'otp' && registerStep !== 'whatsapp_otp')) return;
     const focusTimer = window.setTimeout(() => {
       otpInputRefs.current[0]?.focus();
     }, 60);
@@ -361,7 +437,13 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
   }, [mode, registerStep]);
 
   useEffect(() => {
-    if (mode !== 'register' || registerStep !== 'otp' || resendSeconds <= 0) return;
+    if (
+      mode !== 'register' ||
+      (registerStep !== 'otp' && registerStep !== 'whatsapp_otp') ||
+      resendSeconds <= 0
+    ) {
+      return;
+    }
     const interval = window.setInterval(() => {
       setResendSeconds((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
@@ -397,6 +479,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
     setErrorMsg('');
     setPendingOwnerSession(null);
     setOtpVerified(false);
+    setEmailOtpToken('');
     setOtpDigits(['', '', '', '', '', '']);
     navigate(nextMode === 'register' ? `/register${planQuery}` : '/login');
   }
@@ -441,17 +524,35 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
     setErrorMsg('');
     setGoogleLoading(true);
     try {
+      googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
       const result = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await result.user.getIdToken();
 
-      // Strictly check if an existing account already exists; never create an account until Step 3
+      // Strictly verify with the server whether this Google email already has an account before opening /register/owner
       const sessionRes = await fetch('/api/auth/session?checkOnly=1', {
         headers: { Authorization: `Bearer ${idToken}` },
         credentials: 'include',
       });
-      const sessionData = await sessionRes.json();
+      const sessionData = await sessionRes.json().catch(() => null);
+
+      if (!sessionRes.ok) {
+        setGoogleDraft(null);
+        await auth.signOut().catch(() => {});
+        throw new Error(
+          sessionData?.error || 'Could not verify your Google account right now. Please try again.'
+        );
+      }
 
       if (sessionData?.authenticated && sessionData?.user) {
+        if (sessionData.user.role === 'customer') {
+          setGoogleDraft(null);
+          await auth.signOut().catch(() => {});
+          setErrorMsg(
+            'This Google account is already registered as a customer account. Please use a different Google account for a restaurant workspace.'
+          );
+          return;
+        }
+
         setFirebaseUser({
           uid: result.user.uid,
           email: sessionData.user.email || result.user.email || '',
@@ -473,16 +574,41 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
         return;
       }
 
-      // Brand-new Google user: Step 1 (Google email select) complete -> Step 2 of 5 Owner Details
+      // Immediately block existing email+password, customer, or inactive accounts before showing Step 2
+      if (sessionData?.emailExists) {
+        setGoogleDraft(null);
+        await auth.signOut().catch(() => {});
+        const existingEmail = sessionData.email || result.user.email || '';
+        if (existingEmail && sessionData.reason === 'password_account') {
+          setEmail(existingEmail);
+        }
+        setErrorMsg(
+          sessionData.message || 'An account with this email already exists. Please sign in instead.'
+        );
+        return;
+      }
+
+      if (sessionData?.emailExists !== false) {
+        setGoogleDraft(null);
+        await auth.signOut().catch(() => {});
+        setErrorMsg('Could not verify whether this Google account already exists. Please try again.');
+        return;
+      }
+
+      // Confirmed brand-new Google user: Step 1 (Google email select) complete -> Step 2 of 4 Owner Details (no OTP needed)
       const draft: GoogleDraft = {
         idToken,
         uid: result.user.uid,
-        email: result.user.email || '',
+        email: sessionData.email || result.user.email || '',
         displayName: result.user.displayName || '',
         photoURL: result.user.photoURL || '',
       };
       setGoogleDraft(draft);
       setOtpVerified(false);
+      setEmailOtpToken('');
+      setWhatsappOtpToken('');
+      setWaOtpSent(false);
+      setWaOtpTestHint('');
       setPendingOwnerSession(null);
       if (draft.displayName) setFullName(draft.displayName);
       if (draft.email) setEmail(draft.email);
@@ -490,8 +616,8 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
       setConfirmPassword('');
       addToast({
         type: 'info',
-        title: 'Google email selected',
-        description: 'Complete Step 2 owner details and verify your mobile number.',
+        title: 'Google email verified',
+        description: 'Complete owner details, then verify your WhatsApp number — no email OTP needed.',
       });
       navigate(`/register/owner${planQuery}`, { state: { googleDraft: draft } });
     } catch (err: unknown) {
@@ -554,15 +680,51 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
           throw new Error(body?.error || 'Could not initiate verification.');
         }
 
-        setOtpDigits(['', '', '', '', '', '']);
-        setOtpVerified(false);
-        setResendSeconds(30);
-        navigate(`/register/verify${planQuery}`);
-        addToast({
-          type: 'success',
-          title: 'Verification code sent to WhatsApp',
-          description: phone.trim(),
-        });
+        if (body?.emailOtpRequired === false && body?.whatsappOtpRequired !== false) {
+          setOtpDigits(['', '', '', '', '', '']);
+          setEmailOtpToken('');
+          setWhatsappOtpToken('');
+          setOtpVerified(false);
+          setWaOtpSent(false);
+          setEmailOtpTestHint('');
+          addToast({
+            type: 'success',
+            title: 'Google email verified',
+            description: 'No email OTP needed. Now verify your WhatsApp number.',
+          });
+          await sendWhatsAppOtp('', {
+            navigateToStep: true,
+            googleIdToken: activeGoogleDraft?.idToken,
+          });
+        } else if (body?.otpRequired === false) {
+          setOtpDigits(['', '', '', '', '', '']);
+          setEmailOtpToken('');
+          setWhatsappOtpToken('');
+          setWaOtpSent(false);
+          setOtpVerified(true);
+          navigate(`/register/business${planQuery}`);
+          addToast({
+            type: 'success',
+            title: 'Google email verified',
+            description: 'Complete your business details to create your account.',
+          });
+        } else {
+          setOtpDigits(['', '', '', '', '', '']);
+          setOtpVerified(false);
+          setEmailOtpToken('');
+          setWhatsappOtpToken('');
+          setWaOtpSent(false);
+          const hint = body?.deliverySkipped && typeof body?.testHint === 'string' ? body.testHint : '';
+          setEmailOtpTestHint(hint);
+          setWaOtpTestHint('');
+          setResendSeconds(hint ? 0 : 30);
+          navigate(`/register/verify${planQuery}`);
+          addToast({
+            type: hint ? 'info' : 'success',
+            title: hint ? 'OTP sending paused for now' : 'Verification code sent to email',
+            description: hint ? `Use code ${hint} to verify your email.` : submittedEmail,
+          });
+        }
       } else {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
@@ -655,17 +817,132 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
     otpInputRefs.current[focusIdx]?.focus();
   }
 
-  function handleResendOtp() {
+  async function sendWhatsAppOtp(
+    activeEmailOtpToken: string,
+    options?: { navigateToStep?: boolean; silentError?: boolean; googleIdToken?: string }
+  ): Promise<boolean> {
+    const activeGoogleIdToken = options?.googleIdToken || (isGoogleFlow ? googleDraft?.idToken : '') || '';
+    const submittedEmail = (isGoogleFlow && googleDraft ? googleDraft.email : email).trim();
+    const submittedPhone = phone.trim();
+    try {
+      const res = await fetch('/api/auth/register/send-whatsapp-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          email: submittedEmail,
+          fullName: fullName.trim(),
+          phone: submittedPhone,
+          emailOtpToken: activeGoogleIdToken ? '' : activeEmailOtpToken,
+          googleIdToken: activeGoogleIdToken,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        if (typeof body?.retryAfterSeconds === 'number' && body.retryAfterSeconds > 0) {
+          setResendSeconds(body.retryAfterSeconds);
+        }
+        const message = body?.error || 'Could not send WhatsApp verification code.';
+        if (options?.navigateToStep) {
+          setWaOtpSent(false);
+          setResendSeconds(0);
+          setErrorMsg(message);
+          navigate(`/register/verify-whatsapp${planQuery}`);
+        } else if (!options?.silentError) {
+          setErrorMsg(message);
+        }
+        return false;
+      }
+      setWaOtpSent(true);
+      setOtpDigits(['', '', '', '', '', '']);
+      const hint = body?.deliverySkipped && typeof body?.testHint === 'string' ? body.testHint : '';
+      setWaOtpTestHint(hint);
+      setResendSeconds(hint ? 0 : 30);
+      setErrorMsg('');
+      if (options?.navigateToStep) {
+        navigate(`/register/verify-whatsapp${planQuery}`);
+      }
+      addToast({
+        type: hint ? 'info' : 'success',
+        title: hint ? 'OTP sending paused for now' : 'Verification code sent on WhatsApp',
+        description: hint ? `Use code ${hint} to verify your WhatsApp number.` : submittedPhone,
+      });
+      return true;
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to send WhatsApp verification code right now.';
+      if (options?.navigateToStep) {
+        setWaOtpSent(false);
+        setResendSeconds(0);
+        setErrorMsg(message);
+        navigate(`/register/verify-whatsapp${planQuery}`);
+      } else if (!options?.silentError) {
+        setErrorMsg(message);
+      }
+      return false;
+    }
+  }
+
+  async function handleResendEmailOtp() {
     if (resendSeconds > 0 || loading) return;
     setErrorMsg('');
-    setOtpDigits(['', '', '', '', '', '']);
-    setResendSeconds(30);
-    addToast({
-      type: 'success',
-      title: 'Verification code resent on WhatsApp',
-      description: phone.trim(),
-    });
-    otpInputRefs.current[0]?.focus();
+    setLoading(true);
+    try {
+      const submittedEmail = email.trim();
+      const res = await fetch('/api/auth/register/prepare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          email: submittedEmail,
+          password,
+          confirmPassword,
+          planCode: selectedPlanCode,
+          channel: 'email',
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        if (typeof body?.retryAfterSeconds === 'number' && body.retryAfterSeconds > 0) {
+          setResendSeconds(body.retryAfterSeconds);
+        }
+        throw new Error(body?.error || 'Could not resend email verification code.');
+      }
+      setOtpDigits(['', '', '', '', '', '']);
+      const hint = body?.deliverySkipped && typeof body?.testHint === 'string' ? body.testHint : '';
+      setEmailOtpTestHint(hint);
+      setResendSeconds(hint ? 0 : 30);
+      addToast({
+        type: hint ? 'info' : 'success',
+        title: hint ? 'OTP sending paused for now' : 'Verification code resent to email',
+        description: hint ? `Use code ${hint} to verify your email.` : submittedEmail,
+      });
+      otpInputRefs.current[0]?.focus();
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to resend email verification code right now.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResendWhatsAppOtp() {
+    if (resendSeconds > 0 || loading) return;
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      const ok = await sendWhatsAppOtp(emailOtpToken, {
+        googleIdToken: isGoogleFlow ? googleDraft?.idToken : '',
+      });
+      if (ok) {
+        otpInputRefs.current[0]?.focus();
+      }
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -684,18 +961,18 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
     }
   }
 
-  async function handleOtpVerifySubmit(e: React.FormEvent) {
+  async function handleEmailOtpVerifySubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg('');
 
     if (otpCode.length !== 6) {
-      setErrorMsg('Please enter the 6-digit verification code sent to your WhatsApp.');
+      setErrorMsg('Please enter the 6-digit verification code sent to your email.');
       return;
     }
 
     setLoading(true);
     try {
-      const submittedEmail = isGoogleFlow && googleDraft ? googleDraft.email : email.trim();
+      const submittedEmail = email.trim();
       const res = await fetch('/api/auth/register/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -711,7 +988,59 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
         throw new Error(body?.error || 'Verification failed. Please check the code and try again.');
       }
 
-      // Intentionally do NOT copy Step 1 owner phone/email into Step 3 public business fields
+      const issuedEmailToken = typeof body?.emailOtpToken === 'string' ? body.emailOtpToken : '';
+      setEmailOtpToken(issuedEmailToken);
+      setWhatsappOtpToken('');
+      setOtpVerified(false);
+      setOtpDigits(['', '', '', '', '', '']);
+      addToast({
+        type: 'success',
+        title: 'Email verified',
+        description: 'Now verify your WhatsApp number.',
+      });
+
+      await sendWhatsAppOtp(issuedEmailToken, { navigateToStep: true });
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Invalid verification code. Please try again.'
+      );
+      otpInputRefs.current[0]?.focus();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleWhatsAppOtpVerifySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (otpCode.length !== 6) {
+      setErrorMsg('Please enter the 6-digit verification code sent to your WhatsApp.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const activeGoogleIdToken = isGoogleFlow && googleDraft ? googleDraft.idToken : '';
+      const submittedEmail = (isGoogleFlow && googleDraft ? googleDraft.email : email).trim();
+      const res = await fetch('/api/auth/register/verify-whatsapp-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          email: submittedEmail,
+          phone: phone.trim(),
+          otp: otpCode,
+          emailOtpToken: activeGoogleIdToken ? '' : emailOtpToken,
+          googleIdToken: activeGoogleIdToken,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error || 'Verification failed. Please check the code and try again.');
+      }
+
+      setWhatsappOtpToken(typeof body?.whatsappOtpToken === 'string' ? body.whatsappOtpToken : '');
       setOtpVerified(true);
       navigate(`/register/business${planQuery}`);
       addToast({
@@ -756,8 +1085,9 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
       return;
     }
 
-    const parsedTax = Number(taxRatePercent);
-    const safeTax = Number.isFinite(parsedTax) ? Math.min(28, Math.max(0, parsedTax)) : 5;
+    const rawTax = taxRatePercent.trim();
+    const parsedTax = rawTax === '' ? 0 : Number(rawTax);
+    const safeTax = Number.isFinite(parsedTax) ? Math.min(28, Math.max(0, parsedTax)) : 0;
 
     setLoading(true);
     try {
@@ -775,7 +1105,9 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
           confirmPassword,
           googleIdToken: activeGoogleDraft?.idToken,
           planCode: selectedPlanCode,
-          otp: otpCode,
+          otp: activeGoogleDraft ? '' : otpCode,
+          emailOtpToken: activeGoogleDraft ? '' : emailOtpToken,
+          whatsappOtpToken,
           restaurantName: restaurantName.trim(),
           businessPhone: businessDisplayPhone.trim(),
           businessEmail: businessEmail.trim(),
@@ -854,10 +1186,13 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
         role: staffDraftRole,
         email: trimmedEmail,
         phone: trimmedPhone,
+        permissions: [...staffDraftPermissions],
       },
     ]);
     setStaffDraftEmail('');
     setStaffDraftPhone('');
+    setStaffDraftPermissions(getDefaultPermissionsForRole(staffDraftRole));
+    setStaffPermsOpen(false);
   }
 
   async function handleStep4Submit(e: React.FormEvent) {
@@ -896,6 +1231,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
           role: staffDraftRole,
           email: draftEmail,
           phone: draftPhone,
+          permissions: [...staffDraftPermissions],
         });
       }
     }
@@ -906,6 +1242,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
       Authorization: `Bearer ${pendingOwnerSession.idToken}`,
     };
 
+    const sentIds = new Set<string>();
     try {
       for (const staff of invitesToSend) {
         const invRes = await fetch('/api/team/invites', {
@@ -916,12 +1253,14 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
             role: staff.role,
             email: staff.email,
             phone: staff.phone,
+            permissions: staff.permissions,
           }),
         });
         if (!invRes.ok) {
           const invErr = await invRes.json().catch(() => ({}));
           throw new Error(invErr?.error || `Could not invite ${staff.email}.`);
         }
+        sentIds.add(staff.id);
       }
 
       finalizeOwnerLogin(
@@ -931,6 +1270,15 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
           : `Welcome to ${restaurantName.trim()}`
       );
     } catch (err: unknown) {
+      if (sentIds.size > 0) {
+        setStarterStaff((prev) => prev.filter((s) => !sentIds.has(s.id)));
+        if (draftEmail && invitesToSend.some((s) => sentIds.has(s.id) && s.email === draftEmail)) {
+          setStaffDraftEmail('');
+          setStaffDraftPhone('');
+          setStaffDraftPermissions(getDefaultPermissionsForRole(staffDraftRole));
+          setStaffPermsOpen(false);
+        }
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Team setup could not be completed.');
     } finally {
       setLoading(false);
@@ -982,12 +1330,18 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
         throw new Error(body?.error || 'Could not send OTP.');
       }
       setForgotOtpDigits(['', '', '', '', '', '']);
-      setForgotResendSeconds(30);
+      const hint = body?.deliverySkipped && typeof body?.testHint === 'string' ? body.testHint : '';
+      setForgotOtpTestHint(hint);
+      setForgotResendSeconds(hint ? 0 : 30);
       navigate('/forgot-password/verify');
       addToast({
-        type: 'success',
-        title: 'Verification code sent on WhatsApp',
-        description: body.maskedPhone !== 'Not linked' ? body.maskedPhone : body.maskedEmail,
+        type: hint ? 'info' : 'success',
+        title: hint ? 'OTP sending paused for now' : 'Verification code sent on WhatsApp',
+        description: hint
+          ? `Use code ${hint} to verify your request.`
+          : body.maskedPhone !== 'Not linked'
+          ? body.maskedPhone
+          : body.maskedEmail,
       });
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to send OTP.');
@@ -1266,11 +1620,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.13em] text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {isGoogleFlow
-                          ? 'Step 5 of 5 · Team Setup (Optional)'
-                          : 'Step 4 of 4 · Team Setup (Optional)'}
-                      </span>
+                      <span>Step 5 of 5 · Team Setup (Optional)</span>
                     </div>
                   </div>
                   <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
@@ -1317,7 +1667,11 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                           id="quick-staff-role"
                           ariaLabel="Employee role"
                           value={staffDraftRole}
-                          onChange={(val) => setStaffDraftRole(val as AssignableTeamRoleId)}
+                          onChange={(val) => {
+                            const nextRole = val as AssignableTeamRoleId;
+                            setStaffDraftRole(nextRole);
+                            setStaffDraftPermissions(getDefaultPermissionsForRole(nextRole));
+                          }}
                           options={assignableRoleOptions}
                           unstyledTrigger
                           triggerClassName={inputClass}
@@ -1339,7 +1693,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                           className={inputClass}
                         />
                       </div>
-                      <div className="sm:col-span-8">
+                      <div className="sm:col-span-12">
                         <label
                           htmlFor="quick-staff-phone"
                           className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-1.5"
@@ -1355,42 +1709,104 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                           className={inputClass}
                         />
                       </div>
-                      <div className="sm:col-span-4">
-                        <button
-                          type="button"
-                          data-testid="quick-add-staff-btn"
-                          onClick={handleAddStarterStaff}
-                          className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Staff</span>
-                        </button>
-                      </div>
                     </div>
+
+                    {/* Customize permissions accordion (reuses exact TeamRolesPanel editor) */}
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        aria-expanded={staffPermsOpen}
+                        data-testid="quick-customize-permissions-btn"
+                        onClick={() => setStaffPermsOpen((prev) => !prev)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-[#2B3644] bg-stone-50/75 dark:bg-[#10161D] hover:bg-stone-100/80 dark:hover:bg-[#1B232D] flex items-center justify-between gap-2 text-xs sm:text-[13px] transition-colors cursor-pointer"
+                      >
+                        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-stone-800 dark:text-stone-100 text-left">
+                          <Shield className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                          <span>{staffHelpUi.customizePermissions}</span>
+                          <span className="font-normal text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                            · {staffHelpUi.enabledSummary(staffDraftPermissions.length, ALL_PERMISSION_KEYS.length)}
+                          </span>
+                          {!samePermissionSet(
+                            staffDraftPermissions,
+                            getDefaultPermissionsForRole(staffDraftRole)
+                          ) && (
+                            <span className="text-amber-700 dark:text-amber-400 text-xs font-semibold">
+                              · {staffHelpUi.customBadge}
+                            </span>
+                          )}
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-stone-400 transition-transform shrink-0 ${
+                            staffPermsOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {staffPermsOpen && (
+                        <PermissionEditor
+                          role={staffDraftRole}
+                          selected={staffDraftPermissions}
+                          actorAllowedSet={ownerAllowedPermSet}
+                          language={staffHelpLang}
+                          onLanguageChange={handleStaffHelpLangChange}
+                          onChange={setStaffDraftPermissions}
+                          testIdPrefix="quick-staff"
+                        />
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="quick-add-staff-btn"
+                      onClick={handleAddStarterStaff}
+                      className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-300 dark:border-[#2B3644] bg-stone-50 dark:bg-[#10161D] hover:bg-stone-100 dark:hover:bg-[#1B232D] text-xs font-semibold text-stone-800 dark:text-stone-100 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Staff</span>
+                    </button>
 
                     {starterStaff.length > 0 && (
                       <div className="divide-y divide-stone-200/80 dark:divide-[#26303D] rounded-xl border border-stone-200 dark:border-[#2B3644] bg-stone-50/50 dark:bg-[#10161D] px-3.5">
-                        {starterStaff.map((staff) => (
-                          <div key={staff.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                            <div className="min-w-0 truncate">
-                              <span className="font-semibold text-stone-900 dark:text-stone-100 capitalize">
-                                {staff.role}
-                              </span>
-                              <span className="text-stone-400 mx-1.5">·</span>
-                              <span className="text-stone-600 dark:text-stone-300">{staff.email}</span>
+                        {starterStaff.map((staff) => {
+                          const isCustom = !samePermissionSet(
+                            staff.permissions,
+                            getDefaultPermissionsForRole(staff.role)
+                          );
+                          const roleLabel = getRoleHelpCopy(staff.role, 'en').label;
+                          return (
+                            <div key={staff.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                  <span className="font-semibold text-stone-900 dark:text-stone-100">
+                                    {roleLabel}
+                                  </span>
+                                  <span className="text-stone-400">·</span>
+                                  <span className="text-stone-600 dark:text-stone-300 break-all">
+                                    {staff.email}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                                  {staff.phone} · {staff.permissions.length}/{ALL_PERMISSION_KEYS.length} permissions
+                                  {isCustom && (
+                                    <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                      {' '}· Custom
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${staff.email}`}
+                                onClick={() =>
+                                  setStarterStaff((prev) => prev.filter((s) => s.id !== staff.id))
+                                }
+                                className="text-stone-400 hover:text-red-600 dark:hover:text-red-400 p-1 shrink-0 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${staff.email}`}
-                              onClick={() =>
-                                setStarterStaff((prev) => prev.filter((s) => s.id !== staff.id))
-                              }
-                              className="text-stone-400 hover:text-red-600 dark:hover:text-red-400 p-1 shrink-0 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </section>
@@ -1432,16 +1848,12 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.13em] text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {isGoogleFlow
-                          ? 'Step 4 of 5 · Business Details'
-                          : 'Step 3 of 4 · Business Details'}
-                      </span>
+                      <span>Step 4 of 5 · Business Details</span>
                     </div>
                     <button
                       type="button"
                       disabled={loading}
-                      onClick={() => goBackOrTo(`/register/verify${planQuery}`)}
+                      onClick={() => goBackOrTo(`/register/verify-whatsapp${planQuery}`)}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
@@ -1694,6 +2106,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                             value={openTime}
                             onChange={setOpenTime}
                             options={BUSINESS_HOUR_SLOTS}
+                            placeholder="Select opening time"
                             searchable
                             searchPlaceholder="Search opening time..."
                             unstyledTrigger
@@ -1711,6 +2124,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                             value={closeTime}
                             onChange={setCloseTime}
                             options={BUSINESS_HOUR_SLOTS}
+                            placeholder="Select closing time"
                             searchable
                             searchPlaceholder="Search closing time..."
                             unstyledTrigger
@@ -1738,7 +2152,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         step="0.5"
                         value={taxRatePercent}
                         onChange={(e) => setTaxRatePercent(e.target.value)}
-                        placeholder="5"
+                        placeholder="0"
                         className={inputClass}
                       />
                     </div>
@@ -1770,9 +2184,11 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                           All menu prices include GST (Tax-Inclusive)
                         </span>
                         <span className="block text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed mt-0.5">
-                          {taxInclusive
-                            ? `Included by default: ${taxRatePercent || 0}% GST is already included inside food prices (no extra tax added on top).`
-                            : `Extra tax active: ${taxRatePercent || 0}% GST will be calculated and added on top of food prices at checkout.`}
+                          {!(Number(taxRatePercent) > 0)
+                            ? 'No GST applied (0%). Enter a GST rate above 0% if applicable.'
+                            : taxInclusive
+                            ? `Included: ${taxRatePercent}% GST is already included inside food prices (no extra tax added on top).`
+                            : `Extra tax: ${taxRatePercent}% GST will be calculated and added on top of food prices at checkout.`}
                         </span>
                       </span>
                     </button>
@@ -2024,17 +2440,37 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         Enter verification code
                       </h1>
                       <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
-                        We sent a 6-digit verification code on WhatsApp to{' '}
-                        <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
-                          {forgotProfile.hasPhone ? forgotProfile.maskedPhone : forgotProfile.maskedEmail}
-                        </span>
-                        .
+                        {forgotOtpTestHint ? (
+                          <>
+                            OTP sending is paused for now for{' '}
+                            <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                              {forgotProfile.hasPhone ? forgotProfile.maskedPhone : forgotProfile.maskedEmail}
+                            </span>
+                            . Enter code{' '}
+                            <span className="font-mono-num font-bold text-stone-900 dark:text-stone-100">
+                              {forgotOtpTestHint}
+                            </span>{' '}
+                            to continue.
+                          </>
+                        ) : (
+                          <>
+                            We sent a 6-digit verification code on WhatsApp to{' '}
+                            <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                              {forgotProfile.hasPhone ? forgotProfile.maskedPhone : forgotProfile.maskedEmail}
+                            </span>
+                            .
+                          </>
+                        )}
                       </p>
                     </div>
 
                     <div className="mt-4 rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/25 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
                       <MessageCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span>Check your WhatsApp messages for the 6-digit security code.</span>
+                      <span>
+                        {forgotOtpTestHint
+                          ? `Temporary OTP mode: use ${forgotOtpTestHint} (no WhatsApp message sent).`
+                          : 'Check your WhatsApp messages for the 6-digit security code.'}
+                      </span>
                     </div>
 
                     {errorMsg && (
@@ -2251,22 +2687,18 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                 </div>
               </div>
             ) : mode === 'register' && registerStep === 'otp' ? (
-              /* STEP 2: 6-DIGIT WHATSAPP OTP VERIFICATION */
+              /* STEP 2 OF 5: DEDICATED EMAIL OTP VERIFICATION PAGE */
               <div data-testid="register-step-otp">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.13em] text-amber-800 dark:text-amber-400">
-                      {isGoogleFlow ? 'Step 3 of 5 · WhatsApp' : 'Step 2 of 4 · WhatsApp'}
+                      Step 2 of 5 · Email Verification
                     </div>
                     <button
                       type="button"
                       disabled={loading}
                       data-testid="otp-edit-details-btn"
-                      onClick={() =>
-                        goBackOrTo(
-                          isGoogleFlow ? `/register/owner${planQuery}` : `/register${planQuery}`
-                        )
-                      }
+                      onClick={() => goBackOrTo(`/register${planQuery}`)}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
@@ -2274,20 +2706,40 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                     </button>
                   </div>
                   <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
-                    Verify your mobile number
+                    Verify your email address
                   </h1>
                   <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
-                    We sent a 6-digit verification code on WhatsApp to{' '}
-                    <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
-                      {phone.trim()}
-                    </span>
-                    . Enter the code below to continue.
+                    {emailOtpTestHint ? (
+                      <>
+                        OTP sending is paused for{' '}
+                        <span className="font-semibold text-stone-900 dark:text-stone-100 break-all">
+                          {email.trim()}
+                        </span>
+                        . Enter{' '}
+                        <span className="font-mono-num font-bold text-stone-900 dark:text-stone-100">
+                          {emailOtpTestHint}
+                        </span>{' '}
+                        below to verify and proceed to WhatsApp verification.
+                      </>
+                    ) : (
+                      <>
+                        We sent a 6-digit verification code to{' '}
+                        <span className="font-semibold text-stone-900 dark:text-stone-100 break-all">
+                          {email.trim()}
+                        </span>
+                        . After this, you&apos;ll verify your WhatsApp number.
+                      </>
+                    )}
                   </p>
                 </div>
 
-                <div className="mt-4 rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/25 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
-                  <MessageCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>Check your WhatsApp messages for the 6-digit code.</span>
+                <div className="mt-4 rounded-xl border border-amber-200/90 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/25 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  <Mail className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span>
+                    {emailOtpTestHint
+                      ? `Temporary OTP mode: use ${emailOtpTestHint} (no email sent).`
+                      : 'Check your email inbox (and spam folder) for the 6-digit code.'}
+                  </span>
                 </div>
 
                 {errorMsg && (
@@ -2299,13 +2751,13 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                   </div>
                 )}
 
-                <form onSubmit={handleOtpVerifySubmit} className="mt-6 space-y-5">
+                <form onSubmit={handleEmailOtpVerifySubmit} className="mt-6 space-y-5">
                   <div>
                     <label
                       htmlFor="auth-otp-0"
                       className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-2.5"
                     >
-                      6-Digit Verification Code
+                      6-Digit Email Code
                     </label>
                     <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
                       {otpDigits.map((digit, index) => (
@@ -2320,7 +2772,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                           pattern="[0-9]*"
                           maxLength={1}
                           autoComplete={index === 0 ? 'one-time-code' : 'off'}
-                          aria-label={`Verification digit ${index + 1}`}
+                          aria-label={`Email verification digit ${index + 1}`}
                           value={digit}
                           onChange={(e) => handleOtpDigitChange(index, e.target.value)}
                           onKeyDown={(e) => handleOtpKeyDown(index, e)}
@@ -2339,11 +2791,12 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                     ) : (
                       <button
                         type="button"
-                        onClick={handleResendOtp}
-                        className="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                        disabled={loading}
+                        onClick={handleResendEmailOtp}
+                        className="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer disabled:opacity-50"
                       >
                         <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                        <span>Resend code</span>
+                        <span>{loading ? 'Sending...' : 'Resend email code'}</span>
                       </button>
                     )}
                   </div>
@@ -2355,12 +2808,160 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                     className={primaryContinueBtnClass}
                   >
                     <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>{loading ? 'Verifying code...' : 'Verify & Continue'}</span>
+                    <span>{loading ? 'Verifying email...' : 'Verify Email & Continue'}</span>
+                  </button>
+                </form>
+              </div>
+            ) : mode === 'register' && registerStep === 'whatsapp_otp' ? (
+              /* STEP 3 OF 5: DEDICATED WHATSAPP OTP VERIFICATION PAGE */
+              <div data-testid="register-step-whatsapp-otp">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.13em] text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Step 3 of 5 · WhatsApp Verification</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      data-testid="wa-otp-edit-details-btn"
+                      onClick={() =>
+                        goBackOrTo(
+                          isGoogleFlow ? `/register/owner${planQuery}` : `/register${planQuery}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                      <span>Edit details</span>
+                    </button>
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                    Verify your WhatsApp number
+                  </h1>
+                  <p className="text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                    {waOtpTestHint ? (
+                      <>
+                        Your email is verified. OTP sending is paused for{' '}
+                        <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                          {phone.trim()}
+                        </span>
+                        . Enter{' '}
+                        <span className="font-mono-num font-bold text-stone-900 dark:text-stone-100">
+                          {waOtpTestHint}
+                        </span>{' '}
+                        below to continue.
+                      </>
+                    ) : waOtpSent ? (
+                      <>
+                        Your email is verified. We sent a 6-digit code on WhatsApp to{' '}
+                        <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                          {phone.trim()}
+                        </span>
+                        . Enter the code below to continue.
+                      </>
+                    ) : (
+                      <>
+                        Your email is verified. Tap below to send a 6-digit verification code on WhatsApp to{' '}
+                        <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                          {phone.trim()}
+                        </span>
+                        .
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                <div className="mt-4 rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/25 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                  <MessageCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    {waOtpTestHint
+                      ? `Temporary OTP mode: use ${waOtpTestHint} (no WhatsApp message sent).`
+                      : waOtpSent
+                      ? 'Check your WhatsApp messages for the 6-digit code.'
+                      : 'Verify your WhatsApp number to unlock business setup.'}
+                  </span>
+                </div>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="mt-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/70 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                  >
+                    {errorMsg}
+                  </div>
+                )}
+
+                <form onSubmit={handleWhatsAppOtpVerifySubmit} className="mt-6 space-y-5">
+                  <div>
+                    <label
+                      htmlFor="auth-wa-otp-0"
+                      className="block text-xs font-semibold text-stone-700 dark:text-stone-200 mb-2.5"
+                    >
+                      6-Digit WhatsApp Code
+                    </label>
+                    <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
+                      {otpDigits.map((digit, index) => (
+                        <input
+                          key={index}
+                          id={`auth-wa-otp-${index}`}
+                          ref={(el) => {
+                            otpInputRefs.current[index] = el;
+                          }}
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={1}
+                          autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                          aria-label={`WhatsApp verification digit ${index + 1}`}
+                          value={digit}
+                          onChange={(e) => handleOtpDigitChange(index, e.target.value)}
+                          onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                          onPaste={handleOtpPaste}
+                          className="w-full h-12 sm:h-[52px] rounded-xl border border-stone-300 dark:border-[#2B3644] bg-white dark:bg-[#10161D] text-center font-mono-num text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100 shadow-[0_1px_2px_rgba(28,25,23,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] hover:border-stone-400 dark:hover:border-[#3D4C5E] focus:outline-none focus:bg-white dark:focus:bg-[#131A22] focus:border-emerald-700 dark:focus:border-emerald-500 focus:ring-4 focus:ring-emerald-600/12 dark:focus:ring-emerald-500/15 transition-all"
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    {resendSeconds > 0 ? (
+                      <span className="text-stone-500 dark:text-stone-400 tabular-nums">
+                        Resend code in {resendSeconds}s
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        data-testid="wa-otp-resend-btn"
+                        onClick={handleResendWhatsAppOtp}
+                        className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {loading
+                            ? 'Sending...'
+                            : waOtpSent
+                            ? 'Resend WhatsApp code'
+                            : 'Send WhatsApp code'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    data-testid="wa-otp-verify-btn"
+                    className={primaryContinueBtnClass}
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>{loading ? 'Verifying WhatsApp...' : 'Verify WhatsApp & Continue'}</span>
                   </button>
                 </form>
               </div>
             ) : (
-              /* STEP 1 (NORMAL) OR STEP 2 OF 5 (GOOGLE) · SIGN IN OR OWNER REGISTRATION */
+              /* STEP 1 (NORMAL) OR STEP 2 OF 4 (GOOGLE) · SIGN IN OR OWNER REGISTRATION */
               <>
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -2368,7 +2969,7 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                       {mode === 'register'
                         ? isGoogleFlow
                           ? 'Step 2 of 5 · Owner Details'
-                          : 'Step 1 of 4 · Owner Details'
+                          : 'Step 1 of 5 · Owner Details'
                         : 'Restaurant Owner & Staff'}
                     </div>
                     {isGoogleFlow && (
@@ -2390,7 +2991,9 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                   <p className="text-[13px] xl:text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
                     {mode === 'login'
                       ? 'Welcome back. Enter your details to continue.'
-                      : 'Enter the owner details below. Your mobile number will be verified via WhatsApp.'}
+                      : isGoogleFlow
+                      ? 'Your email is verified with Google (no email OTP needed). Next, verify your WhatsApp number.'
+                      : "Enter the owner details below. We'll verify your email first, then your WhatsApp number."}
                   </p>
                   {mode === 'register' && selectedPlanCode && (
                     <p className="text-xs font-medium text-amber-800 dark:text-amber-400 pt-0.5">
@@ -2487,6 +3090,8 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                             onChange={(e) => {
                               setPhone(e.target.value);
                               setOtpVerified(false);
+                              setWhatsappOtpToken('');
+                              setWaOtpSent(false);
                             }}
                             placeholder="+91 98765 43210"
                             className={`${inputClass} pl-10`}
@@ -2525,11 +3130,14 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                         aria-readonly={isGoogleFlow || undefined}
                         autoComplete="email"
                         value={isGoogleFlow && googleDraft ? googleDraft.email : email}
-                        onChange={(e) => {
-                          if (isGoogleFlow) return;
-                          setEmail(e.target.value);
-                          if (mode === 'register') setOtpVerified(false);
-                        }}
+                          onChange={(e) => {
+                            if (isGoogleFlow) return;
+                            setEmail(e.target.value);
+                            if (mode === 'register') {
+                              setOtpVerified(false);
+                              setEmailOtpToken('');
+                            }
+                          }}
                         placeholder={mode === 'register' ? 'owner@restaurant.com' : 'you@restaurant.com'}
                         className={`${inputClass} pl-10 ${
                           isGoogleFlow
@@ -2672,10 +3280,14 @@ export function AuthView({ initialMode = 'login' }: { initialMode?: 'login' | 'r
                       <span>
                         {loading
                           ? mode === 'register'
-                            ? 'Sending WhatsApp code...'
+                            ? isGoogleFlow
+                              ? 'Preparing WhatsApp code...'
+                              : 'Sending email code...'
                             : 'Signing in...'
                           : mode === 'register'
-                          ? 'Continue to Verification'
+                          ? isGoogleFlow
+                            ? 'Continue to WhatsApp Verification'
+                            : 'Continue to Verification'
                           : 'Sign In to Workspace'}
                       </span>
                     </button>

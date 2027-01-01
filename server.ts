@@ -16,6 +16,11 @@ import {
 import { publicWebsiteRouter } from './src/server/routes/publicWebsite.ts';
 import { operationsRouter } from './src/server/routes/operations.ts';
 import { managementRouter } from './src/server/routes/management.ts';
+import { reportsRouter } from './src/server/routes/reports.ts';
+import { cctvRouter } from './src/server/routes/cctv.ts';
+import { stopAllCctvStreams } from './src/server/cctvService.ts';
+import { publicWifiRouter, wifiRouter } from './src/server/routes/wifi.ts';
+import { startWifiExpirySweeper, stopWifiExpirySweeper } from './src/server/wifiService.ts';
 import { superAdminRouter } from './src/server/routes/superAdmin.ts';
 import { getPlatformSettings } from './src/server/platformSettingsStore.ts';
 import { setSocketServer } from './src/server/realtime.ts';
@@ -211,10 +216,14 @@ async function startServer() {
   app.use('/api', publicAuthRouter);
   app.use('/api', publicShopSubdomainsRouter);
   app.use('/api', publicWebsiteRouter);
+  app.use('/api', publicWifiRouter);
 
   // Guest QR routes allow public diners; all restaurant workspace routes strictly require verified auth
   app.use('/api', resolveAuthContext, operationsRouter);
   app.use('/api', resolveAuthContext, managementRouter);
+  app.use('/api', resolveAuthContext, reportsRouter);
+  app.use('/api', resolveAuthContext, cctvRouter);
+  app.use('/api', resolveAuthContext, wifiRouter);
   app.use('/api', resolveAuthContext, superAdminRouter);
   app.use('/api', resolveAuthContext, workspaceShopSubdomainsRouter);
 
@@ -359,7 +368,15 @@ async function startServer() {
     startAutoBroadcastScheduler();
     startAutoAcceptScheduler();
     startAuditLogMaintenance();
+    startWifiExpirySweeper();
   });
+
+  const handleShutdown = () => {
+    stopAllCctvStreams();
+    stopWifiExpirySweeper();
+  };
+  process.on('SIGINT', handleShutdown);
+  process.on('SIGTERM', handleShutdown);
 }
 
 startServer().catch((err) => {

@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   LifeBuoy,
   Settings,
-  Users,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { PageHeader } from '../components/ui/Primitives';
@@ -75,26 +74,41 @@ export function SettingsStorefrontView({
     enabled: Boolean(tenant?.id),
   });
 
+  if (activeTab === 'team') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Team & Roles"
+          description="Invite staff, manage roles, and customize workspace permissions."
+        />
+        <TeamRolesPanel
+          tenantId={tenant?.id}
+          tenantName={tenant?.name}
+          fallbackUserRole={userRole}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Settings"
         description={
           isOwner
-            ? 'Manage your restaurant profile, GST billing defaults, operating hours, team roles, and support requests.'
-            : 'Manage team members, custom permissions, and support requests.'
+            ? 'Manage your restaurant profile, GST billing defaults, operating hours, and support requests.'
+            : 'Manage support requests.'
         }
       />
 
       {/* Clean Minimal Underline Tab Bar */}
       <div
         role="tablist"
-        aria-label="Settings, team, and support sections"
+        aria-label="Settings and support sections"
         className="border-b border-stone-200/90 dark:border-stone-800 flex items-center gap-1 overflow-x-auto no-scrollbar -mx-1 px-1"
       >
         {[
           ...(isOwner ? [{ id: 'general' as const, label: 'General', count: null, icon: Settings }] : []),
-          { id: 'team' as const, label: 'Team & Roles', count: null, icon: Users },
           {
             id: 'support' as const,
             label: 'Support',
@@ -147,15 +161,6 @@ export function SettingsStorefrontView({
           );
         })}
       </div>
-
-      {/* Team & Roles Tab */}
-      {activeTab === 'team' && (
-        <TeamRolesPanel
-          tenantId={tenant?.id}
-          tenantName={tenant?.name}
-          fallbackUserRole={userRole}
-        />
-      )}
 
       {/* General Settings Tab (Owner Only) */}
       {activeTab === 'general' && isOwner && (

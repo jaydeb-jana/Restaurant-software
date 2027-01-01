@@ -68,10 +68,23 @@ export const useAppStore = create<AppState>((set) => ({
     })),
   addToast: (toast) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    set((state) => ({ toasts: [...state.toasts.slice(-3), { ...toast, id }] }));
-    setTimeout(() => {
-      set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }));
-    }, 4500);
+    let added = false;
+    set((state) => {
+      const duplicate = state.toasts.some(
+        (t) =>
+          t.type === toast.type &&
+          t.title === toast.title &&
+          (t.description || '') === (toast.description || '')
+      );
+      if (duplicate) return state;
+      added = true;
+      return { toasts: [...state.toasts.slice(-3), { ...toast, id }] };
+    });
+    if (added) {
+      setTimeout(() => {
+        set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }));
+      }, 4500);
+    }
   },
   dismissToast: (id) =>
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),

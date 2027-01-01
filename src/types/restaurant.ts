@@ -68,8 +68,11 @@ export interface Tenant {
     website?: string;
     whatsapp?: string;
     upiId?: string;
+    manualBillingUseUpiQr?: boolean;
+    autoCleaningRequestOnComplete?: boolean;
     taxInclusive?: boolean;
     serviceChargeLabel?: string;
+    websiteEnabled?: boolean;
     whatsappAccount?: WhatsAppAccountConfig;
     paymentGateways?: PaymentGatewaysConfig;
     websiteGallery?: WebsiteGalleryItem[];
@@ -182,7 +185,7 @@ export interface OrderItem {
   unitPriceInr: number;
   lineTotalInr: number;
   specialInstructions: string;
-  kitchenStatus: 'queued' | 'preparing' | 'ready' | 'served' | 'cancelled';
+  kitchenStatus: 'queued' | 'preparing' | 'ready' | 'picked_up' | 'served' | 'cancelled';
 }
 
 export interface OrderPayment {
@@ -194,6 +197,27 @@ export interface OrderPayment {
   status: string;
   recordedByName: string;
   createdAt: string;
+}
+
+export interface OrderCustomerProfile {
+  id: number;
+  fullName: string;
+  email: string;
+  phone: string;
+  avatarUrl: string;
+  hasAccount: boolean;
+  membershipTier: string;
+  totalOrders: number;
+  completedOrders: number;
+  paidOrders: number;
+  cancelledOrders: number;
+  totalSpentInr: number;
+  loyaltyPoints: number;
+  walletBalanceInr: number;
+  accessStatus: 'active' | 'blocked' | 'suspended';
+  restrictionReason: string;
+  lastDeviceName: string;
+  memberSince: string;
 }
 
 export interface OrderRecord {
@@ -238,6 +262,7 @@ export interface OrderRecord {
     createdAt: string;
   }>;
   riskAssessment?: OrderRiskAssessment | null;
+  customerProfile?: OrderCustomerProfile | null;
 }
 
 export interface ReservationRecord {

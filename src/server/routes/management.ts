@@ -1715,7 +1715,7 @@ managementRouter.get(
           email: String(tenantRow?.email || '').trim(),
           address: String(selectedBranch?.address || tenantRow?.address || '').trim(),
           branchName: selectedBranch?.name || 'All Branches',
-          taxRatePercent: Number(tenantRow?.taxRatePercent ?? 5),
+          taxRatePercent: Number(tenantRow?.taxRatePercent ?? 0),
           taxInclusive,
           sacCode: '996331',
         },
@@ -5036,6 +5036,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
         )
         .max(500, 'You can upload up to 500 gallery photos.')
         .optional(),
+      websiteEnabled: z.boolean().optional(),
       seo: z
         .object({
           metaTitle: z.string().trim().max(120).optional().default(''),
@@ -5054,6 +5055,8 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
           'Enter a valid UPI ID (for example: restaurant@okaxis or 9876543210@ybl).'
         )
         .optional(),
+      manualBillingUseUpiQr: z.boolean().optional(),
+      autoCleaningRequestOnComplete: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -5063,7 +5066,15 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
     }
 
     const isOwner = req.auth!.role === 'owner' || req.auth!.role === 'super_admin';
-    const websiteOnlyKeys = new Set(['slug', 'coverImageUrl', 'websiteGallery', 'seo']);
+    const websiteOnlyKeys = new Set([
+      'slug',
+      'tagline',
+      'brandColor',
+      'coverImageUrl',
+      'websiteGallery',
+      'seo',
+      'websiteEnabled',
+    ]);
     const submittedKeys = Object.keys(parsed.data).filter(
       (k) => parsed.data[k as keyof typeof parsed.data] !== undefined
     );
@@ -5082,7 +5093,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
       }
     }
 
-    const { websiteGallery, seo, upiId, taxInclusive, serviceChargeLabel, instagram, slug, state, city, ...directFields } = parsed.data;
+    const { websiteGallery, seo, websiteEnabled, upiId, manualBillingUseUpiQr, autoCleaningRequestOnComplete, taxInclusive, serviceChargeLabel, instagram, slug, state, city, ...directFields } = parsed.data;
     const updatePayload: Record<string, unknown> = { ...directFields };
 
     if (slug !== undefined) {
@@ -5106,7 +5117,10 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
     if (
       websiteGallery !== undefined ||
       seo !== undefined ||
+      websiteEnabled !== undefined ||
       upiId !== undefined ||
+      manualBillingUseUpiQr !== undefined ||
+      autoCleaningRequestOnComplete !== undefined ||
       taxInclusive !== undefined ||
       serviceChargeLabel !== undefined ||
       instagram !== undefined
@@ -5121,8 +5135,20 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
         ...(existingTenant?.socialLinksJson || {}),
       } as Record<string, unknown>;
 
+      if (websiteEnabled !== undefined) {
+        currentSocial.websiteEnabled = websiteEnabled;
+      }
+
       if (upiId !== undefined) {
         currentSocial.upiId = upiId.trim().toLowerCase();
+      }
+
+      if (manualBillingUseUpiQr !== undefined) {
+        currentSocial.manualBillingUseUpiQr = manualBillingUseUpiQr;
+      }
+
+      if (autoCleaningRequestOnComplete !== undefined) {
+        currentSocial.autoCleaningRequestOnComplete = autoCleaningRequestOnComplete;
       }
 
       if (taxInclusive !== undefined) {
@@ -5195,6 +5221,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
 
     if (
       upiId !== undefined ||
+      manualBillingUseUpiQr !== undefined ||
       directFields.taxRatePercent !== undefined ||
       directFields.serviceChargePercent !== undefined ||
       serviceChargeLabel !== undefined ||
@@ -5203,6 +5230,7 @@ managementRouter.patch('/settings', requireAnyPermission(['website:manage', 'tea
     ) {
       const changed: string[] = [];
       if (upiId !== undefined) changed.push(`UPI → ${upiId.trim().toLowerCase() || 'cleared'}`);
+      if (manualBillingUseUpiQr !== undefined) changed.push(`manualUpiQr → ${manualBillingUseUpiQr ? 'on' : 'off'}`);
       if (directFields.taxRatePercent !== undefined) changed.push(`tax → ${directFields.taxRatePercent}%`);
       if (directFields.serviceChargePercent !== undefined) changed.push(`service → ${directFields.serviceChargePercent}%`);
       if (serviceChargeLabel !== undefined) changed.push(`serviceLabel → ${serviceChargeLabel.trim() || 'Service Charge'}`);

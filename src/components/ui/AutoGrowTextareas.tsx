@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 
 const baselineMinHeightMap = new WeakMap<HTMLTextAreaElement, number>();
+const lastSnapshotMap = new WeakMap<HTMLTextAreaElement, { value: string; width: number }>();
 
 function getBaselineMinHeight(el: HTMLTextAreaElement): number {
   const cached = baselineMinHeightMap.get(el);
@@ -35,9 +36,16 @@ function getScrollableAncestors(el: HTMLElement): Array<{ node: HTMLElement; top
   return saved;
 }
 
-export function resizeTextareaToFit(el: HTMLTextAreaElement): void {
+export function resizeTextareaToFit(el: HTMLTextAreaElement, force = false): void {
   if (el.dataset.noAutogrow === 'true') return;
-  if (!el.isConnected || el.offsetWidth === 0) return;
+  const width = el.offsetWidth;
+  if (!el.isConnected || width === 0) return;
+
+  const value = el.value;
+  const prev = lastSnapshotMap.get(el);
+  if (!force && prev && prev.value === value && prev.width === width) {
+    return;
+  }
 
   const cs = window.getComputedStyle(el);
   const isBorderBox = cs.boxSizing === 'border-box';
@@ -57,6 +65,8 @@ export function resizeTextareaToFit(el: HTMLTextAreaElement): void {
   const contentTarget = el.scrollHeight + (isBorderBox ? borderV : -paddingV);
   const nextHeight = Math.ceil(Math.max(baseline, contentTarget));
   el.style.height = `${nextHeight}px`;
+
+  lastSnapshotMap.set(el, { value, width });
 
   if (window.scrollY !== winScrollY) {
     window.scrollTo({ top: winScrollY });
@@ -78,68 +88,83 @@ function resizeAllTextareas(root: ParentNode = document): void {
 export function AutoGrowTextareas() {
   useEffect(() => {
     let rafId = 0;
+    const pendingNodes = new Set<HTMLTextAreaElement>();
 
-    const scheduleResizeAll = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
+    const flushPending = () => {
+      rafId = 0;
+      pendingNodes.forEach((node) => {
+        if (node.isConnected) resizeTextareaToFit(node);
+      });
+      pendingNodes.clear();
+    };
+
+    const scheduleNodes = (nodes: Iterable<HTMLTextAreaElement>) => {
+      for (const node of nodes) {
+        if (node.dataset.noAutogrow !== 'true') {
+          pendingNodes.add(node);
+        }
+      }
+      if (pendingNodes.size > 0 && !rafId) {
+        rafId = window.requestAnimationFrame(flushPending);
+      }
+    };
+
+    let resizeRafId = 0;
+    const handleWindowResize = () => {
+      if (resizeRafId) return;
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
         resizeAllTextareas(document);
       });
     };
 
     const handleInput = (e: Event) => {
       if (e.target instanceof HTMLTextAreaElement) {
-        resizeTextareaToFit(e.target);
+        resizeTextareaToFit(e.target, true);
       }
     };
 
     const handleFocusOrChange = (e: Event) => {
       if (e.target instanceof HTMLTextAreaElement) {
-        window.requestAnimationFrame(() => {
-          if (e.target instanceof HTMLTextAreaElement) {
-            resizeTextareaToFit(e.target);
-          }
-        });
+        scheduleNodes([e.target]);
       }
     };
 
-    const handleClickOrReset = () => {
-      scheduleResizeAll();
-    };
-
-    const handleWindowResize = () => {
-      scheduleResizeAll();
+    const handleReset = (e: Event) => {
+      if (e.target instanceof HTMLFormElement) {
+        const nodes = e.target.querySelectorAll<HTMLTextAreaElement>(
+          'textarea:not([data-no-autogrow="true"])'
+        );
+        scheduleNodes(nodes);
+      }
     };
 
     const observer = new MutationObserver((mutations) => {
-      let hasRelevantChange = false;
+      const added: HTMLTextAreaElement[] = [];
       for (const m of mutations) {
         if (m.type === 'childList' && m.addedNodes.length > 0) {
           for (const node of m.addedNodes) {
             if (node instanceof HTMLTextAreaElement) {
-              hasRelevantChange = true;
-              break;
-            }
-            if (node instanceof Element && node.querySelector('textarea')) {
-              hasRelevantChange = true;
-              break;
+              added.push(node);
+            } else if (node instanceof Element && node.childElementCount > 0) {
+              node
+                .querySelectorAll<HTMLTextAreaElement>('textarea:not([data-no-autogrow="true"])')
+                .forEach((ta) => added.push(ta));
             }
           }
         }
-        if (hasRelevantChange) break;
       }
-      if (hasRelevantChange) {
-        scheduleResizeAll();
+      if (added.length > 0) {
+        scheduleNodes(added);
       }
     });
 
-    scheduleResizeAll();
+    resizeAllTextareas(document);
 
     document.addEventListener('input', handleInput, true);
     document.addEventListener('focus', handleFocusOrChange, true);
     document.addEventListener('change', handleFocusOrChange, true);
-    document.addEventListener('click', handleClickOrReset, true);
-    document.addEventListener('reset', handleClickOrReset, true);
+    document.addEventListener('reset', handleReset, true);
     window.addEventListener('resize', handleWindowResize);
 
     if (document.body) {
@@ -151,12 +176,12 @@ export function AutoGrowTextareas() {
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
       observer.disconnect();
       document.removeEventListener('input', handleInput, true);
       document.removeEventListener('focus', handleFocusOrChange, true);
       document.removeEventListener('change', handleFocusOrChange, true);
-      document.removeEventListener('click', handleClickOrReset, true);
-      document.removeEventListener('reset', handleClickOrReset, true);
+      document.removeEventListener('reset', handleReset, true);
       window.removeEventListener('resize', handleWindowResize);
     };
   }, []);

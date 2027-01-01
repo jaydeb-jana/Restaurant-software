@@ -25,8 +25,11 @@ import {
   Settings,
   Blocks,
   BarChart3,
+  FileSpreadsheet,
   UserCog,
   PlusCircle,
+  Cctv,
+  Wifi,
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { useQueryClient } from '@tanstack/react-query';
@@ -68,6 +71,8 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/kds', label: 'Kitchen Display', icon: ChefHat },
       { to: '/waiter', label: 'Waiter Service', icon: BellRing },
       { to: '/tables', label: 'Tables & Areas', icon: Grid2x2 },
+      { to: '/cctv', label: 'CCTV Cameras', icon: Cctv },
+      { to: '/wifi', label: 'Guest Wi-Fi', icon: Wifi },
     ],
   },
   {
@@ -76,6 +81,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
       { to: '/crm', label: 'Users & Wallets', icon: Users },
       { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+      { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
       { to: '/integrations', label: 'Integrations', icon: Blocks },
       { to: '/ai-advisor', label: 'AI Advisor', icon: Sparkles },
     ],
@@ -84,6 +90,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Workspace',
     items: [
       { to: '/website', label: 'Website', icon: Globe },
+      { to: '/settings/team', label: 'Team & Roles', icon: UserCog },
       { to: '/settings', label: 'Settings', icon: Settings },
       { to: '/plan', label: 'Plan', icon: CreditCard },
     ],
@@ -233,9 +240,11 @@ export function AppShell({
       ? 'Admin'
       : location.pathname === '/whatsapp' || location.pathname.startsWith('/whatsapp/')
       ? 'Integrations'
-      : NAV_GROUPS.flatMap((g) => g.items).find(
-          (i) => i.to === location.pathname || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`))
-        )?.label || 'Workspace';
+      : NAV_GROUPS.flatMap((g) => g.items)
+          .filter(
+            (i) => i.to === location.pathname || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`))
+          )
+          .sort((a, b) => b.to.length - a.to.length)[0]?.label || 'Workspace';
 
   const renderSidebarNav = (isMobile = false) => {
     const isRail = sidebarCollapsed && !isMobile;
@@ -265,20 +274,25 @@ export function AppShell({
                   <li key={item.to} className={isRail ? 'w-full flex justify-center' : undefined}>
                     <NavLink
                       to={item.to}
-                      end={item.to === '/'}
-                      className={({ isActive }) =>
-                        isRail
+                      end={item.to === '/' || item.to === '/settings'}
+                      className={({ isActive }) => {
+                        const active =
+                          item.to === '/settings'
+                            ? location.pathname === '/settings' ||
+                              location.pathname.startsWith('/settings/support')
+                            : isActive;
+                        return isRail
                           ? `w-10 h-10 flex items-center justify-center rounded-xl transition-all ${
-                              isActive
+                              active
                                 ? 'bg-amber-700 text-white shadow-[0_1px_3px_rgba(120,53,15,0.3)]'
                                 : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100/80 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-100'
                             }`
                           : `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${
-                              isActive
+                              active
                                 ? 'bg-amber-700 text-white shadow-[0_1px_2px_rgba(120,53,15,0.28)]'
                                 : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100/80 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-100'
-                            }`
-                      }
+                            }`;
+                      }}
                       title={isRail ? item.label : undefined}
                     >
                       <Icon className={isRail ? 'w-[18px] h-[18px] shrink-0' : 'w-4 h-4 shrink-0'} />

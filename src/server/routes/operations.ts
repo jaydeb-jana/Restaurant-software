@@ -2345,6 +2345,395 @@ operationsRouter.post('/qr/:token/clean-table', async (req, res) => {
   }
 });
 
+// Guest / Customer Cancel Order before cooking starts (allows cancelling 'new', 'accepted', or 'held' orders only)
+operationsRouter.post('/qr/:token/orders/:orderNumber/cancel', async (req, res) => {
+  try {
+    const tokenParam = (req.params.token || '').trim();
+    const orderNumber = (req.params.orderNumber || '').trim();
+    if (!tokenParam || !orderNumber || orderNumber.length > 64) {
+      return res.status(400).json({ error: 'Invalid order reference.' });
+    }
+
+    const target = await resolveCustomerTenantTarget(tokenParam);
+    if (!target) {
+      return res.status(404).json({ error: 'Restaurant not found.' });
+    }
+
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(
+        and(eq(orders.tenantId, target.tenantId), eq(orders.orderNumber, orderNumber))
+      )
+      .limit(1);
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    // Ownership verification:
+    // - Signed-in customer orders must be cancelled by the same verified Google customer.
+    // - Guest orders without a customerId must be cancelled using the exact matching dining table QR token.
+    let actorLabel = existing.customerName || 'Guest';
+    if (existing.customerId != null) {
+      const googleUser = await verifyQrGoogleCustomer(req);
+      if (!googleUser) {
+        return res.status(401).json({
+          error: 'Please sign in with Google to cancel this order.',
+        });
+      }
+      const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+      if (customerRecord.id !== existing.customerId) {
+        return res.status(403).json({
+          error: 'You can only cancel your own orders.',
+        });
+      }
+      actorLabel = customerRecord.fullName || actorLabel;
+    } else {
+      const qrTarget = tokenParam.startsWith('site:') ? null : await resolveQrTarget(tokenParam);
+      if (!qrTarget || qrTarget.kind !== 'table' || existing.tableId !== qrTarget.table.id) {
+        return res.status(403).json({
+          error: 'Order cancellation requires the matching table QR or account sign-in.',
+        });
+      }
+    }
+
+    const cancellableStatuses = ['new', 'accepted', 'held'] as const;
+    if (!cancellableStatuses.includes(existing.status as (typeof cancellableStatuses)[number])) {
+      return res.status(409).json({
+        error:
+          existing.status === 'cancelled'
+            ? 'This order is already cancelled.'
+            : 'Cooking has already started, so this order can no longer be cancelled.',
+      });
+    }
+
+    // Ensure no individual dish has already started cooking in the kitchen
+    const itemRows = await db
+      .select({ id: orderItems.id, kitchenStatus: orderItems.kitchenStatus })
+      .from(orderItems)
+      .where(and(eq(orderItems.orderId, existing.id), eq(orderItems.tenantId, target.tenantId)));
+
+    const cookingStarted = itemRows.some((item) =>
+      ['preparing', 'ready', 'picked_up', 'served'].includes(item.kitchenStatus)
+    );
+    if (cookingStarted) {
+      return res.status(409).json({
+        error: 'Cooking has already started for this order, so it cannot be cancelled.',
+      });
+    }
+
+    // Atomic conditional update so a simultaneous kitchen "Start Cooking" action wins safely
+    const [updatedOrder] = await db
+      .update(orders)
+      .set({ status: 'cancelled', updatedAt: new Date() })
+      .where(
+        and(
+          eq(orders.id, existing.id),
+          eq(orders.tenantId, target.tenantId),
+          inArray(orders.status, ['new', 'accepted', 'held'])
+        )
+      )
+      .returning();
+
+    if (!updatedOrder) {
+      return res.status(409).json({
+        error: 'Order status changed just now. Cooking may have started, so it could not be cancelled.',
+      });
+    }
+
+    cancelAutoAcceptTimer(existing.id);
+
+    await db
+      .update(orderItems)
+      .set({ kitchenStatus: 'cancelled' })
+      .where(and(eq(orderItems.orderId, existing.id), eq(orderItems.tenantId, target.tenantId)));
+
+    await db.insert(orderStatusHistory).values({
+      tenantId: target.tenantId,
+      orderId: existing.id,
+      fromStatus: existing.status,
+      toStatus: 'cancelled',
+      changedByName: actorLabel,
+      note: 'Cancelled by customer before cooking started',
+    });
+
+    await createNotification({
+      tenantId: target.tenantId,
+      branchId: existing.branchId,
+      targetRole: 'all',
+      title: `Order ${existing.orderNumber} Cancelled by Guest`,
+      message: `${actorLabel} cancelled this order before kitchen cooking started.`,
+      type: 'order',
+    });
+
+    const [hydrated] = await hydrateOrders([updatedOrder], target.tenantId);
+
+    emitTenantEvent(target.tenantId, 'order:updated', hydrated);
+    emitOrderRoomEvent(existing.orderNumber, 'order:updated', hydrated);
+
+    return res.json(hydrated);
+  } catch (error) {
+    console.error('QR customer cancel order failed:', error);
+    return res.status(500).json({ error: 'Could not cancel order right now.' });
+  }
+});
+
+// Guest / Customer Cancel a SINGLE dish inside an order before cooking starts:
+// - Enforces ownership & pre-cooking checks atomically
+// - Recalculates subtotal, discount, tax, delivery/service charge, total & paymentStatus
+// - Auto-cancels the entire order if zero active items remain
+// - Syncs Kitchen/KDS, Live Orders, Billing & Customer Portal in real time
+operationsRouter.post('/qr/:token/orders/:orderNumber/items/:itemId/cancel', async (req, res) => {
+  try {
+    const tokenParam = (req.params.token || '').trim();
+    const orderNumber = (req.params.orderNumber || '').trim();
+    const itemId = Number(req.params.itemId);
+    if (
+      !tokenParam ||
+      !orderNumber ||
+      orderNumber.length > 64 ||
+      !Number.isInteger(itemId) ||
+      itemId <= 0
+    ) {
+      return res.status(400).json({ error: 'Invalid order or item reference.' });
+    }
+
+    const target = await resolveCustomerTenantTarget(tokenParam);
+    if (!target) {
+      return res.status(404).json({ error: 'Restaurant not found.' });
+    }
+
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(
+        and(eq(orders.tenantId, target.tenantId), eq(orders.orderNumber, orderNumber))
+      )
+      .limit(1);
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    // Ownership verification (same rules as whole-order cancellation)
+    let actorLabel = existing.customerName || 'Guest';
+    if (existing.customerId != null) {
+      const googleUser = await verifyQrGoogleCustomer(req);
+      if (!googleUser) {
+        return res.status(401).json({
+          error: 'Please sign in with Google to cancel this item.',
+        });
+      }
+      const customerRecord = await findOrCreateQrCustomer(target.tenantId, googleUser);
+      if (customerRecord.id !== existing.customerId) {
+        return res.status(403).json({
+          error: 'You can only modify your own orders.',
+        });
+      }
+      actorLabel = customerRecord.fullName || actorLabel;
+    } else {
+      const qrTarget = tokenParam.startsWith('site:') ? null : await resolveQrTarget(tokenParam);
+      if (!qrTarget || qrTarget.kind !== 'table' || existing.tableId !== qrTarget.table.id) {
+        return res.status(403).json({
+          error: 'Cancelling an item requires the matching table QR or account sign-in.',
+        });
+      }
+    }
+
+    const cancellableStatuses = ['new', 'accepted', 'held'] as const;
+    if (!cancellableStatuses.includes(existing.status as (typeof cancellableStatuses)[number])) {
+      return res.status(409).json({
+        error:
+          existing.status === 'cancelled'
+            ? 'This order is already cancelled.'
+            : 'Cooking has already started, so items can no longer be cancelled.',
+      });
+    }
+
+    const allItemsBefore = await db
+      .select()
+      .from(orderItems)
+      .where(and(eq(orderItems.orderId, existing.id), eq(orderItems.tenantId, target.tenantId)));
+
+    const targetItem = allItemsBefore.find((i) => i.id === itemId);
+    if (!targetItem) {
+      return res.status(404).json({ error: 'Dish not found in this order.' });
+    }
+    if (targetItem.kitchenStatus === 'cancelled') {
+      return res.status(409).json({ error: 'This dish is already cancelled.' });
+    }
+    if (['preparing', 'ready', 'picked_up', 'served'].includes(targetItem.kitchenStatus)) {
+      return res.status(409).json({
+        error: 'Cooking has already started for this dish, so it cannot be cancelled.',
+      });
+    }
+
+    // Atomic conditional update so a simultaneous kitchen "Start Cooking" action wins safely
+    const [cancelledItem] = await db
+      .update(orderItems)
+      .set({ kitchenStatus: 'cancelled' })
+      .where(
+        and(
+          eq(orderItems.id, itemId),
+          eq(orderItems.orderId, existing.id),
+          eq(orderItems.tenantId, target.tenantId),
+          eq(orderItems.kitchenStatus, 'queued')
+        )
+      )
+      .returning();
+
+    if (!cancelledItem) {
+      return res.status(409).json({
+        error: 'Dish status changed just now. Cooking may have started, so it could not be cancelled.',
+      });
+    }
+
+    // Recalculate bill accurately from remaining active items
+    const [tenantRow] = await db
+      .select({ taxRatePercent: tenants.taxRatePercent, socialLinksJson: tenants.socialLinksJson })
+      .from(tenants)
+      .where(eq(tenants.id, target.tenantId));
+    const taxRate = Number(tenantRow?.taxRatePercent ?? 0);
+    const taxInclusive = Boolean(
+      (tenantRow?.socialLinksJson as Record<string, unknown> | undefined)?.taxInclusive
+    );
+
+    const remainingActiveItems = allItemsBefore.filter(
+      (i) => i.id !== itemId && i.kitchenStatus !== 'cancelled'
+    );
+
+    const calcLineTotal = (item: typeof targetItem) => {
+      const addonsUnit = (Array.isArray(item.addonsJson) ? item.addonsJson : []).reduce(
+        (sum, a) => sum + (Number((a as { price?: number }).price) || 0),
+        0
+      );
+      return roundInr((Number(item.unitPriceInr) + addonsUnit) * item.quantity);
+    };
+
+    const removedAmountInr = calcLineTotal(targetItem);
+    const nextSubtotal = roundInr(
+      remainingActiveItems.reduce((sum, item) => sum + calcLineTotal(item), 0)
+    );
+    const nextDiscount = roundInr(Math.min(nextSubtotal, existing.discountInr));
+    const nextDelivery =
+      remainingActiveItems.length === 0 ? 0 : roundInr(existing.deliveryChargeInr);
+    const nextService =
+      remainingActiveItems.length === 0 ? 0 : roundInr(existing.serviceChargeInr);
+    const taxable = roundInr(Math.max(0, nextSubtotal - nextDiscount));
+    const nextTax =
+      remainingActiveItems.length === 0 || taxRate <= 0
+        ? 0
+        : taxInclusive
+        ? roundInr(taxable - taxable / (1 + taxRate / 100))
+        : roundInr((taxable * taxRate) / 100);
+    const nextTotal =
+      remainingActiveItems.length === 0
+        ? 0
+        : taxInclusive
+        ? roundInr(taxable + nextDelivery + nextService)
+        : roundInr(taxable + nextTax + nextDelivery + nextService);
+
+    const completedPayments = await db
+      .select()
+      .from(payments)
+      .where(
+        and(
+          eq(payments.orderId, existing.id),
+          eq(payments.tenantId, target.tenantId),
+          eq(payments.status, 'completed')
+        )
+      );
+    const totalPaid = roundInr(completedPayments.reduce((s, p) => s + p.amountInr, 0));
+    const refundDueInr = Math.max(0, roundInr(totalPaid - nextTotal));
+    const nextPaymentStatus =
+      existing.paymentStatus === 'refunded'
+        ? 'refunded'
+        : totalPaid >= nextTotal - 0.5 && nextTotal > 0
+        ? 'paid'
+        : totalPaid > 0
+        ? 'partial'
+        : 'unpaid';
+
+    const orderAutoCancelled = remainingActiveItems.length === 0;
+    const nextOrderStatus = orderAutoCancelled ? 'cancelled' : existing.status;
+
+    const [updatedOrder] = await db
+      .update(orders)
+      .set({
+        status: nextOrderStatus,
+        subtotalInr: nextSubtotal,
+        discountInr: nextDiscount,
+        taxInr: nextTax,
+        deliveryChargeInr: nextDelivery,
+        serviceChargeInr: nextService,
+        totalInr: nextTotal,
+        paymentStatus: nextPaymentStatus,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(orders.id, existing.id), eq(orders.tenantId, target.tenantId)))
+      .returning();
+
+    if (orderAutoCancelled) {
+      cancelAutoAcceptTimer(existing.id);
+    }
+
+    const historyParts = [
+      `Guest cancelled item: ${targetItem.quantity}× ${targetItem.itemName} (₹${removedAmountInr} removed)`,
+    ];
+    if (refundDueInr > 0) {
+      historyParts.push(`Refund due: ₹${refundDueInr}`);
+    }
+    if (orderAutoCancelled) {
+      historyParts.push('No items left — entire order auto-cancelled');
+    }
+
+    await db.insert(orderStatusHistory).values({
+      tenantId: target.tenantId,
+      orderId: existing.id,
+      fromStatus: existing.status,
+      toStatus: nextOrderStatus,
+      changedByName: actorLabel,
+      note: historyParts.join(' · '),
+    });
+
+    const [hydrated] = await hydrateOrders([updatedOrder], target.tenantId);
+    const tableText = hydrated?.tableNumber
+      ? /^table\b/i.test(hydrated.tableNumber.trim())
+        ? hydrated.tableNumber.trim()
+        : `Table ${hydrated.tableNumber.trim()}`
+      : actorLabel;
+
+    await createNotification({
+      tenantId: target.tenantId,
+      branchId: existing.branchId,
+      targetRole: 'all',
+      title: orderAutoCancelled
+        ? `Order ${existing.orderNumber} Cancelled by Guest`
+        : `Item Cancelled: ${tableText} (#${existing.orderNumber})`,
+      message: orderAutoCancelled
+        ? `${actorLabel} cancelled the last dish (${targetItem.quantity}× ${targetItem.itemName}) — entire order cancelled.`
+        : `${actorLabel} cancelled ${targetItem.quantity}× ${targetItem.itemName} before cooking started. Updated bill: ₹${nextTotal}.${
+            refundDueInr > 0 ? ` Refund due: ₹${refundDueInr}.` : ''
+          }`,
+      type: 'order',
+    });
+
+    emitTenantEvent(target.tenantId, 'order:updated', hydrated);
+    emitOrderRoomEvent(existing.orderNumber, 'order:updated', hydrated);
+
+    return res.json({
+      ...hydrated,
+      removedAmountInr,
+      refundDueInr,
+      orderAutoCancelled,
+    });
+  } catch (error) {
+    console.error('QR customer cancel item failed:', error);
+    return res.status(500).json({ error: 'Could not cancel this dish right now.' });
+  }
+});
+
 // ---------- AUTHENTICATED RESTAURANT ORDERS, POS & KDS ----------
 
 operationsRouter.get('/orders', async (req: AuthedRequest, res) => {

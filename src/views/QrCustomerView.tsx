@@ -200,7 +200,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   // Feedback & table cleaning state
   const [rating, setRating] = useState(5);
   const [feedbackComment, setFeedbackComment] = useState('');
-  const [feedbackSent, setFeedbackSent] = useState(false);
+  const [ratedOrderNumbers, setRatedOrderNumbers] = useState<string[]>([]);
   const [cleaningSubmitting, setCleaningSubmitting] = useState(false);
   const [cleanedTableKey, setCleanedTableKey] = useState<string | null>(null);
   const [areaCleanPromptOpen, setAreaCleanPromptOpen] = useState(false);
@@ -318,8 +318,15 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
 
     const joinRooms = () => {
       sock.emit('join:tenant', data.tenant.id);
-      if (activeOrder?.orderNumber) {
-        sock.emit('join:order', activeOrder.orderNumber);
+      const roomNumbers = new Set<string>();
+      if (activeOrder?.orderNumber) roomNumbers.add(activeOrder.orderNumber);
+      for (const o of historyData?.orders || []) {
+        if (o.status !== 'completed' && o.status !== 'cancelled' && o.orderNumber) {
+          roomNumbers.add(o.orderNumber);
+        }
+      }
+      for (const num of roomNumbers) {
+        sock.emit('join:order', num);
       }
     };
 
@@ -331,8 +338,10 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     });
 
     sock.on('order:updated', (evt: { data?: OrderRecord }) => {
-      if (evt?.data && activeOrder && evt.data.orderNumber === activeOrder.orderNumber) {
-        setActiveOrder(evt.data);
+      if (evt?.data) {
+        if (activeOrder && evt.data.orderNumber === activeOrder.orderNumber) {
+          setActiveOrder(evt.data);
+        }
         queryClient.invalidateQueries({ queryKey: ['qr-customer-history', token] });
       }
     });
@@ -707,6 +716,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     setCart((prev) => {
       const next = [...prev];
       for (const line of order.items) {
+        if (line.kitchenStatus === 'cancelled') continue;
         const menuItem = line.menuItemId ? menuById.get(line.menuItemId) : undefined;
         if (!menuItem || menuItem.availabilityStatus !== 'available') continue;
         const variantObj = line.variantName
@@ -842,7 +852,6 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       setOrderNotes('');
       setUseWalletBalance(false);
       setWalletAmountRaw('');
-      setFeedbackSent(false);
       setActiveTab('orders');
       if (chosenPaymentMode !== 'online') {
         setCartOpen(false);
@@ -934,15 +943,14 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     }
   }
 
-  async function handleSendFeedback(e: React.FormEvent) {
+  async function handleSendFeedback(targetOrder: OrderRecord, e: React.FormEvent) {
     e.preventDefault();
-    if (!activeOrder) return;
     const res = await fetch('/api/qr/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        orderNumber: activeOrder.orderNumber,
-        customerName: activeOrder.customerName,
+        orderNumber: targetOrder.orderNumber,
+        customerName: targetOrder.customerName,
         rating,
         foodRating: rating,
         serviceRating: rating,
@@ -950,8 +958,107 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       }),
     });
     if (res.ok) {
-      setFeedbackSent(true);
+      setRatedOrderNumbers((prev) =>
+        prev.includes(targetOrder.orderNumber) ? prev : [...prev, targetOrder.orderNumber]
+      );
+      setFeedbackComment('');
       addToast({ type: 'success', title: 'Thank you for rating your meal' });
+    }
+  }
+
+  async function handleCancelQrOrder(targetOrder: OrderRecord) {
+    if (!token || !targetOrder?.orderNumber) return;
+    try {
+      const headers: Record<string, string> = {};
+      if (isGoogleSignedIn) {
+        const idToken = await getFreshGoogleIdToken();
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+      }
+      const res = await fetch(
+        `/api/qr/${encodeURIComponent(token)}/orders/${encodeURIComponent(
+          targetOrder.orderNumber
+        )}/cancel`,
+        {
+          method: 'POST',
+          headers,
+        }
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.error || 'Could not cancel this order.');
+      }
+
+      const cancelledOrder = body as OrderRecord;
+      if (activeOrder?.orderNumber === cancelledOrder.orderNumber) {
+        setActiveOrder(cancelledOrder);
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ['qr-customer-history', token, firebaseUser?.uid],
+      });
+      addToast({
+        type: 'success',
+        title: `Order #${targetOrder.orderNumber} cancelled`,
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: 'Cannot cancel order',
+        description: err instanceof Error ? err.message : 'Please ask restaurant staff for help.',
+      });
+    }
+  }
+
+  async function handleCancelQrOrderItem(
+    targetOrder: OrderRecord,
+    targetItem: OrderRecord['items'][number]
+  ) {
+    if (!token || !targetOrder?.orderNumber || !targetItem?.id) return;
+    try {
+      const headers: Record<string, string> = {};
+      if (isGoogleSignedIn) {
+        const idToken = await getFreshGoogleIdToken();
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+      }
+      const res = await fetch(
+        `/api/qr/${encodeURIComponent(token)}/orders/${encodeURIComponent(
+          targetOrder.orderNumber
+        )}/items/${encodeURIComponent(String(targetItem.id))}/cancel`,
+        {
+          method: 'POST',
+          headers,
+        }
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.error || 'Could not cancel this dish.');
+      }
+
+      const updatedOrder = body as OrderRecord & { orderAutoCancelled?: boolean };
+      if (activeOrder?.orderNumber === updatedOrder.orderNumber) {
+        setActiveOrder(updatedOrder);
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ['qr-customer-history', token, firebaseUser?.uid],
+      });
+      addToast({
+        type: 'success',
+        title: updatedOrder.orderAutoCancelled
+          ? `Order #${targetOrder.orderNumber} cancelled`
+          : `${targetItem.itemName} cancelled`,
+        description: updatedOrder.orderAutoCancelled
+          ? 'That was the last dish in the order.'
+          : 'Your bill and kitchen ticket are updated.',
+      });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        title: 'Cannot cancel dish',
+        description: err instanceof Error ? err.message : 'Please ask restaurant staff for help.',
+      });
     }
   }
 
@@ -1095,7 +1202,21 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
     historyData?.customer?.avatarUrl || firebaseUser?.photoURL || '';
   const effectiveCustomerName =
     historyData?.customer?.fullName || firebaseUser?.displayName || '';
-  const firstName = effectiveCustomerName.trim().split(/\s+/)[0] || '';
+
+  const liveOrderNumbersSet = new Set<string>();
+  for (const o of historyData?.orders || []) {
+    if (o.status !== 'completed' && o.status !== 'cancelled' && o.orderNumber) {
+      liveOrderNumbersSet.add(o.orderNumber);
+    }
+  }
+  if (
+    activeOrder?.orderNumber &&
+    activeOrder.status !== 'completed' &&
+    activeOrder.status !== 'cancelled'
+  ) {
+    liveOrderNumbersSet.add(activeOrder.orderNumber);
+  }
+  const liveOrdersCount = liveOrderNumbersSet.size;
 
   const currentCleanKey = isAreaQr
     ? (areaTableNumber.trim() || 'zone').toLowerCase()
@@ -1108,7 +1229,7 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
   return (
     <div
       className={`min-h-screen bg-[#FAF8F5] dark:bg-[#0E1318] text-stone-900 dark:text-stone-100 ${
-        cartCount > 0 ? 'pb-36' : 'pb-24'
+        cartCount > 0 ? 'pb-40' : 'pb-32'
       }`}
     >
       {/* Clean Soft Brand-Tinted Header Band */}
@@ -1165,42 +1286,42 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             </div>
           </div>
 
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            {isGoogleSignedIn && firstName && (
-              <span className="text-[11px] font-medium text-stone-600 dark:text-stone-400 leading-none">
-                Hi, <strong className="font-bold text-stone-900 dark:text-stone-100">{firstName}</strong>
-              </span>
-            )}
-            <div className="inline-flex items-center h-9 rounded-full border border-stone-200/90 dark:border-stone-700 bg-white/95 dark:bg-[#171D24] shadow-xs overflow-hidden">
+          <div className="flex items-center shrink-0">
+            <div className="inline-flex items-center h-10 rounded-xl border border-stone-200/90 dark:border-stone-700 bg-white dark:bg-[#171D24] shadow-[0_2px_8px_-3px_rgba(15,23,42,0.12)] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setActiveTab('rewards')}
                 aria-label={`Wallet balance ${formatInr(walletBalanceInr)}`}
                 data-testid="qr-wallet-balance-btn"
-                className="inline-flex items-center gap-0.5 h-full px-2.5 bg-transparent hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-bold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-0.5 h-full px-2.5 bg-transparent hover:bg-stone-50 dark:hover:bg-stone-800/80 text-[13px] font-extrabold tracking-tight transition-colors whitespace-nowrap touch-manipulation active:scale-95"
               >
-                <IndianRupee className="w-3 h-3 shrink-0" style={{ color: accent }} />
-                <span className="font-mono-num text-stone-900 dark:text-stone-100">
+                <IndianRupee className="w-3.5 h-3.5 shrink-0" style={{ color: accent }} strokeWidth={2.4} />
+                <span className="tabular-nums text-stone-900 dark:text-stone-100">
                   {formatCompactRupeeBalance(walletBalanceInr)}
                 </span>
               </button>
-              <span aria-hidden="true" className="w-px h-4 bg-stone-200 dark:bg-stone-700 shrink-0" />
+              <span aria-hidden="true" className="w-px h-5 bg-stone-200/90 dark:bg-stone-700 shrink-0" />
               <button
                 type="button"
                 onClick={() => setActiveTab('profile')}
                 aria-label={isGoogleSignedIn ? 'Open profile' : 'Sign in'}
                 data-testid="qr-account-btn"
-                className="inline-flex items-center justify-center h-full px-2.5 bg-transparent hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+                className="inline-flex items-center justify-center h-full px-2 bg-transparent hover:bg-stone-50 dark:hover:bg-stone-800/80 transition-colors touch-manipulation active:scale-95"
               >
                 {isGoogleSignedIn && effectiveCustomerAvatar ? (
                   <img
                     src={effectiveCustomerAvatar}
                     alt={effectiveCustomerName}
                     referrerPolicy="no-referrer"
-                    className="w-6 h-6 rounded-full object-cover"
+                    className="w-7 h-7 rounded-lg object-cover ring-1 ring-black/5"
                   />
                 ) : (
-                  <User className="w-4 h-4 text-stone-700 dark:text-stone-200" />
+                  <span
+                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center"
+                    style={{ backgroundColor: `${accent}14`, color: accent }}
+                  >
+                    <User className="w-4 h-4" strokeWidth={2.2} />
+                  </span>
                 )}
               </button>
             </div>
@@ -1211,30 +1332,75 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
       <main className="max-w-5xl mx-auto px-3.5 sm:px-6 space-y-4">
         {activeTab === 'menu' && (
           <>
-            {/* Rounded "Our Menu" Search & Category Filter Card */}
-            <section className="bg-white dark:bg-[#171D24] rounded-3xl border border-stone-200/80 dark:border-stone-800 p-4 sm:p-5 shadow-[0_6px_24px_-14px_rgba(15,23,42,0.12)] space-y-3.5">
+            {/* Compact "Our Menu" Search, Inline Diet Pills & Category Filter Card */}
+            <section className="bg-white dark:bg-[#171D24] rounded-3xl border border-stone-200/80 dark:border-stone-800 p-3.5 sm:p-4 shadow-[0_6px_24px_-14px_rgba(15,23,42,0.12)] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-base sm:text-lg font-extrabold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                <h2 className="font-display text-[15px] sm:text-base font-extrabold text-stone-900 dark:text-stone-100 flex items-center gap-1.5 shrink-0">
                   <UtensilsCrossed className="w-4 h-4 shrink-0" style={{ color: accent }} />
                   <span>Our Menu</span>
                 </h2>
-                {hasActiveFilters && (
+
+                {/* Compact Inline Dietary Pills (All · Veg · Non-Veg) */}
+                <div
+                  role="group"
+                  aria-label="Dietary preference"
+                  className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-stone-100/90 dark:bg-stone-900 border border-stone-200/70 dark:border-stone-800 shrink-0"
+                >
                   <button
                     type="button"
-                    onClick={() => {
-                      setCatFilter('all');
-                      setDietFilter('all');
-                      setSearchQuery('');
-                    }}
-                    className="text-xs font-semibold hover:underline"
-                    style={{ color: accent }}
+                    onClick={() => setDietFilter('all')}
+                    aria-pressed={dietFilter === 'all'}
+                    data-testid="qr-all-diet-filter-btn"
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-bold transition-all touch-manipulation whitespace-nowrap ${
+                      dietFilter === 'all'
+                        ? 'bg-white dark:bg-[#1E2630] text-stone-900 dark:text-stone-100 shadow-xs'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                    }`}
                   >
-                    Clear filters
+                    All
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setDietFilter((prev) => (prev === 'veg' ? 'all' : 'veg'))}
+                    aria-pressed={dietFilter === 'veg'}
+                    data-testid="qr-veg-filter-btn"
+                    className={`h-7 px-2 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all touch-manipulation whitespace-nowrap ${
+                      dietFilter === 'veg'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-stone-700 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-800/70'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        dietFilter === 'veg' ? 'bg-white' : 'bg-emerald-600'
+                      }`}
+                    />
+                    <span>Veg</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDietFilter((prev) => (prev === 'non_veg' ? 'all' : 'non_veg'))}
+                    aria-pressed={dietFilter === 'non_veg'}
+                    data-testid="qr-nonveg-filter-btn"
+                    className={`h-7 px-2 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all touch-manipulation whitespace-nowrap ${
+                      dietFilter === 'non_veg'
+                        ? 'bg-red-600 text-white shadow-xs'
+                        : 'text-stone-700 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-800/70'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        dietFilter === 'non_veg' ? 'bg-white' : 'bg-red-600'
+                      }`}
+                    />
+                    <span>Non-Veg</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Full-width Search Input */}
+              {/* Full-width Compact Search Input */}
               <div className="relative">
                 <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -1243,89 +1409,28 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search dishes, biryani, dosa..."
                   aria-label="Search dishes"
-                  className="w-full h-11 pl-10 pr-9 rounded-2xl border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:bg-white dark:focus:bg-stone-900 focus:border-stone-400 dark:focus:border-stone-500 transition-colors"
+                  className="w-full h-10 pl-10 pr-16 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:bg-white dark:focus:bg-stone-900 focus:border-stone-400 dark:focus:border-stone-500 transition-colors"
                 />
-                {searchQuery && (
+                {hasActiveFilters && (
                   <button
                     type="button"
-                    aria-label="Clear search"
-                    onClick={() => setSearchQuery('')}
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-stone-400 hover:bg-stone-200/70 dark:hover:bg-stone-800 absolute right-2 top-1/2 -translate-y-1/2"
+                    aria-label="Clear filters"
+                    onClick={() => {
+                      setCatFilter('all');
+                      setDietFilter('all');
+                      setSearchQuery('');
+                    }}
+                    className="h-7 px-2 rounded-lg text-[11px] font-bold inline-flex items-center gap-0.5 hover:bg-stone-200/70 dark:hover:bg-stone-800 absolute right-1.5 top-1/2 -translate-y-1/2 touch-manipulation"
+                    style={{ color: accent }}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3 h-3" />
+                    <span>Clear</span>
                   </button>
                 )}
               </div>
 
-              {/* Dedicated Dietary Filter Row (All · Veg · Non-Veg) */}
-              <div
-                role="group"
-                aria-label="Dietary preference"
-                className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-stone-100/90 dark:bg-stone-900/90 border border-stone-200/70 dark:border-stone-800"
-              >
-                <button
-                  type="button"
-                  onClick={() => setDietFilter('all')}
-                  aria-pressed={dietFilter === 'all'}
-                  data-testid="qr-all-diet-filter-btn"
-                  className={`h-9 rounded-xl text-xs font-bold inline-flex items-center justify-center transition-all ${
-                    dietFilter === 'all'
-                      ? 'bg-white dark:bg-[#1E2630] text-stone-900 dark:text-stone-100 shadow-[0_1px_4px_rgba(15,23,42,0.1)] ring-1 ring-stone-200/80 dark:ring-stone-700'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDietFilter((prev) => (prev === 'veg' ? 'all' : 'veg'))}
-                  aria-pressed={dietFilter === 'veg'}
-                  data-testid="qr-veg-filter-btn"
-                  className={`h-9 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
-                    dietFilter === 'veg'
-                      ? 'bg-emerald-600 text-white shadow-[0_2px_8px_-2px_rgba(5,150,105,0.45)]'
-                      : 'text-stone-700 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-800/70'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`w-3.5 h-3.5 rounded-[4px] border-[1.5px] inline-flex items-center justify-center shrink-0 ${
-                      dietFilter === 'veg'
-                        ? 'border-white/90 bg-white'
-                        : 'border-emerald-600 bg-white dark:bg-stone-950'
-                    }`}
-                  >
-                    <span className="w-[6px] h-[6px] rounded-full bg-emerald-600" />
-                  </span>
-                  <span>Veg</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDietFilter((prev) => (prev === 'non_veg' ? 'all' : 'non_veg'))}
-                  aria-pressed={dietFilter === 'non_veg'}
-                  data-testid="qr-nonveg-filter-btn"
-                  className={`h-9 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
-                    dietFilter === 'non_veg'
-                      ? 'bg-red-600 text-white shadow-[0_2px_8px_-2px_rgba(220,38,38,0.45)]'
-                      : 'text-stone-700 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-800/70'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`w-3.5 h-3.5 rounded-[4px] border-[1.5px] inline-flex items-center justify-center shrink-0 ${
-                      dietFilter === 'non_veg'
-                        ? 'border-white/90 bg-white'
-                        : 'border-red-600 bg-white dark:bg-stone-950'
-                    }`}
-                  >
-                    <span className="w-[6px] h-[6px] rounded-full bg-red-600" />
-                  </span>
-                  <span>Non-Veg</span>
-                </button>
-              </div>
-
               {/* Polished Category Filter Strip */}
-              <div className="pt-2.5 border-t border-stone-100 dark:border-stone-800/80 flex items-center gap-2 overflow-x-auto pb-0.5 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="pt-2 border-t border-stone-100 dark:border-stone-800/80 flex items-center gap-2 overflow-x-auto pb-0.5 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {(() => {
                   const totalItemsCount = (data.menuItems || []).length;
                   const activeAll = catFilter === 'all';
@@ -1396,14 +1501,33 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
 
             {/* Dish List (Clean Horizontal Cards, responsive multi-column on desktop) */}
             {filteredItems.length === 0 ? (
-              <section className="bg-white dark:bg-[#171D24] rounded-3xl border border-stone-200/80 dark:border-stone-800 p-10 text-center space-y-2">
-                <UtensilsCrossed className="w-7 h-7 text-stone-300 dark:text-stone-600 mx-auto" />
-                <div className="text-sm font-bold text-stone-800 dark:text-stone-200">
-                  No dishes found
+              <section className="bg-white dark:bg-[#171D24] rounded-3xl border border-stone-200/80 dark:border-stone-800 p-10 text-center space-y-3 shadow-[0_4px_18px_-12px_rgba(15,23,42,0.08)]">
+                <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-stone-800 flex items-center justify-center mx-auto">
+                  <UtensilsCrossed className="w-6 h-6 text-stone-400 dark:text-stone-500" />
                 </div>
-                <p className="text-xs text-stone-500 dark:text-stone-400">
-                  Try another search or switch category filters.
-                </p>
+                <div>
+                  <div className="text-sm font-extrabold text-stone-800 dark:text-stone-200">
+                    No dishes found
+                  </div>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                    Try another search or switch category filters.
+                  </p>
+                </div>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatFilter('all');
+                      setDietFilter('all');
+                      setSearchQuery('');
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl text-xs font-bold transition-all hover:brightness-105 active:scale-95 touch-manipulation"
+                    style={{ backgroundColor: accent, color: accentText }}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Reset Filters</span>
+                  </button>
+                )}
               </section>
             ) : (
               <section
@@ -1486,27 +1610,27 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                           {available && (
                             qtyInCart > 0 && !hasCustomOptions ? (
                               <div
-                                className="inline-flex items-center h-9 rounded-xl overflow-hidden shadow-[0_3px_10px_-3px_rgba(15,23,42,0.3)] shrink-0"
+                                className="inline-flex items-center h-10 rounded-xl overflow-hidden shadow-[0_3px_12px_-3px_rgba(15,23,42,0.32)] shrink-0"
                                 style={{ backgroundColor: accent, color: accentText }}
                               >
                                 <button
                                   type="button"
                                   aria-label={`Decrease ${item.name} quantity`}
                                   onClick={() => decrementItemFromCard(item.id)}
-                                  className="w-8 h-full flex items-center justify-center hover:brightness-95 active:scale-95 transition-all"
+                                  className="w-9 h-full flex items-center justify-center hover:brightness-95 active:scale-90 transition-transform duration-100 touch-manipulation select-none"
                                 >
-                                  <Minus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                  <Minus className="w-4 h-4" strokeWidth={2.6} />
                                 </button>
-                                <span className="text-xs font-extrabold tabular-nums min-w-[22px] text-center">
+                                <span className="text-[13px] font-extrabold tabular-nums min-w-[24px] text-center select-none">
                                   {qtyInCart}
                                 </span>
                                 <button
                                   type="button"
                                   aria-label={`Increase ${item.name} quantity`}
                                   onClick={() => addItemDirect(item)}
-                                  className="w-8 h-full flex items-center justify-center hover:brightness-95 active:scale-95 transition-all"
+                                  className="w-9 h-full flex items-center justify-center hover:brightness-95 active:scale-90 transition-transform duration-100 touch-manipulation select-none"
                                 >
-                                  <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                  <Plus className="w-4 h-4" strokeWidth={2.6} />
                                 </button>
                               </div>
                             ) : (
@@ -1514,15 +1638,15 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
                                 type="button"
                                 aria-label={`Add ${item.name}`}
                                 onClick={() => addItemDirect(item)}
-                                className="h-9 px-3.5 rounded-xl border text-[11.5px] font-extrabold uppercase tracking-wide inline-flex items-center justify-center gap-1 shrink-0 active:scale-[0.97] transition-all bg-white dark:bg-stone-900 shadow-[0_1px_3px_rgba(15,23,42,0.05)] hover:brightness-95"
+                                className="h-10 min-w-[84px] px-4 rounded-xl border text-[12px] font-extrabold uppercase tracking-wide inline-flex items-center justify-center gap-1 shrink-0 active:scale-95 transition-transform duration-100 touch-manipulation select-none shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:brightness-95"
                                 style={{
-                                  borderColor: `${accent}70`,
+                                  borderColor: `${accent}85`,
                                   color: accent,
-                                  backgroundColor: `${accent}08`,
+                                  backgroundColor: `${accent}0E`,
                                 }}
                               >
                                 <span>{qtyInCart > 0 ? `Add (${qtyInCart})` : 'Add'}</span>
-                                <Plus className="w-3.5 h-3.5" strokeWidth={2.6} />
+                                <Plus className="w-3.5 h-3.5" strokeWidth={2.8} />
                               </button>
                             )
                           )}
@@ -1547,13 +1671,16 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
             onGoogleSignIn={handleGoogleSignIn}
             historyLoading={historyLoading}
             orders={historyData?.orders || []}
+            menuItems={data.menuItems || []}
             onReorder={handleReorderPastOrder}
+            onCancelOrder={handleCancelQrOrder}
+            onCancelOrderItem={handleCancelQrOrderItem}
             onBrowseMenu={() => setActiveTab('menu')}
             rating={rating}
             onRatingChange={setRating}
             feedbackComment={feedbackComment}
             onFeedbackCommentChange={setFeedbackComment}
-            feedbackSent={feedbackSent}
+            ratedOrderNumbers={ratedOrderNumbers}
             onSubmitFeedback={handleSendFeedback}
           />
         )}
@@ -1612,7 +1739,8 @@ export function QrCustomerView({ tokenOverride }: { tokenOverride?: string } = {
         onTabChange={setActiveTab}
         accent={accent}
         accentText={accentText}
-        hasActiveOrder={Boolean(activeOrder && activeOrder.status !== 'completed' && activeOrder.status !== 'cancelled')}
+        hasActiveOrder={liveOrdersCount > 0}
+        activeOrderCount={liveOrdersCount}
         cartCount={cartCount}
         cartTotalInr={pricing.totalInr}
         tableLabel={heroMeta.eyebrow || undefined}

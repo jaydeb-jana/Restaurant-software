@@ -26,6 +26,7 @@ export function QrPortalBottomNav({
   onTabChange,
   accent,
   hasActiveOrder,
+  activeOrderCount = 0,
   cartCount,
   cartTotalInr,
   tableLabel,
@@ -38,6 +39,7 @@ export function QrPortalBottomNav({
   accent: string;
   accentText: string;
   hasActiveOrder: boolean;
+  activeOrderCount?: number;
   cartCount: number;
   cartTotalInr: number;
   tableLabel?: string;
@@ -127,12 +129,22 @@ export function QrPortalBottomNav({
                     }`}
                     strokeWidth={active ? 2.3 : 1.9}
                   />
-                  {key === 'orders' && hasActiveOrder && (
-                    <span
-                      aria-label="Active order"
-                      className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full ring-2 ring-white dark:ring-[#161C24]"
-                      style={{ backgroundColor: accent }}
-                    />
+                  {key === 'orders' && (activeOrderCount > 0 || hasActiveOrder) && (
+                    activeOrderCount > 1 ? (
+                      <span
+                        aria-label={`${activeOrderCount} active orders`}
+                        className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-white dark:ring-[#161C24] tabular-nums"
+                        style={{ backgroundColor: accent, color: accentText }}
+                      >
+                        {activeOrderCount}
+                      </span>
+                    ) : (
+                      <span
+                        aria-label="Active order"
+                        className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full ring-2 ring-white dark:ring-[#161C24]"
+                        style={{ backgroundColor: accent }}
+                      />
+                    )
                   )}
                 </span>
                 <span
